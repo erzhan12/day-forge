@@ -2,8 +2,10 @@
 // Free-gap row of the Dark 4a phone list (feature 0113, SPEC 11.3): 48 px,
 // dashed, `Free · 1h 45m`, range and a visible +. The whole row is one native
 // button that offers the gap's 5-minute-grid range to the Add Block form.
+// When now falls inside it (feature 0114, SPEC 11.4 mode B) it reads
+// `Free now · 25m left` with a dashed coral border.
 import { computed } from "vue"
-import { SNAP_MINUTES, minutesToTime, timeToMinutes } from "../utils/scheduleTime"
+import { SNAP_MINUTES, formatRemainingMinutes, minutesToTime, timeToMinutes } from "../utils/scheduleTime"
 import { formatGapLabel, formatGapRange } from "../utils/gapLabel"
 
 const props = defineProps<{
@@ -11,6 +13,8 @@ const props = defineProps<{
   endTime: string
   durationMinutes: number
   disabled?: boolean
+  /** Whole minutes left in this gap when now falls inside it. */
+  nowRemainingMinutes?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -23,6 +27,10 @@ const snapped = computed(() => {
   const end = Math.floor(timeToMinutes(props.endTime) / SNAP_MINUTES) * SNAP_MINUTES
   return end - start >= SNAP_MINUTES ? { start, end } : null
 })
+const label = computed(() =>
+  props.nowRemainingMinutes != null
+    ? `Free now · ${formatRemainingMinutes(props.nowRemainingMinutes)}`
+    : formatGapLabel(props.durationMinutes))
 const inert = computed(() => Boolean(props.disabled) || snapped.value === null)
 
 function activate(): void {
@@ -38,12 +46,13 @@ function activate(): void {
   <button
     type="button"
     class="mobile-gap-row"
+    :class="{ 'mobile-gap-row--now': nowRemainingMinutes != null }"
     :aria-disabled="inert || undefined"
-    :aria-label="`Add a block, ${formatGapLabel(durationMinutes)}, ${formatGapRange(startTime, endTime)}`"
+    :aria-label="`Add a block, ${label}, ${formatGapRange(startTime, endTime)}`"
     data-testid="mobile-gap-row"
     @click="activate"
   >
-    <span class="gap-label">{{ formatGapLabel(durationMinutes) }}</span>
+    <span class="gap-label">{{ label }}</span>
     <span class="gap-range">{{ formatGapRange(startTime, endTime) }}</span>
     <span class="gap-plus" aria-hidden="true">+</span>
   </button>
@@ -65,6 +74,11 @@ function activate(): void {
     color: #e5e7eb;
     font: inherit;
     text-align: left;
+  }
+
+  /* Mode B: coral is for the dashed border only; the text stays neutral. */
+  html[data-theme="dark_4a"] .mobile-gap-row--now {
+    border-color: #fd7562;
   }
 
   html[data-theme="dark_4a"] .mobile-gap-row[aria-disabled="true"] {

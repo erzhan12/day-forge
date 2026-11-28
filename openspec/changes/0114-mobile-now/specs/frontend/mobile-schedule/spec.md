@@ -33,3 +33,59 @@ Tests: frontend/tests/MobileNow.test.ts::current block row on the phone (feature
 - **THEN** no block shows progress
 
 Tests: frontend/tests/MobileNow.test.ts::current block row on the phone (feature 0114, SPEC 11.4 mode A)::shows nothing off-today or without a clock, frontend/tests/Schedule.test.ts::Schedule.vue Dark 4a mobile header (0113)::shows the current block's progress on today's phone list only, and ticks each minute (0114)
+
+### Requirement: Mobile current free row
+On today's Dark 4a phone list, the free row whose half-open `[start, end)` range holds the clock SHALL read `Free now · 25m left` (whole minutes, at least 1m) with its range, a dashed `#FD7562` border and the usual +, and no Now line. Coral SHALL colour that border only.
+Enforced: frontend/src/components/MobileGapRow.vue::mobile-gap-row--now, frontend/src/utils/mobileNow.ts::resolveMobileNow
+
+#### Scenario: Inside a free row
+- **WHEN** the clock is 15:10 and a free row spans 14:20–16:05
+- **THEN** only that row reads `Free now · 55m left` with `14:20–16:05`, and tapping it still offers its range to the Add Block form
+
+Tests: frontend/tests/MobileNow.test.ts::free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)::shows 'Free now · 55m left' with the range on the free row that holds now, and nothing else, frontend/tests/MobileNow.test.ts::free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)::keeps the free row tappable while it is current
+
+#### Scenario: Exact end of a row
+- **WHEN** the clock reaches the end of a block that is followed by a free row
+- **THEN** the free row takes over at that minute and its remainder ticks each minute
+
+Tests: frontend/tests/MobileNow.test.ts::free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)::moves from a block to the free row at the exact end and ticks the remainder, frontend/tests/MobileNow.test.ts::resolveMobileNow (feature 0114, SPEC 11.4 modes A to C)::hands the exact end of a row to the next row, never to a line
+
+### Requirement: Mobile Now line
+On today's Dark 4a phone list, when no block and no free row holds the clock, a 20 px row SHALL be inserted in time order with a 2 px `#FD7562` line across the list and, on its left, a capsule with the time (12px/600 `#17181A` on `#FD7562`). It SHALL never appear together with the block or free row marks.
+Enforced: frontend/src/components/MobileNowLine.vue::mobile-now-line, frontend/src/utils/mobileNow.ts::resolveMobileNow
+
+#### Scenario: Between rows
+- **WHEN** the clock is before the first row or after the last row
+- **THEN** one Now line with the time capsule sits first or last, and no block or free row is marked
+
+Tests: frontend/tests/MobileNow.test.ts::free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)::draws a 20px Now line with a time capsule only when no row holds now, in time order, frontend/tests/MobileNow.test.ts::resolveMobileNow (feature 0114, SPEC 11.4 modes A to C)::puts the line first before the window and last after it
+
+#### Scenario: Exactly one mode
+- **WHEN** the clock is inside a block, inside a free row or outside every row
+- **THEN** exactly one of the block progress, the free row mark and the Now line shows, and none shows off-today
+
+Tests: frontend/tests/MobileNow.test.ts::resolveMobileNow (feature 0114, SPEC 11.4 modes A to C)::gives exactly one mode: block, free row or line, frontend/tests/MobileNow.test.ts::free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)::draws no line and no free-row state off-today, and no line in a block or free row
+
+## MODIFIED Requirements
+
+### Requirement: Mobile list layout
+At 640 px and below in Dark 4a the Schedule page SHALL render the day as one column of fixed-height rows in time order (block 52 px, free row 48 px, 8 px gap) with no hour axis and no time scale, one free row per gap including the edge gaps, and no row for touching blocks.
+Enforced: frontend/src/components/TimelineMobile.vue::timeline-mobile, frontend/src/utils/mobileRows.ts::buildMobileRows, frontend/src/pages/Schedule.vue::TimelineMobile
+
+#### Scenario: Rows of the day
+- **WHEN** a day has blocks with gaps before, between and after them
+- **THEN** each block and each gap is one row, in order, and the trailing gap is not split at the clock
+
+Tests: frontend/tests/MobileList.test.ts::buildMobileRows (feature 0113)::lists edge and inner gaps in time order and none between touching blocks, frontend/tests/MobileList.test.ts::buildMobileRows (feature 0113)::returns one whole free row for an empty day, frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::renders a block row per block and a free row per gap, with no axis or now line
+
+#### Scenario: Only Dark 4a on a phone
+- **WHEN** the theme is classic or the viewport is wider than 640 px
+- **THEN** the existing timeline renders instead
+
+Tests: frontend/tests/Schedule.test.ts::Schedule.vue Dark 4a mobile header (0113)::renders the phone list instead of the stacked timeline only in Dark 4a at 640px and below
+
+#### Scenario: Short block
+- **WHEN** a 5-minute block is on the day
+- **THEN** it renders as a full 52 px row with start time, `5m` and × visible and no end time
+
+Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::shows start time, duration and ×, and no end time, for a 5-minute block
