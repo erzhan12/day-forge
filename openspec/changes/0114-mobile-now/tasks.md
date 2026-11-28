@@ -16,9 +16,12 @@
 - [x] `mobile-now-gap.mjs` at 390×844 and 375×667, screenshots against `mobile-now-gap.png`
 
 ## 3. Autoscroll and the Now button (PR3)
-- [ ] Current element to the top third on opening today and on returning with the arrows
-- [ ] `Now ↓` / `Now ↑` above the dock, hidden while the chat is focused; `prefers-reduced-motion` scrolls instantly
+- [x] `utils/mobileNowScroll.ts` geometry (`nowDirection`, `inUpperThird`, `upperThirdDelta`)
+- [x] `TimelineMobile` scrolls the current element into the upper third once per opening of today; marks it with `data-now-current`
+- [x] `MobileNowButton` (`Now ↓` / `Now ↑`, 32 px face, 44 px target) hidden while the chat is focused; `prefers-reduced-motion` scrolls instantly
+- [x] Spec delta: ADDED "Mobile autoscroll to now" and "Mobile Now button"
+- [x] `mobile-now-scroll.mjs` at 390×844 and 375×667 with screenshots
 
 ## 4. Close-out (PR4)
-- [ ] `mobile-now-block.mjs` and `mobile-now-gap.mjs` cover A, B, C, autoscroll and the button at both viewports
+- [ ] `mobile-now-block.mjs`, `mobile-now-gap.mjs` and `mobile-now-scroll.mjs` cover A, B, C, autoscroll and the button at both viewports
 - [ ] `make check`, archive 0114

@@ -3,7 +3,9 @@
 // (48 px) in time order with 8 px gaps. No hour axis and no time scale. On
 // today exactly one of three things marks "now" (feature 0114, SPEC 11.4): the
 // current block's progress, the current free row, or a Now line between rows.
-import { computed } from "vue"
+// Opening today scrolls that element into the upper third of the visible area;
+// a `Now ↓` / `Now ↑` button brings it back after the user scrolls away.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import type { TimeBlock, UserCategory } from "../types"
 import type { ScheduleWindowBounds } from "../utils/scheduleTime"
 import { buildMobileRows, type MobileRow } from "../utils/mobileRows"
@@ -11,6 +13,8 @@ import { mobileBlockProgress, nowAccentColor, resolveMobileNow } from "../utils/
 import MobileBlockRow from "./MobileBlockRow.vue"
 import MobileGapRow from "./MobileGapRow.vue"
 import MobileNowLine from "./MobileNowLine.vue"
+import MobileNowButton from "./MobileNowButton.vue"
+import { nowDirection, upperThirdDelta, type NowDirection } from "../utils/mobileNowScroll"
 
 const props = defineProps<{
   date: string
@@ -53,6 +57,75 @@ const items = computed<ListItem[]>(() => {
   return list
 })
 
+function isCurrent(item: ListItem): boolean {
+  const mode = now.value
+  if (item.type === "line") return mode?.mode === "line"
+  if (item.row.kind === "block") return current.value?.id === item.row.block.id
+  return mode?.mode === "gap" && mode.key === item.row.key
+}
+
+const listRef = ref<HTMLElement | null>(null)
+const direction = ref<NowDirection | null>(null)
+
+function currentEl(): HTMLElement | null {
+  return listRef.value?.querySelector<HTMLElement>("[data-now-current]") ?? null
+}
+
+// The strip between the sticky header and the chat dock.
+function visibleArea() {
+  const header = document.querySelector('[data-testid="mobile-header"]')
+  const dock = document.querySelector('[data-testid="command-bar"]')
+  return {
+    top: header?.getBoundingClientRect().bottom ?? 0,
+    bottom: dock?.getBoundingClientRect().top ?? window.innerHeight,
+  }
+}
+
+function measure(): void {
+  const el = currentEl()
+  direction.value = el ? nowDirection(el.getBoundingClientRect(), visibleArea()) : null
+}
+
+function scrollToNow(): void {
+  const el = currentEl()
+  if (!el) return
+  const delta = upperThirdDelta(el.getBoundingClientRect(), visibleArea())
+  if (delta === 0) return
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+  window.scrollTo({ top: window.scrollY + delta, behavior: reduced ? "instant" : "smooth" })
+}
+
+// Once per opening of today (and per return to it), never on the minute tick.
+let scrolledFor: string | null = null
+const nowDay = computed(() => (now.value ? props.date : null))
+watch(nowDay, (day) => {
+  if (day === null) { scrolledFor = null; return }
+  if (day === scrolledFor) return
+  void nextTick(() => requestAnimationFrame(() => {
+    if (nowDay.value !== day) return
+    scrolledFor = day
+    scrollToNow()
+    measure()
+  }))
+}, { immediate: true })
+
+let measuring = false
+function onViewportChange(): void {
+  if (measuring) return
+  measuring = true
+  requestAnimationFrame(() => { measuring = false; measure() })
+}
+watch([now, rows], () => { void nextTick(measure) }, { flush: "post" })
+onMounted(() => {
+  window.addEventListener("scroll", onViewportChange, { passive: true })
+  window.addEventListener("resize", onViewportChange, { passive: true })
+  measure()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener("scroll", onViewportChange)
+  window.removeEventListener("resize", onViewportChange)
+})
+
 function gapRemaining(key: string): number | null {
   const mode = now.value
   return mode?.mode === "gap" && mode.key === key ? mode.remainingMinutes : null
@@ -60,8 +133,12 @@ function gapRemaining(key: string): number | null {
 </script>
 
 <template>
-  <ul class="timeline-mobile" data-testid="timeline-mobile">
-    <li v-for="item in items" :key="item.type === 'line' ? 'now-line' : item.row.key">
+  <ul ref="listRef" class="timeline-mobile" data-testid="timeline-mobile">
+    <li
+      v-for="item in items"
+      :key="item.type === 'line' ? 'now-line' : item.row.key"
+      :data-now-current="isCurrent(item) || undefined"
+    >
       <MobileNowLine v-if="item.type === 'line'" :time="item.time" />
       <MobileBlockRow
         v-else-if="item.row.kind === 'block'"
@@ -81,6 +158,7 @@ function gapRemaining(key: string): number | null {
       />
     </li>
   </ul>
+  <MobileNowButton v-if="direction" :direction="direction" @click="scrollToNow" />
 </template>
 
 <style scoped>

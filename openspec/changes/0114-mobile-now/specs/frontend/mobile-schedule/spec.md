@@ -66,6 +66,44 @@ Tests: frontend/tests/MobileNow.test.ts::free row and Now line on the phone (fea
 
 Tests: frontend/tests/MobileNow.test.ts::resolveMobileNow (feature 0114, SPEC 11.4 modes A to C)::gives exactly one mode: block, free row or line, frontend/tests/MobileNow.test.ts::free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)::draws no line and no free-row state off-today, and no line in a block or free row
 
+### Requirement: Mobile autoscroll to now
+When today opens on the Dark 4a phone list, and when it is opened again, the page SHALL scroll the current block, free row or Now line into the upper third of the area between the header and the chat dock, unless it is already there. The minute tick SHALL not scroll, and other days SHALL not. Under `prefers-reduced-motion: reduce` the scroll SHALL be instant.
+Enforced: frontend/src/components/TimelineMobile.vue::scrollToNow, frontend/src/utils/mobileNowScroll.ts::upperThirdDelta
+
+#### Scenario: Opening today
+- **WHEN** today opens with the current row below the upper third, then the minute ticks
+- **THEN** the page scrolls once so the row sits in the upper third, and not again on the tick
+
+Tests: frontend/tests/MobileNowScroll.test.ts::autoscroll to now on the phone list (feature 0114, SPEC 11.4)::scrolls the current row into the upper third when today opens, frontend/tests/MobileNowScroll.test.ts::autoscroll to now on the phone list (feature 0114, SPEC 11.4)::does not scroll again on the minute tick, but does when today is opened again, frontend/tests/MobileNowScroll.test.ts::mobileNowScroll geometry (feature 0114, SPEC 11.4)::scrolls by zero when already in the upper third and otherwise centres the element in it
+
+#### Scenario: Already in place or not today
+- **WHEN** the current row is already in the upper third, or the day is not today
+- **THEN** the page does not move
+
+Tests: frontend/tests/MobileNowScroll.test.ts::autoscroll to now on the phone list (feature 0114, SPEC 11.4)::does not move when the current row is already in the upper third, frontend/tests/MobileNowScroll.test.ts::autoscroll to now on the phone list (feature 0114, SPEC 11.4)::does nothing off-today
+
+#### Scenario: Reduced motion
+- **WHEN** the user prefers reduced motion
+- **THEN** the scroll is instant
+
+Tests: frontend/tests/MobileNowScroll.test.ts::autoscroll to now on the phone list (feature 0114, SPEC 11.4)::scrolls instantly under prefers-reduced-motion
+
+### Requirement: Mobile Now button
+On today's Dark 4a phone list, when the current row is fully outside the area between the header and the chat dock, a centred `Now ↓` (row below) or `Now ↑` (row above) button SHALL sit 16 px above the dock, visually 32 px with a 44 px tap target, and tapping it SHALL scroll the row into the upper third. It SHALL be hidden while the chat field has focus.
+Enforced: frontend/src/components/MobileNowButton.vue::mobile-now-button, frontend/src/components/TimelineMobile.vue::direction
+
+#### Scenario: Row scrolled away
+- **WHEN** the user scrolls so the current row leaves the visible area, then taps the button
+- **THEN** the button reads `Now ↓` or `Now ↑` by direction, vanishes when the row shows again, and the tap scrolls the row into the upper third
+
+Tests: frontend/tests/MobileNowScroll.test.ts::Now button on the phone list (feature 0114, SPEC 11.4)::says Now ↓ when the current row is below and Now ↑ when it is above, and follows scrolling, frontend/tests/MobileNowScroll.test.ts::Now button on the phone list (feature 0114, SPEC 11.4)::scrolls the current row into the upper third when tapped, frontend/tests/MobileNowScroll.test.ts::mobileNowScroll geometry (feature 0114, SPEC 11.4)::calls an element above, below or visible against the area between header and dock
+
+#### Scenario: Nothing to return to
+- **WHEN** the current row is visible, or the day is not today
+- **THEN** no button shows
+
+Tests: frontend/tests/MobileNowScroll.test.ts::Now button on the phone list (feature 0114, SPEC 11.4)::shows nothing while the current row is visible, frontend/tests/MobileNowScroll.test.ts::Now button on the phone list (feature 0114, SPEC 11.4)::is not there off-today or on a day without a current row marker
+
 ## MODIFIED Requirements
 
 ### Requirement: Mobile list layout
