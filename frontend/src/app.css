@@ -711,6 +711,14 @@ html[data-theme="dark_4a"] body {
     background-color: #17181a;
   }
 
+  /* The phone chat dock is fixed and already includes the bottom inset, and
+     `.schedule-page` reserves the dock's measured height, so the body's own
+     bottom inset would count it twice (a blank strip as tall as the home
+     indicator under the last row). The header takes the top inset itself. */
+  html[data-theme="dark_4a"] body {
+    padding-bottom: 0;
+  }
+
   html[data-theme="dark_4a"] body {
     min-height: var(--app-height);
   }

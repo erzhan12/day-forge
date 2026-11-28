@@ -38,8 +38,8 @@ const props = defineProps<{
   variant: Variant
   /** A positive value asks for focus once; the owner clears it on focus-handled (0106). */
   focusToken?: number
-  /** Dark 4a phone (feature 0113): 52px rest row; chips and a short
-   *  disclaimer only while the field is focused; full privacy text behind ⓘ. */
+  /** Dark 4a phone (feature 0113): 52px rest row; chips only while
+   *  the field is focused; the privacy text is behind ⓘ in both states. */
   mobile?: boolean
 }>()
 

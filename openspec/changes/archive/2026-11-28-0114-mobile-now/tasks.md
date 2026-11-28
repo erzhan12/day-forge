@@ -23,5 +23,7 @@
 - [x] `mobile-now-scroll.mjs` at 390×844 and 375×667 with screenshots
 
 ## 4. Close-out (PR4)
-- [ ] `mobile-now-block.mjs`, `mobile-now-gap.mjs` and `mobile-now-scroll.mjs` cover A, B, C, autoscroll and the button at both viewports
-- [ ] `make check`, archive 0114
+- [x] Final phone pass at 390×844 and 375×667: `mobile-now-block.mjs`, `mobile-now-gap.mjs`, `mobile-now-scroll.mjs`, `mobile-safe-area.mjs`, `mobile-day-fit.mjs`, `dark4a-day-fit.mjs` and `ai-chat-privacy-hint-always-on.mjs` pass
+- [x] Safe-area double inset was real: the Dark 4a body kept its bottom inset while the fixed chat dock and the page's dock reserve already include it, leaving a blank strip as tall as the home indicator under the last row; the body bottom inset is dropped at 640 px and below (`mobile-safe-area.mjs` simulates a 47 px / 34 px notch)
+- [x] Stale `CommandBar` comment about a focused disclaimer corrected (the hint is only behind ⓘ since 0113)
+- [x] `make check`, archive 0114
