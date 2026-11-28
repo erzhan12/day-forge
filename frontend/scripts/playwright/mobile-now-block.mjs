@@ -89,6 +89,10 @@ try {
     await page.goto(`${BASE}/schedule/${DAY}/`, { waitUntil: "networkidle" })
     await page.waitForSelector('[data-testid="timeline-mobile"]', { timeout: ELEMENT_TIMEOUT_MS })
     await page.waitForSelector('[data-testid="mobile-now-left"]', { timeout: ELEMENT_TIMEOUT_MS })
+    // Stage 3 autoscrolls the current row on open; let that finish, then go back
+    // to the top so the first-row and margin checks below see the list start.
+    await page.waitForTimeout(1000)
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
     await shot("1-now-1635")
 
     const facts = await page.evaluate(() => {
