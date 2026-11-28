@@ -1711,14 +1711,14 @@ describe("Schedule.vue Dark 4a mobile header (0113)", () => {
     })))
   }
 
-  function mountMobile(theme: "dark_4a" | "classic", mobile: boolean) {
+  function mountMobile(theme: "dark_4a" | "classic", mobile: boolean, blocks: TimeBlock[] = []) {
     stubViewport(mobile)
     document.documentElement.dataset.theme = theme
     wrapper = mount(Schedule, {
       props: {
         categories: makeCategories(),
         schedule: makeSchedule("2026-05-04", "active"),
-        blocks: [],
+        blocks,
         date: "2026-05-04",
         has_template_for_type: true,
         external_tasks_poll_interval: 60,
@@ -1789,6 +1789,30 @@ describe("Schedule.vue Dark 4a mobile header (0113)", () => {
     const classic = mountMobile("classic", true)
     await flushPromises()
     expect(classic.find('[data-testid="timeline-mobile"]').exists()).toBe(false)
+  })
+
+  it("shows the current block's progress on today's phone list only, and ticks each minute (0114)", async () => {
+    vi.useFakeTimers()
+    // The desktop timeline scrolls its now line into view; jsdom has no layout.
+    Element.prototype.scrollIntoView = vi.fn()
+    try {
+      vi.setSystemTime(new Date("2026-05-04T10:35:00Z"))
+      const walk = { ...makeBlock(1), title: "Lunch Walk", start_time: "10:05", end_time: "11:05" }
+      const w = mountMobile("dark_4a", true, [walk])
+      await flushPromises()
+      expect(w.get('[data-testid="mobile-now-left"]').text()).toBe("30m left")
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(w.get('[data-testid="mobile-now-left"]').text()).toBe("29m left")
+      await w.setProps({ date: "2026-05-05" })
+      expect(w.find('[data-testid="mobile-now-left"]').exists()).toBe(false)
+      w.unmount()
+      const wide = mountMobile("dark_4a", false, [walk])
+      await flushPromises()
+      expect(wide.find('[data-testid="mobile-now-left"]').exists()).toBe(false)
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      vi.useRealTimers()
+    }
   })
 
   it("gives the phone the one-row chat dock and keeps the other layouts on the old dock", async () => {

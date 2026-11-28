@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Block row of the Dark 4a phone list (feature 0113, SPEC 11.3): always
-// 52 px, one line, category stripe, no end time. The functional block is
+// 52 px, one line, category stripe, no end time. The block holding "now" gets
+// the progress fill, 2 px bar and "Xm left" (feature 0114, SPEC 11.4 mode A).
+// The functional block is
 // reused with `mobile`, so completion, inline title edit, delete and the
 // long-press tooltip keep one implementation.
 import { ref, watch } from "vue"
@@ -8,11 +10,15 @@ import type { TimeBlock, UserCategory } from "../types"
 import TimeBlockClassic from "./TimeBlock.vue"
 import EditBlockSheet from "./EditBlockSheet.vue"
 import { getCategoryColor } from "../utils/categoryColors"
+import type { MobileBlockProgress } from "../utils/mobileNow"
+import { formatRemainingMinutes } from "../utils/scheduleTime"
 
 const props = defineProps<{
   block: TimeBlock
   date: string
   categories?: UserCategory[]
+  /** Set on the one block that holds "now" on today's list. */
+  now?: { progress: MobileBlockProgress; color: string } | null
 }>()
 
 // A tap on the row outside its controls opens the title-only edit sheet.
@@ -33,7 +39,11 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
 <template>
   <div
     class="mobile-block-row"
-    :style="{ '--category-color': getCategoryColor(block.category, undefined, props.categories) }"
+    :class="{ 'mobile-block-row--now': now }"
+    :style="{
+      '--category-color': getCategoryColor(block.category, undefined, props.categories),
+      ...(now ? { '--now-color': now.color, '--now-elapsed': `${now.progress.elapsedPercent}%` } : {}),
+    }"
     data-testid="mobile-block-row"
     @click="onRowClick"
   >
@@ -43,7 +53,12 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
       :categories="props.categories"
       tooltip
       mobile
-    />
+    >
+      <template v-if="now" #after-title>
+        <span class="now-left" data-testid="mobile-now-left">{{ formatRemainingMinutes(now.progress.remainingMinutes) }}</span>
+      </template>
+    </TimeBlockClassic>
+    <span v-if="now" class="now-progress" data-testid="mobile-now-progress" aria-hidden="true"><i /></span>
     <EditBlockSheet
       v-if="editing"
       :block="props.block"
@@ -157,6 +172,56 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     border-radius: 8px;
     font-size: 20px;
     color: #9ca3af;
+  }
+
+  /* Mode A (feature 0114, SPEC 11.4): the elapsed share is the category colour
+     at 18% over the card, a 2 px bar in the full colour sits on a #34363B
+     track, "Xm left" is right-aligned before ×, and the border stays neutral.
+     Coral is not used here. */
+  html[data-theme="dark_4a"] .mobile-block-row--now {
+    position: relative;
+  }
+
+  html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block) {
+    background-image: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--now-color) 18%, #232428) var(--now-elapsed),
+      transparent var(--now-elapsed)
+    );
+  }
+
+  /* Time and duration read #D1D5DB on the tint; a completed block keeps #9CA3AF. */
+  html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block:not(.completed) .time-badge),
+  html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block:not(.completed) .duration) {
+    color: #d1d5db;
+  }
+
+  html[data-theme="dark_4a"] .mobile-block-row--now .now-left {
+    flex-shrink: 0;
+    margin-right: 2px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e5e7eb;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  html[data-theme="dark_4a"] .mobile-block-row--now .now-progress {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    height: 2px;
+    background: #34363b;
+    pointer-events: none;
+  }
+
+  html[data-theme="dark_4a"] .mobile-block-row--now .now-progress i {
+    display: block;
+    width: var(--now-elapsed);
+    height: 100%;
+    background: var(--now-color);
   }
 }
 </style>
