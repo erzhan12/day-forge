@@ -9,14 +9,16 @@
 - [x] Remove the doubled list padding found in that pass: rows now keep SPEC 11.3's 16 px side margins and 12 px top
 
 ## 2. Free row and Now line, modes B and C (PR2)
-- [ ] `Free now · Xm left` with a dashed `#FD7562` border; a current free row never collapses
-- [ ] 20 px Now line with a `#17181A` on `#FD7562` capsule, only when no row holds now
-- [ ] Modes A, B and C are mutually exclusive; the joint minute belongs to the next row
+- [x] `resolveMobileNow` gives exactly one mode; the joint minute belongs to the next row
+- [x] `Free now · Xm left` with a dashed `#FD7562` border on the current free row (`MobileGapRow`)
+- [x] 20 px Now line with a `#17181A` on `#FD7562` capsule, only when no row holds now (`MobileNowLine`)
+- [x] Spec delta: ADDED "Mobile current free row" and "Mobile Now line"; MODIFIED "Mobile list layout" (the line is no longer excluded)
+- [x] `mobile-now-gap.mjs` at 390×844 and 375×667, screenshots against `mobile-now-gap.png`
 
 ## 3. Autoscroll and the Now button (PR3)
 - [ ] Current element to the top third on opening today and on returning with the arrows
 - [ ] `Now ↓` / `Now ↑` above the dock, hidden while the chat is focused; `prefers-reduced-motion` scrolls instantly
 
 ## 4. Close-out (PR4)
-- [ ] `mobile-now-block.mjs` covers A, B, C, autoscroll and the button at both viewports
+- [ ] `mobile-now-block.mjs` and `mobile-now-gap.mjs` cover A, B, C, autoscroll and the button at both viewports
 - [ ] `make check`, archive 0114

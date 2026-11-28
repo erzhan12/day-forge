@@ -6,3 +6,6 @@
 - **Colour.** The category colour comes from `getCategoryColor`, so a user's palette applies. SPEC 11.4 lists contrast figures for an illustrative palette (Education `#F59E0B`); the app's amber is `#D97706` and Health is `#059669`. The 18% tint stays within the same contrast range because the text colours are fixed.
 - **Fallback.** A block with an empty category uses `#9CA3AF` for the fill and the bar.
 - **Out of scope here.** Free-row and Now-line modes, autoscroll and the `Now` button.
+- **Stage 2 modes.** `resolveMobileNow` returns `block`, `gap` or `line`. A block wins, then the free row whose `[start, end)` holds now, otherwise the line goes before the first later row (or last). Because ranges are half-open and a free row exists for every gap, the joint minute of two rows always belongs to the second one, so the line appears only before the first row or after the last one (SPEC 11.4 mode C lists flush blocks too; there the next block already owns now).
+- **Free row.** `MobileGapRow` takes `nowRemainingMinutes`; the border turns `#FD7562`, the text and + keep their neutral colours, and the tap target is unchanged.
+- **Line.** `MobileNowLine` is a 20 px row (2 px line plus a left capsule, 12px/600) inside the list's own `gap: 8px`.

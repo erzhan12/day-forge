@@ -13,7 +13,9 @@ vi.mock("@inertiajs/vue3", () => ({
 
 import TimelineMobile from "../src/components/TimelineMobile.vue"
 import { buildMobileRows } from "../src/utils/mobileRows"
-import { currentMobileBlock, mobileBlockProgress, NOW_FALLBACK_COLOR } from "../src/utils/mobileNow"
+import {
+  currentMobileBlock, mobileBlockProgress, NOW_FALLBACK_COLOR, resolveMobileNow,
+} from "../src/utils/mobileNow"
 import { timeToMinutes, type ScheduleWindowBounds } from "../src/utils/scheduleTime"
 import type { TimeBlock } from "../src/types"
 
@@ -171,5 +173,102 @@ describe("current block row on the phone (feature 0114, SPEC 11.4 mode A)", () =
     expect(row(w, "English").classes()).toContain("mobile-block-row--now")
     expect(row(w, "English").get('[data-testid="mobile-now-left"]').text()).toBe("45m left")
     expect(row(w, "English").attributes("style")).toContain("--now-elapsed: 0%")
+  })
+})
+
+describe("resolveMobileNow (feature 0114, SPEC 11.4 modes A to C)", () => {
+  const rows = buildMobileRows(DAY, WINDOW)
+  const resolve = (now: number | null, nowDate: string | null = DATE) => resolveMobileNow(rows, now, nowDate, DATE)
+
+  it("gives exactly one mode: block, free row or line", () => {
+    expect(resolve(m("16:35"))).toMatchObject({ mode: "block", block: { title: "Lunch Walk" } })
+    expect(resolve(m("15:10"))).toEqual({ mode: "gap", key: "g14:20-16:05", remainingMinutes: 55 })
+    expect(resolve(m("04:30"))).toEqual({ mode: "line", beforeKey: "g05:00-13:55", time: "04:30" })
+  })
+
+  it("hands the exact end of a row to the next row, never to a line", () => {
+    // 14:20 ends Kick-off and starts the free row; 16:05 ends the free row and starts Lunch Walk.
+    expect(resolve(m("14:20"))).toMatchObject({ mode: "gap", key: "g14:20-16:05", remainingMinutes: 105 })
+    expect(resolve(m("16:05"))).toMatchObject({ mode: "block", block: { title: "Lunch Walk" } })
+    // Touching blocks leave no free row: the joint minute belongs to the second block.
+    expect(resolve(m("17:05"))).toMatchObject({ mode: "block", block: { title: "English" } })
+  })
+
+  it("keeps at least 1m left in a free row", () => {
+    expect(resolve(m("16:04"))).toMatchObject({ mode: "gap", remainingMinutes: 1 })
+  })
+
+  it("puts the line first before the window and last after it", () => {
+    expect(resolve(m("04:59"))).toMatchObject({ mode: "line", beforeKey: rows[0].key })
+    expect(resolve(m("22:00"))).toEqual({ mode: "line", beforeKey: null, time: "22:00" })
+    expect(resolve(m("23:40"))).toEqual({ mode: "line", beforeKey: null, time: "23:40" })
+  })
+
+  it("lets a listed block that sits past the window own now instead of drawing a line", () => {
+    const late = buildMobileRows([block(1, "Late", "22:10", "22:50")], WINDOW)
+    expect(resolveMobileNow(late, m("22:20"), DATE, DATE)).toMatchObject({ mode: "block", block: { title: "Late" } })
+    expect(resolveMobileNow(late, m("22:55"), DATE, DATE)).toEqual({ mode: "line", beforeKey: null, time: "22:55" })
+  })
+
+  it("is null off-today, off-clock and for another day than the clock's", () => {
+    expect(resolve(m("16:35"), null)).toBeNull()
+    expect(resolve(null)).toBeNull()
+    expect(resolveMobileNow(rows, m("16:35"), "2026-11-26", DATE)).toBeNull()
+  })
+})
+
+describe("free row and Now line on the phone (feature 0114, SPEC 11.4 modes B and C)", () => {
+  const gaps = (w: ReturnType<typeof mountList>) => w.findAll('[data-testid="mobile-gap-row"]')
+
+  it("shows 'Free now · 55m left' with the range on the free row that holds now, and nothing else", () => {
+    const w = mountList(DAY, m("15:10"))
+    const now = w.findAll(".mobile-gap-row--now")
+    expect(now).toHaveLength(1)
+    expect(now[0].text()).toContain("Free now · 55m left")
+    expect(now[0].text()).toContain("14:20–16:05")
+    expect(now[0].attributes("aria-label")).toContain("Free now · 55m left")
+    expect(now[0].text()).toContain("+")
+    expect(gaps(w).filter((g) => g.text().startsWith("Free ·"))).toHaveLength(gaps(w).length - 1)
+    expect(w.find(".mobile-block-row--now").exists()).toBe(false)
+    expect(w.find('[data-testid="mobile-now-line"]').exists()).toBe(false)
+  })
+
+  it("keeps the free row tappable while it is current", async () => {
+    const w = mountList(DAY, m("15:10"))
+    await w.get(".mobile-gap-row--now").trigger("click")
+    expect(w.emitted("add-here-4a")).toEqual([[{ start_time: "14:20", end_time: "16:05" }]])
+  })
+
+  it("moves from a block to the free row at the exact end and ticks the remainder", async () => {
+    const w = mountList(DAY, m("14:19"))
+    expect(w.find(".mobile-gap-row--now").exists()).toBe(false)
+    expect(w.find(".mobile-block-row--now").exists()).toBe(true)
+    await w.setProps({ nowMinutes: m("14:20") })
+    expect(w.find(".mobile-block-row--now").exists()).toBe(false)
+    expect(w.get(".mobile-gap-row--now").text()).toContain("Free now · 1h 45m left")
+    await w.setProps({ nowMinutes: m("14:21") })
+    expect(w.get(".mobile-gap-row--now").text()).toContain("Free now · 1h 44m left")
+  })
+
+  it("draws a 20px Now line with a time capsule only when no row holds now, in time order", () => {
+    const first = mountList(DAY, m("04:30"))
+    const items = first.findAll("ul > li")
+    expect(items[0].find('[data-testid="mobile-now-line"]').exists()).toBe(true)
+    expect(first.get('[data-testid="mobile-now-capsule"]').text()).toBe("04:30")
+    expect(first.findAll('[data-testid="mobile-now-line"]')).toHaveLength(1)
+    expect(first.find(".mobile-gap-row--now").exists()).toBe(false)
+    expect(first.find(".mobile-block-row--now").exists()).toBe(false)
+
+    const last = mountList(DAY, m("22:30"))
+    const lastItems = last.findAll("ul > li")
+    expect(lastItems[lastItems.length - 1].find('[data-testid="mobile-now-line"]').exists()).toBe(true)
+    expect(last.get('[data-testid="mobile-now-capsule"]').text()).toBe("22:30")
+  })
+
+  it("draws no line and no free-row state off-today, and no line in a block or free row", () => {
+    for (const w of [mountList(DAY, m("04:30"), null), mountList(DAY, m("16:35")), mountList(DAY, m("15:10"))]) {
+      expect(w.find('[data-testid="mobile-now-line"]').exists()).toBe(false)
+    }
+    expect(mountList(DAY, m("15:10"), null).find(".mobile-gap-row--now").exists()).toBe(false)
   })
 })

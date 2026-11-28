@@ -15,7 +15,7 @@ The phone list (0113) is archived but shows no sign of "now": a user cannot see 
 
 ## Capabilities
 
-- `frontend/mobile-schedule`: ADDED "Mobile current block progress" (stage 1). Modes B and C and autoscroll add their requirements in the stage that implements them, so no requirement is written without an enforcing anchor.
+- `frontend/mobile-schedule`: ADDED "Mobile current block progress" (stage 1), "Mobile current free row" and "Mobile Now line" (stage 2); MODIFIED "Mobile list layout" (the Now line is no longer excluded). Autoscroll adds its requirement in the stage that implements it, so no requirement is written without an enforcing anchor.
 
 ## Impact
 
