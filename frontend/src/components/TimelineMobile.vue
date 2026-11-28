@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // Dark 4a phone list (feature 0113, SPEC 11.3): blocks (52 px) and free rows
-// (48 px) in time order with 8 px gaps. No hour axis, no now line, no time
-// scale.
+// (48 px) in time order with 8 px gaps. No hour axis and no time scale. On
+// today the block that holds "now" shows its progress (feature 0114, SPEC 11.4).
 import { computed } from "vue"
 import type { TimeBlock, UserCategory } from "../types"
 import type { ScheduleWindowBounds } from "../utils/scheduleTime"
 import { buildMobileRows } from "../utils/mobileRows"
+import { currentMobileBlock, mobileBlockProgress, nowAccentColor } from "../utils/mobileNow"
 import MobileBlockRow from "./MobileBlockRow.vue"
 import MobileGapRow from "./MobileGapRow.vue"
 
@@ -15,11 +16,22 @@ const props = defineProps<{
   window: ScheduleWindowBounds
   disabled: boolean
   categories: UserCategory[]
+  /** Minutes since midnight on today's date; null off-today. */
+  nowMinutes?: number | null
+  nowDate?: string | null
 }>()
 
 const emit = defineEmits<{ "add-here-4a": [payload: { start_time: string; end_time: string }] }>()
 
 const rows = computed(() => buildMobileRows(props.blocks, props.window))
+
+const current = computed(() => {
+  const block = currentMobileBlock(rows.value, props.nowMinutes ?? null, props.nowDate ?? null, props.date)
+  const progress = block && props.nowMinutes != null ? mobileBlockProgress(block, props.nowMinutes) : null
+  return block && progress
+    ? { id: block.id, progress, color: nowAccentColor(block, props.categories) }
+    : null
+})
 </script>
 
 <template>
@@ -30,6 +42,7 @@ const rows = computed(() => buildMobileRows(props.blocks, props.window))
         :block="row.block"
         :date="date"
         :categories="categories"
+        :now="current && current.id === row.block.id ? current : null"
       />
       <MobileGapRow
         v-else

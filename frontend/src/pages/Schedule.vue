@@ -406,6 +406,8 @@ defineExpose({
         :date="date"
         :disabled="scheduleDisabled"
         :categories="categories"
+        :now-minutes="nowMinutes"
+        :now-date="nowDate"
         @add-here-4a="handleAddHere4a"
       />
       <Timeline4a
@@ -726,6 +728,14 @@ defineExpose({
 .schedule-body {
   position: relative;
   padding: 8px 16px;
+}
+
+/* The phone list brings its own 16 px side and 12 px top padding (SPEC 11.3);
+   the body's padding would double it. */
+@media (max-width: 640px) {
+  html[data-theme="dark_4a"] .schedule-body:has(> .timeline-mobile) {
+    padding: 0;
+  }
 }
 
 .schedule-sync-message {

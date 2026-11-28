@@ -391,6 +391,7 @@ async function handleDelete() {
       >
         {{ block.title }}
       </span>
+      <slot name="after-title" />
       <button
         class="delete-btn"
         :aria-label="`Delete ${block.title}`"
