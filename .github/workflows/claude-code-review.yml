@@ -141,5 +141,6 @@ jobs:
             - Always end with a Merge Verdict section
 
           claude_args: |
-            --model claude-sonnet-4-6
+            --model sonnet
+            --effort high
             --allowed-tools "Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr review:*)"
