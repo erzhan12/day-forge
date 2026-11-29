@@ -21,6 +21,7 @@ function copiedBlocks(blocks: TimeBlock[]): TimeBlock[] {
 export function useBlockBoundaryNotificationsHost(): BlockBoundaryNotificationsHost {
   const page = usePage()
   const todayBlocks = ref<TimeBlock[]>([])
+  const publishedDate = ref("")
   const scheduleTimeZone = ref("UTC")
   const viewedToday = ref("")
 
@@ -41,11 +42,18 @@ export function useBlockBoundaryNotificationsHost(): BlockBoundaryNotificationsH
     todayDate,
     (d) => {
       if (d) viewedToday.value = d
+      if (publishedDate.value && d && publishedDate.value !== d) {
+        todayBlocks.value = []
+        publishedDate.value = ""
+      }
     },
     { immediate: true },
   )
 
-  const getBlocks = () => todayBlocks.value
+  const getBlocks = () =>
+    nowDate.value !== null && publishedDate.value === nowDate.value
+      ? todayBlocks.value
+      : []
 
   const sound = useSoundNotifications(nowMinutes, nowDate, getBlocks)
   const desktop = useDesktopNotifications(nowMinutes, nowDate, getBlocks)
@@ -93,6 +101,7 @@ export function useBlockBoundaryNotificationsHost(): BlockBoundaryNotificationsH
     ([component, userId]) => {
       if (component === "Login" || userId === null) {
         todayBlocks.value = []
+        publishedDate.value = ""
         viewedToday.value = ""
       }
     },
@@ -105,6 +114,7 @@ export function useBlockBoundaryNotificationsHost(): BlockBoundaryNotificationsH
     timeZone: string,
   ): void {
     scheduleTimeZone.value = timeZone
+    publishedDate.value = date
     todayBlocks.value = copiedBlocks(blocks)
     viewedToday.value = date
     alarm.reschedule()

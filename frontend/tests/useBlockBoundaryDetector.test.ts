@@ -452,6 +452,51 @@ describe("useBlockBoundaryDetector", () => {
     wrapper.unmount()
   })
 
+  it("26. resample after enable in the same minute does not replay past boundaries", async () => {
+    const { wrapper, nowMinutes, enabled, onBoundary, resample } = mountDetector({
+      enabled: false,
+      blocks: [block(1, "09:30", "10:00")], // start 570
+    })
+    await tick(nowMinutes, 603)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    enabled.value = true
+    await nextTick()
+    await tick(nowMinutes, 603)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it("27. resample in the same minute without a prior throttled gap does not replay", async () => {
+    const { wrapper, nowMinutes, onBoundary, resample } = mountDetector({
+      enabled: true,
+      blocks: [block(1, "09:30", "10:30")], // boundaries 570 and 630, not 600
+    })
+    await tick(nowMinutes, 600)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it("28. double resample in the same minute after throttled catch-up does not refire", async () => {
+    const { wrapper, nowMinutes, onBoundary, resample } = mountDetector({
+      enabled: true,
+      blocks: [block(1, "09:35", "10:00")], // start 575
+    })
+    await tick(nowMinutes, 570)
+    await tick(nowMinutes, 570 + BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES + 1)
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).toHaveBeenCalledTimes(1)
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it("25. resample with wake grace replays a boundary within ten minutes after throttling", async () => {
     const { wrapper, nowMinutes, onBoundary, resample } = mountDetector({
       enabled: true,

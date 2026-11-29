@@ -75,14 +75,17 @@ export function useBlockBoundaryDetector(
   // for the same block on the same day.
   const fired = new Set<string>()
   let pendingGrace: number | undefined
-  /** One-shot prev override so wake `resample` can reopen (prev, now] when prev === now. */
+  /** One-shot prev override so wake `resample` can reopen (prev, now] after a throttled gap. */
   let samplePrevOverride: number | null | undefined
+  /** `prev` from the last sample whose forward gap exceeded MAX_COALESCE_GAP_MINUTES. */
+  let lastThrottledCrossingPrev: number | null = null
 
   // Reset on date change, including midnight in the saved timezone. The
   // sampler keeps ticking off-today so a future viewed date can become today.
   watch(nowDate, () => {
     fired.clear()
     lastSeenMinute = null
+    lastThrottledCrossingPrev = null
   })
 
   // Treat enabling as a fresh first tick: clear lastSeenMinute so toggling on
@@ -162,6 +165,12 @@ export function useBlockBoundaryDetector(
         }
       }
 
+      if (prev !== null && now - prev > MAX_COALESCE_GAP_MINUTES) {
+        lastThrottledCrossingPrev = prev
+      } else if (prev !== null) {
+        lastThrottledCrossingPrev = null
+      }
+
       lastSeenMinute = now
   }
 
@@ -171,9 +180,14 @@ export function useBlockBoundaryDetector(
     if (
       graceMinutes !== undefined &&
       now !== null &&
-      lastSeenMinute === now
+      lastSeenMinute === now &&
+      lastThrottledCrossingPrev !== null
     ) {
-      samplePrevOverride = now - graceMinutes
+      samplePrevOverride = Math.max(
+        lastThrottledCrossingPrev,
+        now - graceMinutes,
+      )
+      lastThrottledCrossingPrev = null
     }
     runSample()
   }

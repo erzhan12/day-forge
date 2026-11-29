@@ -10,6 +10,12 @@ Enforced: frontend/src/composables/useBlockBoundaryNotificationsHost.ts::provide
 - **WHEN** the user enabled notifications, visited Schedule on today, then navigates to Settings
 - **THEN** boundary notifications still fire at block start and end
 
+#### Scenario: Midnight rollover
+- **WHEN** the civil date advances past midnight and the published date is still yesterday
+- **THEN** the host supplies no blocks until today is published again
+
+Tests: frontend/tests/useBlockBoundaryNotificationsHost.test.ts::useBlockBoundaryNotificationsHost::returns published blocks only while nowDate matches published date
+
 ### Requirement: Precise boundary alarm
 The host SHALL schedule a `setTimeout` to the next block boundary minute and reschedule after each alarm, schedule change, clock tick, focus, and visibility.
 Enforced: frontend/src/composables/useBlockBoundaryAlarm.ts::useBlockBoundaryAlarm
