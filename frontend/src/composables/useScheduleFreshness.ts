@@ -45,7 +45,7 @@ export function useScheduleFreshness(options: ScheduleFreshnessOptions): void {
     await reloadInFlight
   }
 
-  async function maybeRefresh(source: RefreshSource): Promise<void> {
+  async function maybeRefresh(source: RefreshSource, bypassResumeThrottle = false): Promise<void> {
     if (typeof document === "undefined" || !isEnabled()) return
     if (source === "poll" && document.hidden) return
     if (!online()) return
@@ -55,7 +55,7 @@ export function useScheduleFreshness(options: ScheduleFreshnessOptions): void {
     }
     if (source === "resume") {
       const now = Date.now()
-      if (now - lastResumeAt < resumeThrottleMs) return
+      if (!bypassResumeThrottle && now - lastResumeAt < resumeThrottleMs) return
       lastResumeAt = now
     }
     await runRefresh()
@@ -88,7 +88,7 @@ export function useScheduleFreshness(options: ScheduleFreshnessOptions): void {
   watch(options.busy, (isBusy) => {
     if (!isBusy && pendingAfterBusy) {
       pendingAfterBusy = false
-      void maybeRefresh("resume")
+      void maybeRefresh("resume", true)
     }
   })
 

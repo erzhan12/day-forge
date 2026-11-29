@@ -114,6 +114,32 @@ describe("useScheduleFreshness", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  it("runs deferred refresh after busy even inside the resume throttle window", async () => {
+    const refresh = vi.fn().mockResolvedValue(true)
+    const busy = ref(false)
+    mountFreshness({
+      busy,
+      refresh,
+      pollIntervalMs: 0,
+      resumeThrottleMs: SCHEDULE_FRESHNESS_RESUME_THROTTLE_MS,
+    })
+
+    document.dispatchEvent(new Event("visibilitychange"))
+    await Promise.resolve()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    busy.value = true
+    await nextTick()
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    busy.value = false
+    await nextTick()
+    await Promise.resolve()
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
   it("polls on the configured interval while visible", async () => {
     const refresh = vi.fn().mockResolvedValue(true)
     const busy = ref(false)
