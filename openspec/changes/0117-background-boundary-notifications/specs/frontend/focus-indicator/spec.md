@@ -4,7 +4,7 @@
 
 ### Requirement: App-level boundary delivery
 The application root SHALL run block start/end sound and desktop notifications on any authenticated page using today's schedule blocks published from the Schedule page, not only while Schedule is mounted.
-Enforced: frontend/src/composables/useBlockBoundaryNotificationsHost.ts::provideBlockBoundaryNotificationsHost, frontend/src/components/FocusIndicatorHost.vue
+Enforced: frontend/src/composables/useBlockBoundaryNotificationsHost.ts::provideBlockBoundaryNotificationsHost, frontend/src/components/FocusIndicatorHost.vue::provideBlockBoundaryNotificationsHost
 
 #### Scenario: Notifications on Settings with published today blocks
 - **WHEN** the user enabled notifications, visited Schedule on today, then navigates to Settings
