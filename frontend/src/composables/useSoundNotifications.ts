@@ -1,11 +1,7 @@
-import { ref } from "vue"
 import type { Ref } from "vue"
 import type { SoundEventType, TimeBlock } from "../types"
-import {
-  readSoundNotificationsEnabled,
-  writeSoundNotificationsEnabled,
-} from "../utils/soundNotificationStorage"
-import { getAudioContext, unlockAudioContext } from "../utils/audioContext"
+import { useSoundNotificationPrefs } from "../stores/soundNotificationPrefs"
+import { getAudioContext } from "../utils/audioContext"
 import { useBlockBoundaryDetector } from "./useBlockBoundaryDetector"
 
 // Two-note chime envelopes (~360ms total). Start rises (lower→higher),
@@ -66,15 +62,7 @@ export function useSoundNotificationSetting(): {
   enabled: Ref<boolean>
   setEnabled: (v: boolean) => void
 } {
-  const enabled = ref(readSoundNotificationsEnabled())
-
-  function setEnabled(v: boolean): void {
-    writeSoundNotificationsEnabled(v)
-    enabled.value = v
-    if (v) unlockAudioContext()
-  }
-
-  return { enabled, setEnabled }
+  return useSoundNotificationPrefs()
 }
 
 /**
@@ -93,13 +81,17 @@ export function useSoundNotifications(
   nowMinutes: Ref<number | null>,
   nowDate: Ref<string | null>,
   getBlocks: () => TimeBlock[],
-): { enabled: Ref<boolean>; setEnabled: (v: boolean) => void } {
+): {
+  enabled: Ref<boolean>
+  setEnabled: (v: boolean) => void
+  resample: (graceMinutes?: number) => void
+} {
   const { enabled, setEnabled } = useSoundNotificationSetting()
 
-  useBlockBoundaryDetector(nowMinutes, nowDate, getBlocks, {
+  const { resample } = useBlockBoundaryDetector(nowMinutes, nowDate, getBlocks, {
     enabled,
     onBoundary: ({ type }) => playSound(type),
   })
 
-  return { enabled, setEnabled }
+  return { enabled, setEnabled, resample }
 }

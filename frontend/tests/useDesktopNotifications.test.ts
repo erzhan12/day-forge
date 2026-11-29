@@ -17,6 +17,7 @@ import {
   useDesktopNotifications,
   useDesktopNotificationSetting,
 } from "../src/composables/useDesktopNotifications"
+import { resetDesktopNotificationPrefsForTests } from "../src/stores/desktopNotificationPrefs"
 import { SOUND_NOTIFICATIONS_KEY } from "../src/utils/soundNotificationStorage"
 import { useSoundNotifications } from "../src/composables/useSoundNotifications"
 import { closeAudioContext } from "../src/utils/audioContext"
@@ -45,6 +46,7 @@ beforeEach(() => {
   MockNotification.permission = "default"
   MockNotification.requestPermission = vi.fn(() => Promise.resolve("default"))
   vi.stubGlobal("Notification", MockNotification)
+  resetDesktopNotificationPrefsForTests()
 })
 
 afterEach(() => {

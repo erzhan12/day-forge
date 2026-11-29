@@ -17,6 +17,7 @@ import {
   useSoundNotifications,
   useSoundNotificationSetting,
 } from "../src/composables/useSoundNotifications"
+import { resetSoundNotificationPrefsForTests } from "../src/stores/soundNotificationPrefs"
 
 // --- Web Audio mocks --------------------------------------------------------
 
@@ -145,6 +146,7 @@ beforeEach(() => {
   storage = makeStorage()
   vi.stubGlobal("localStorage", storage)
   vi.stubGlobal("AudioContext", MockAudioContext)
+  resetSoundNotificationPrefsForTests()
 })
 
 afterEach(() => {

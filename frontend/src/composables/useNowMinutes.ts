@@ -38,12 +38,15 @@ export function useNowMinutes(viewedDate: Ref<string>, timeZone: Ref<string>) {
   const onVisible = () => {
     if (document.visibilityState === "visible") tick()
   }
+  const onFocus = () => tick()
   document.addEventListener("visibilitychange", onVisible)
+  window.addEventListener("focus", onFocus)
 
   onUnmounted(() => {
     clearInterval(interval)
     document.removeEventListener("visibilitychange", onVisible)
+    window.removeEventListener("focus", onFocus)
   })
 
-  return { nowMinutes, nowDate, currentHHMM, todayDate }
+  return { nowMinutes, nowDate, currentHHMM, todayDate, tick }
 }

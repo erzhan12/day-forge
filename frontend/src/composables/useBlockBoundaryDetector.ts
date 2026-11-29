@@ -40,6 +40,8 @@ import { timeToMinutes } from "../utils/scheduleTime"
 // full `(prev, now]` replay path; multi-hour same-day suspension resumes
 // clamp to `(now - N, now]`.
 export const MAX_COALESCE_GAP_MINUTES = 5
+/** Grace window when an alarm or visibility sample may have been throttled in the background. */
+export const BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES = 10
 
 export interface BoundaryEvent {
   type: SoundEventType
@@ -62,7 +64,7 @@ export function useBlockBoundaryDetector(
     enabled: Ref<boolean>
     onBoundary: (event: BoundaryEvent) => void
   },
-): void {
+): { resample: (graceMinutes?: number) => void } {
   const { enabled, onBoundary } = options
 
   // Last minute observed for the current date; null before the first tick of
@@ -72,6 +74,9 @@ export function useBlockBoundaryDetector(
   // Belt-and-suspenders on top of the window so a boundary cannot fire twice
   // for the same block on the same day.
   const fired = new Set<string>()
+  let pendingGrace: number | undefined
+  /** One-shot prev override so wake `resample` can reopen (prev, now] when prev === now. */
+  let samplePrevOverride: number | null | undefined
 
   // Reset on date change, including midnight in the saved timezone. The
   // sampler keeps ticking off-today so a future viewed date can become today.
@@ -91,9 +96,7 @@ export function useBlockBoundaryDetector(
   // `useNowMinutes` before this detector) is evaluated as the first tick —
   // otherwise the open-at-boundary minute is skipped until the next sampler
   // tick ~60s later (issue #113 / feature 0029). Same body; no second path.
-  watch(
-    nowMinutes,
-    () => {
+  function runSample(graceMinutes?: number): void {
       // Step 1: primary suppression gate. First so a disabled setting short-
       // circuits before any block work AND without advancing lastSeenMinute.
       if (!enabled.value) return
@@ -104,7 +107,12 @@ export function useBlockBoundaryDetector(
       const date = nowDate.value
       if (now === null || date === null) return
 
-      const prev = lastSeenMinute
+      const prev =
+        samplePrevOverride !== undefined ? samplePrevOverride : lastSeenMinute
+      samplePrevOverride = undefined
+      const gapHorizon =
+        graceMinutes ?? pendingGrace ?? MAX_COALESCE_GAP_MINUTES
+      pendingGrace = undefined
       // Clamp the window start on a large same-day forward jump so a multi-
       // hour suspension resume only fires last-N-minute boundaries (issue
       // #112). When prev === null (first tick / enable-toggle) or the gap is
@@ -113,7 +121,7 @@ export function useBlockBoundaryDetector(
       // at the end of the body. The fired Set is not cleared (date-scoped
       // idempotency; a same-day gap must not resurrect already-fired keys).
       const effectivePrev =
-        prev === null ? null : Math.max(prev, now - MAX_COALESCE_GAP_MINUTES)
+        prev === null ? null : Math.max(prev, now - gapHorizon)
 
       // Eligible-window predicate:
       //  - first sample for this cursor (effectivePrev === null), including
@@ -155,7 +163,22 @@ export function useBlockBoundaryDetector(
       }
 
       lastSeenMinute = now
-    },
-    { immediate: true },
-  )
+  }
+
+  function resample(graceMinutes?: number): void {
+    pendingGrace = graceMinutes
+    const now = nowMinutes.value
+    if (
+      graceMinutes !== undefined &&
+      now !== null &&
+      lastSeenMinute === now
+    ) {
+      samplePrevOverride = now - graceMinutes
+    }
+    runSample()
+  }
+
+  watch(nowMinutes, () => runSample(), { immediate: true })
+
+  return { resample }
 }
