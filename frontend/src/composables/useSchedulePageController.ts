@@ -1,7 +1,8 @@
 import { computed, provide, watch } from "vue"
 import type { Schedule, TimeBlock } from "../types"
 import { useSchedule } from "./useSchedule"
-import { provideScheduleRevision } from "./useScheduleRevision"
+import { provideScheduleRevision, refreshSchedule } from "./useScheduleRevision"
+import { useScheduleFreshness, SCHEDULE_FRESHNESS_POLL_INTERVAL_MS } from "./useScheduleFreshness"
 import { useUndo } from "./useUndo"
 import { useChat } from "./useChat"
 import { useDraft } from "./useDraft"
@@ -29,6 +30,11 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
     getContextKey: getTimeZone,
     getBlocks: getInitialBlocks,
     getUserId,
+  })
+  useScheduleFreshness({
+    busy: scheduleRevision.busy,
+    refresh: () => refreshSchedule(),
+    pollIntervalMs: SCHEDULE_FRESHNESS_POLL_INTERVAL_MS,
   })
   const canonicalBlocks = computed(() => scheduleRevision.blocks.value)
   const canonicalSchedule = computed(() => scheduleRevision.schedule.value)
