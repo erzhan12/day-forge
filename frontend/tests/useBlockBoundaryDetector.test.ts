@@ -12,6 +12,7 @@ import type { Ref } from "vue"
 import { mount, type VueWrapper } from "@vue/test-utils"
 import type { TimeBlock } from "../src/types"
 import {
+  BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES,
   MAX_COALESCE_GAP_MINUTES,
   useBlockBoundaryDetector,
   type BoundaryEvent,
@@ -41,6 +42,7 @@ function mountDetector(opts: {
   nowDate: Ref<string | null>
   enabled: Ref<boolean>
   onBoundary: ReturnType<typeof vi.fn>
+  resample: (graceMinutes?: number) => void
 } {
   const blocks = ref<TimeBlock[]>(opts.blocks)
   const nowMinutes = ref<number | null>(opts.nowMinutes ?? null)
@@ -48,17 +50,19 @@ function mountDetector(opts: {
   const nowDate = ref<string | null>(hasNowDate ? opts.nowDate! : "2026-06-15")
   const enabled = ref<boolean>(opts.enabled)
   const onBoundary = vi.fn<(e: BoundaryEvent) => void>()
+  let resample: (graceMinutes?: number) => void = () => {}
   const Harness = defineComponent({
     setup() {
-      useBlockBoundaryDetector(nowMinutes, nowDate, () => blocks.value, {
+      ;({ resample } = useBlockBoundaryDetector(nowMinutes, nowDate, () => blocks.value, {
         enabled,
         onBoundary,
-      })
+      }))
       return {}
     },
     template: "<div />",
   })
-  return { wrapper: mount(Harness), blocks, nowMinutes, nowDate, enabled, onBoundary }
+  const wrapper = mount(Harness)
+  return { wrapper, blocks, nowMinutes, nowDate, enabled, onBoundary, resample }
 }
 
 async function tick(nowMinutes: Ref<number | null>, m: number | null) {
@@ -444,6 +448,69 @@ describe("useBlockBoundaryDetector", () => {
     expect(onBoundary.mock.calls[0][0]).toMatchObject({
       type: "start",
       boundaryMinutes: 576,
+    })
+    wrapper.unmount()
+  })
+
+  it("26. resample after enable in the same minute does not replay past boundaries", async () => {
+    const { wrapper, nowMinutes, enabled, onBoundary, resample } = mountDetector({
+      enabled: false,
+      blocks: [block(1, "09:30", "10:00")], // start 570
+    })
+    await tick(nowMinutes, 603)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    enabled.value = true
+    await nextTick()
+    await tick(nowMinutes, 603)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it("27. resample in the same minute without a prior throttled gap does not replay", async () => {
+    const { wrapper, nowMinutes, onBoundary, resample } = mountDetector({
+      enabled: true,
+      blocks: [block(1, "09:30", "10:30")], // boundaries 570 and 630, not 600
+    })
+    await tick(nowMinutes, 600)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it("28. double resample in the same minute after throttled catch-up does not refire", async () => {
+    const { wrapper, nowMinutes, onBoundary, resample } = mountDetector({
+      enabled: true,
+      blocks: [block(1, "09:35", "10:00")], // start 575
+    })
+    await tick(nowMinutes, 570)
+    await tick(nowMinutes, 570 + BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES + 1)
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).toHaveBeenCalledTimes(1)
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it("25. resample with wake grace replays a boundary within ten minutes after throttling", async () => {
+    const { wrapper, nowMinutes, onBoundary, resample } = mountDetector({
+      enabled: true,
+      blocks: [block(1, "09:35", "10:00")], // start 575
+    })
+    await tick(nowMinutes, 570)
+    await tick(nowMinutes, 570 + BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES + 1)
+    expect(onBoundary).not.toHaveBeenCalled()
+
+    resample(BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES)
+    expect(onBoundary).toHaveBeenCalledTimes(1)
+    expect(onBoundary.mock.calls[0][0]).toMatchObject({
+      type: "start",
+      boundaryMinutes: 575,
     })
     wrapper.unmount()
   })

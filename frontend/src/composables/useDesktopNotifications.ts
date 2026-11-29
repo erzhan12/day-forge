@@ -1,10 +1,6 @@
-import { ref } from "vue"
 import type { Ref } from "vue"
 import type { SoundEventType, TimeBlock } from "../types"
-import {
-  readDesktopNotificationsEnabled,
-  writeDesktopNotificationsEnabled,
-} from "../utils/desktopNotificationStorage"
+import { useDesktopNotificationPrefs } from "../stores/desktopNotificationPrefs"
 import {
   desktopNotificationBody,
   desktopNotificationTitle,
@@ -33,85 +29,7 @@ export function useDesktopNotificationSetting(): {
   permissionDenied: Ref<boolean>
   notSupported: Ref<boolean>
 } {
-  const enabled = ref(false)
-  const permissionDenied = ref(false)
-  // Support is immutable per page load — initialised unconditionally at setup,
-  // independent of any stored flag, so an unsupported browser shows the
-  // disabled switch + "doesn't support" hint on first render even with an
-  // absent/false storage value. Never recomputed or cleared afterward.
-  const notSupported = ref(typeof Notification === "undefined")
-
-  // Monotonic request token: every setEnabled call bumps it so a late
-  // requestPermission() continuation can detect it was superseded.
-  let requestSeq = 0
-
-  // Mount init: read the persisted flag AND re-validate runtime permission.
-  if (typeof Notification === "undefined") {
-    // Non-supporting browser: a hand-edited storage `true` must resolve to off
-    // WITHOUT dereferencing Notification.permission (which would throw), and
-    // must clear the stale flag so no phantom `true` key survives.
-    if (readDesktopNotificationsEnabled()) writeDesktopNotificationsEnabled(false)
-    enabled.value = false
-  } else if (readDesktopNotificationsEnabled()) {
-    if (Notification.permission === "granted") {
-      enabled.value = true
-    } else {
-      // Storage says on but the user revoked permission in browser settings:
-      // treat as off and clear the stale flag.
-      writeDesktopNotificationsEnabled(false)
-      enabled.value = false
-    }
-  }
-
-  async function setEnabled(v: boolean): Promise<void> {
-    if (v === false) {
-      // Bump the token first so any in-flight setEnabled(true) continuation
-      // sees itself superseded and returns without touching state.
-      ++requestSeq
-      writeDesktopNotificationsEnabled(false)
-      enabled.value = false
-      permissionDenied.value = false
-      return
-    }
-
-    const token = ++requestSeq
-
-    if (typeof Notification === "undefined") {
-      // notSupported is already true from the unconditional setup init (support
-      // is immutable per page load) — no reassignment needed here.
-      enabled.value = false
-      permissionDenied.value = false
-      return
-    }
-
-    let result: NotificationPermission
-    try {
-      result = await Notification.requestPermission()
-    } catch {
-      // Legacy callback-form / hardened browsers can reject or throw — treat
-      // exactly like a denial, never leave it as an unhandled rejection.
-      result = "denied"
-    }
-
-    // Stale-request guard (mandatory) — check FIRST, unconditionally. A newer
-    // setEnabled call superseded this one: return without touching storage,
-    // `enabled`, or `permissionDenied` so a late grant/denial cannot resurrect
-    // `true` OR stamp a spurious "blocked" hint on a checkbox the user turned
-    // off. Must be its own early return, NOT folded into the branches below.
-    if (token !== requestSeq) return
-
-    if (result === "granted") {
-      writeDesktopNotificationsEnabled(true)
-      enabled.value = true
-      permissionDenied.value = false
-    } else {
-      // denied / default: do not persist true.
-      enabled.value = false
-      permissionDenied.value = true
-    }
-  }
-
-  return { enabled, setEnabled, permissionDenied, notSupported }
+  return useDesktopNotificationPrefs()
 }
 
 /**
@@ -171,15 +89,16 @@ export function useDesktopNotifications(
   setEnabled: (v: boolean) => Promise<void>
   permissionDenied: Ref<boolean>
   notSupported: Ref<boolean>
+  resample: (graceMinutes?: number) => void
 } {
   const { enabled, setEnabled, permissionDenied, notSupported } =
     useDesktopNotificationSetting()
 
-  useBlockBoundaryDetector(nowMinutes, nowDate, getBlocks, {
+  const { resample } = useBlockBoundaryDetector(nowMinutes, nowDate, getBlocks, {
     enabled,
     onBoundary: ({ type, block, date, boundaryMinutes }) =>
       showDesktopNotification(type, block, date, boundaryMinutes),
   })
 
-  return { enabled, setEnabled, permissionDenied, notSupported }
+  return { enabled, setEnabled, permissionDenied, notSupported, resample }
 }

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flushPromises, mount } from "@vue/test-utils"
 import DesktopNotificationToggle from "../src/components/DesktopNotificationToggle.vue"
 import { DESKTOP_NOTIFICATIONS_KEY } from "../src/utils/desktopNotificationStorage"
+import { resetDesktopNotificationPrefsForTests } from "../src/stores/desktopNotificationPrefs"
 
 class MockNotification {
   static permission: NotificationPermission = "default"
@@ -28,6 +29,7 @@ beforeEach(() => {
   MockNotification.permission = "default"
   MockNotification.requestPermission = vi.fn(() => Promise.resolve("default"))
   vi.stubGlobal("Notification", MockNotification)
+  resetDesktopNotificationPrefsForTests()
 })
 
 afterEach(() => {

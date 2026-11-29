@@ -40,8 +40,10 @@ import { useThemeFromProps } from "../composables/useThemeFromProps"
 import { useActiveTheme } from "../composables/useActiveTheme"
 import { layoutForTheme, pxPerMinuteForLayout } from "../utils/layoutProfile"
 import { useNowMinutes } from "../composables/useNowMinutes"
-import { useSoundNotifications } from "../composables/useSoundNotifications"
-import { useDesktopNotifications } from "../composables/useDesktopNotifications"
+import {
+  BlockBoundaryNotificationsHostKey,
+  type BlockBoundaryNotificationsHost,
+} from "../composables/useBlockBoundaryNotificationsHost"
 import { useExternalCalendarPlacement } from "../composables/useExternalCalendarPlacement"
 import { hasValidCategoryCatalog } from "../utils/categories"
 import "../app.css"
@@ -190,8 +192,10 @@ const schedulePageStyle = computed(() => ({
     ? "0px" : externalTasksSidebarOpen.value ? "380px" : "32px",
 }))
 const showAnalyticsLink = computed(() => props.date <= todayDate.value && canonicalSchedule.value?.status !== "draft")
-useSoundNotifications(nowMinutes, nowDate, getBlocks)
-useDesktopNotifications(nowMinutes, nowDate, getBlocks)
+const boundaryHost = inject<BlockBoundaryNotificationsHost | null>(
+  BlockBoundaryNotificationsHostKey,
+  null,
+)
 
 // PiP is owned by the application root and survives page navigation.
 const focusIndicatorController = inject(FocusIndicatorControllerKey, null) ?? useFocusIndicatorController()
@@ -205,6 +209,15 @@ watch([() => props.date, effectiveBlocks, () => props.categories, scheduleTimeZo
     scheduleTimeZone.value,
   )
 }, { immediate: true, deep: true })
+watch([() => props.date, canonicalBlocks, scheduleTimeZone, todayDate], () => {
+  if (boundaryHost && props.date === todayDate.value) {
+    boundaryHost.publishTodaySchedule(
+      props.date,
+      canonicalBlocks.value,
+      scheduleTimeZone.value,
+    )
+  }
+}, { immediate: true, deep: true })
 onBeforeUnmount(() => {
   focusIndicatorController.publishIfGenerationMatches(
     focusIndicatorGeneration,
@@ -213,6 +226,13 @@ onBeforeUnmount(() => {
     categoryCatalogValid.value ? props.categories : [],
     scheduleTimeZone.value,
   )
+  if (boundaryHost && props.date === todayDate.value) {
+    boundaryHost.publishTodaySchedule(
+      props.date,
+      canonicalBlocks.value,
+      scheduleTimeZone.value,
+    )
+  }
 })
 const focusIndicator = focusIndicatorController.focusIndicator
 const indicatorActive = focusIndicatorController.indicatorActive
