@@ -3,6 +3,16 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Do not redeploy for unrelated .github changes. paths-ignore cannot
+    # re-include a file with a ! negation, so this is an explicit list
+    # rather than '.github/**' (which would also skip this workflow file
+    # and prevent a deploy when the deploy path itself changes).
+    paths-ignore:
+      - '.github/workflows/claude.yml'
+      - '.github/workflows/claude-code-review.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/secret-scan.yml'
+      - '.github/dependabot.yml'
   workflow_dispatch:
     inputs:
       skip_prod_audit:
@@ -247,6 +257,15 @@ jobs:
           ssh -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" "$SSH_TARGET" "bash -s" <<EOF
           set -e
           cd "$DEPLOY_PATH"
+          echo "Acquiring shared host deploy lock /tmp/habitreward-deploy.lock (wait up to 900s)..."
+          exec 9>/tmp/habitreward-deploy.lock
+          flock -w 900 9 || { echo "ERROR: could not acquire /tmp/habitreward-deploy.lock within 900s"; exit 1; }
+          on_err() {
+            echo "Deploy failed. Diagnostic (container list and web logs only; no inspect/env):"
+            docker ps -a || true
+            docker logs --tail 200 day_forge_web || true
+          }
+          trap on_err ERR
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           export DOCKER_IMAGE="$IMAGE_REF"
           export DOCKER_IMAGE_MCP="$IMAGE_MCP_REF"
@@ -305,3 +324,40 @@ jobs:
               ;;
           esac
           exit 1
+
+  prune-images:
+    needs: health-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install SSH key
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555  # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Pin SSH host key
+        env:
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          test -n "$SSH_KNOWN_HOSTS"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          test -s "$HOME/.ssh/known_hosts"
+
+      - name: Prune dangling images after successful health check
+        env:
+          SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SERVER_HOST }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" "$SSH_TARGET" "bash -s" << 'PRUNE' || echo "image prune failed (non-fatal)"
+          set +e
+          echo "Disk before image cleanup:"
+          docker system df
+          echo "Day Forge keeps the current SHA tag plus two rollback tags during deploy."
+          echo "This step only prunes dangling (untagged) images so those rollback tags stay."
+          echo "Not running docker image prune -a: it would delete unused SHA rollback tags."
+          echo "Volumes are not touched."
+          docker image prune -f
+          echo "Disk after image cleanup:"
+          docker system df
+          PRUNE
