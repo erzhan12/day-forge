@@ -21,6 +21,12 @@ export function useMobileLinearScaleX(
   const reduced = usePrefersReducedMotion()
   const animations = new Map<HTMLElement, Animation>()
 
+  function resumeScale(frac: number, measured: number, spanMinutes: number): number {
+    const tolerance = 1 / spanMinutes + 1e-6
+    if (Math.abs(measured - frac) <= tolerance) return Math.max(frac, measured)
+    return frac
+  }
+
   function cancelAll(): void {
     for (const [el, anim] of animations) {
       anim.cancel()
@@ -81,7 +87,8 @@ export function useMobileLinearScaleX(
     }
 
     const first = targets.value.find(Boolean)
-    const current = instant || !first ? frac : Math.max(frac, readScale(first!))
+    const current =
+      instant || !first ? frac : resumeScale(frac, readScale(first!), span)
 
     if (instant) {
       snapInstant(frac)
@@ -91,7 +98,12 @@ export function useMobileLinearScaleX(
     animateToEnd(current, remainingMs)
   }
 
-  watch([block, nowMinutes, reduced], () => sync(false), { flush: "post", immediate: true })
+  watch([block, nowMinutes, reduced], () => sync(false), { flush: "post", immediate: true, deep: true })
+  watch(
+    () => [block.value?.start_time, block.value?.end_time] as const,
+    () => sync(true),
+    { flush: "post" },
+  )
   watch(
     targets,
     () => {

@@ -110,10 +110,6 @@ const fillTint = computed(() =>
     opacity: 1;
   }
 
-  html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block) {
-    background: transparent;
-  }
-
   html[data-theme="dark_4a"] .mobile-block-row :deep(.block-row) {
     gap: 6px;
   }
@@ -212,6 +208,7 @@ const fillTint = computed(() =>
 
   html[data-theme="dark_4a"] .mobile-block-row--now {
     position: relative;
+    background: #232428;
   }
 
   html[data-theme="dark_4a"] .mobile-block-row--now .now-fill {

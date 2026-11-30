@@ -32,6 +32,8 @@ describe("mobile motion tokens (feature 0118)", () => {
     expect(blockRowCss).toContain("transform-origin: left center")
     expect(blockRowCss).not.toContain("--now-elapsed")
     expect(blockRowCss).toContain('data-testid="mobile-now-fill"')
+    expect(blockRowCss).toMatch(/\.mobile-block-row--now \{[\s\S]*background:\s*#232428/)
+    expect(blockRowCss).not.toMatch(/\.mobile-block-row--now :deep\(\.time-block\)[\s\S]*background:\s*transparent/)
   })
 
   it("forbids transition: all on mobile toast transition hooks", () => {
