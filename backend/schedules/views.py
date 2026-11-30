@@ -200,10 +200,12 @@ def schedule_view(request, date):
     schedule_settings = page["settings"]
     prefs = page["preferences"]
     template_exists = page["template_exists"]
-    try:
-        api_key_set = provider_api_key_configured(resolve_llm_config("draft"))
-    except ValueError:
-        api_key_set = False
+    api_key_set = False
+    if created and template_exists:
+        try:
+            api_key_set = provider_api_key_configured(resolve_llm_config("draft"))
+        except ValueError:
+            api_key_set = False
 
     return inertia_render(
         request,
