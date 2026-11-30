@@ -12,8 +12,8 @@
 - [x] `frontend/tests/MobileMotion.test.ts`; update `MobileNow.test.ts` for scaleX fill
 - [x] `make check`, `openspec validate --strict`
 
-## Part 2 — gestures (deferred, separate PR)
-- [ ] Swipe-to-dismiss Undo toast (1:1, 40% / 0.11 px/ms, 200 ms snap-back)
-- [ ] Swipe-to-close bottom sheets with rubber-band 0.2 and progress-linked dimming
-- [ ] Touch-drag reorder: 400 ms long-press, lift, neighbour `translateY`, settle `--ease-in-out`
+## Part 2 — gestures (change 0119-mobile-gestures, separate PR)
+- [x] Swipe-to-dismiss Undo toast (1:1, 40% / 0.11 px/ms, 200 ms snap-back)
+- [x] Swipe-to-close bottom sheets with rubber-band 0.2 and progress-linked dimming
+- [x] Touch-drag reorder: 400 ms long-press, lift, neighbour `translateY`, settle `--ease-in-out`
 - [ ] Real-device gesture verification per SPEC 11.5 definition of done

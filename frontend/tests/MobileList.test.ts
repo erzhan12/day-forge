@@ -8,8 +8,13 @@ import { makeCategories } from "./helpers/schedule"
 
 const mockUpdateBlock = vi.fn()
 const mockDeleteBlock = vi.fn()
+const mockReorderBlocks = vi.fn()
 vi.mock("../src/composables/useSchedule", () => ({
-  useSchedule: () => ({ updateBlock: mockUpdateBlock, deleteBlock: mockDeleteBlock }),
+  useSchedule: () => ({
+    updateBlock: mockUpdateBlock,
+    deleteBlock: mockDeleteBlock,
+    reorderBlocks: mockReorderBlocks,
+  }),
 }))
 vi.mock("@inertiajs/vue3", () => ({
   usePage: () => ({ props: { ui_preferences: { theme: "dark_4a" } } }),
@@ -190,7 +195,7 @@ describe("TimelineMobile (feature 0113)", () => {
     expect(mockUpdateBlock).toHaveBeenCalledWith(7, { is_completed: true }, expect.anything())
   })
 
-  it("keeps the grip inert: no drag starts from it", async () => {
+  it("does not start desktop drag from the grip on pointerdown", async () => {
     const w = mountList([block(7, "Gym", "10:00", "11:00")])
     await w.get(".drag-handle").trigger("pointerdown")
     expect(startDrag).not.toHaveBeenCalled()

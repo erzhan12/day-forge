@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from "vue"
+import { useMobileSwipeDismiss } from "../composables/useMobileSwipeDismiss"
+import { MOBILE_SWIPE_SNAP_BACK_MS } from "../utils/mobileSwipeDismiss"
+import { mobileGesturesEnabled, prefersReducedMobileMotion } from "../utils/mobileGestureContext"
 
 const props = withDefaults(
   defineProps<{
@@ -20,7 +23,34 @@ const emit = defineEmits<{
   dismiss: []
 }>()
 
+const rootEl = ref<HTMLElement | null>(null)
 const progressEl = ref<HTMLElement | null>(null)
+
+function applyToastTransform(translateY: number, animate: boolean): void {
+  const el = rootEl.value
+  if (!el) return
+  if (animate) {
+    el.style.transition = `transform ${MOBILE_SWIPE_SNAP_BACK_MS}ms var(--ease-out)`
+  } else {
+    el.style.transition = "none"
+  }
+  el.style.transform = `translateY(${translateY}px)`
+  if (animate) {
+    window.setTimeout(() => {
+      if (rootEl.value === el) el.style.transition = ""
+    }, MOBILE_SWIPE_SNAP_BACK_MS + 20)
+  }
+}
+
+useMobileSwipeDismiss(rootEl, {
+  enabled: () => props.mobile && mobileGesturesEnabled(),
+  getHeight: () => rootEl.value?.offsetHeight ?? 0,
+  reducedMotion: prefersReducedMobileMotion,
+  onDismiss: () => emit("dismiss"),
+  applyTransform: applyToastTransform,
+  isInteractiveTarget: (target) =>
+    target instanceof Element && Boolean(target.closest(".toast-undo-btn")),
+})
 
 function restartProgress(): void {
   const el = progressEl.value
@@ -40,7 +70,12 @@ onMounted(() => { void nextTick(restartProgress) })
 </script>
 
 <template>
-  <div class="undo-toast" :class="{ 'undo-toast--mobile': mobile }" data-testid="undo-toast">
+  <div
+    ref="rootEl"
+    class="undo-toast"
+    :class="{ 'undo-toast--mobile': mobile }"
+    data-testid="undo-toast"
+  >
     <span class="toast-message">{{ message }}</span>
     <button
       v-if="actionable !== false"

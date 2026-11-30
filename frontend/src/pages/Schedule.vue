@@ -428,6 +428,7 @@ defineExpose({
         :categories="categories"
         :now-minutes="nowMinutes"
         :now-date="nowDate"
+        :snapshot-blocks="snapshotBlocks"
         @add-here-4a="handleAddHere4a"
       />
       <Timeline4a

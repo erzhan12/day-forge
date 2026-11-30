@@ -62,7 +62,7 @@ Enforced: frontend/src/components/MobileGapRow.vue::mobile-gap-row
 Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::labels free rows with duration and range, frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::emits the grid-snapped range when a free row is tapped, and ignores tiny or disabled gaps
 
 ### Requirement: Mobile block row behavior
-A mobile block row SHALL complete through the shared completion queue with the global `.df-checkbox`, delete on the × tap with no dialog and with an Undo entry, open the title-only edit sheet on a tap outside its controls, and show its grip as inert and hidden from assistive tech until touch drag exists.
+A mobile block row SHALL complete through the shared completion queue with the global `.df-checkbox`, delete on the × tap with no dialog and with an Undo entry, open the title-only edit sheet on a tap outside its controls, and SHALL support touch-drag reorder from the grip after a 400 ms long-press when movement before threshold stays within 8 px.
 Enforced: frontend/src/components/TimeBlock.vue::onDeleteClick, frontend/src/components/MobileBlockRow.vue::mobile-block-row
 
 #### Scenario: Complete
@@ -79,9 +79,9 @@ Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::deletes
 
 #### Scenario: Inert grip
 - **WHEN** the grip is pressed
-- **THEN** no drag starts
+- **THEN** no desktop timeline drag starts
 
-Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::keeps the grip inert: no drag starts from it
+Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::does not start desktop drag from the grip on pointerdown
 
 ### Requirement: Mobile FAB
 At 640 px and below in Dark 4a the dashed Add Block bar SHALL be replaced by a 56 px coral FAB 16 px from the right and 16 px above the chat panel with the safe area, opening the add form in a bottom sheet, hidden while the chat field is focused.

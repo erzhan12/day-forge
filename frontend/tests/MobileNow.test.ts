@@ -5,7 +5,11 @@ import { ScheduleContainerKey, ScheduleDragKey, ScheduleUndoKey } from "../src/c
 import { makeCategories } from "./helpers/schedule"
 
 vi.mock("../src/composables/useSchedule", () => ({
-  useSchedule: () => ({ updateBlock: vi.fn(), deleteBlock: vi.fn() }),
+  useSchedule: () => ({
+    updateBlock: vi.fn(),
+    deleteBlock: vi.fn(),
+    reorderBlocks: vi.fn(),
+  }),
 }))
 vi.mock("@inertiajs/vue3", () => ({
   usePage: () => ({ props: { ui_preferences: { theme: "dark_4a" } } }),
