@@ -21,8 +21,6 @@ logger = logging.getLogger(__name__)
 # Anthropic requires max_tokens; when the resolver leaves it unset, use this cap.
 _CODE_DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
-_JSON_OBJECT_SCHEMA: dict[str, Any] = {"type": "object"}
-
 _clients_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncAnthropic] = (
     weakref.WeakKeyDictionary()
 )
@@ -52,26 +50,23 @@ def build_anthropic_create_kwargs(request: JsonCompletionRequest) -> dict[str, A
     """Build kwargs for ``messages.create`` from a normalized request.
 
     Never includes ``temperature``. Sends ``output_config.effort`` only when
-    effort is non-blank. Requests JSON output via ``output_config.format``.
+    effort is non-blank. JSON shape is enforced by existing prompts and
+    post-parse validators (same as OpenRouter), not Anthropic structured output.
     """
     system, api_messages = split_system_and_messages(request.messages)
     max_tokens = (
         request.max_tokens if request.max_tokens is not None else _CODE_DEFAULT_MAX_OUTPUT_TOKENS
     )
-    output_config: OutputConfigParam = {
-        "format": {"type": "json_schema", "schema": _JSON_OBJECT_SCHEMA},
-    }
     effort = (request.reasoning_effort or "").strip()
-    if effort:
-        output_config["effort"] = effort  # type: ignore[assignment]
 
     kwargs: dict[str, Any] = {
         "model": request.model,
         "messages": api_messages,
         "max_tokens": max_tokens,
-        "output_config": output_config,
         "timeout": request.timeout,
     }
+    if effort:
+        kwargs["output_config"] = OutputConfigParam(effort=effort)  # type: ignore[call-arg]
     if system is not None:
         kwargs["system"] = system
     return kwargs

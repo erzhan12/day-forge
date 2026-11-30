@@ -75,7 +75,7 @@ class TestBuildAnthropicCreateKwargs:
             reasoning_effort="",
         )
         kwargs = build_anthropic_create_kwargs(req)
-        assert "effort" not in kwargs["output_config"]
+        assert "output_config" not in kwargs
 
     def test_includes_effort_when_set(self):
         req = JsonCompletionRequest(
@@ -85,7 +85,7 @@ class TestBuildAnthropicCreateKwargs:
             reasoning_effort="high",
         )
         kwargs = build_anthropic_create_kwargs(req)
-        assert kwargs["output_config"]["effort"] == "high"
+        assert kwargs["output_config"] == {"effort": "high"}
 
     def test_default_max_tokens_when_unset(self):
         req = JsonCompletionRequest(
@@ -106,16 +106,14 @@ class TestBuildAnthropicCreateKwargs:
         kwargs = build_anthropic_create_kwargs(req)
         assert kwargs["max_tokens"] == 512
 
-    def test_json_format_on_output_config(self):
+    def test_omits_output_config_when_no_effort(self):
         req = JsonCompletionRequest(
             model="m",
             messages=[],
             timeout=1.0,
         )
         kwargs = build_anthropic_create_kwargs(req)
-        fmt = kwargs["output_config"]["format"]
-        assert fmt["type"] == "json_schema"
-        assert fmt["schema"] == {"type": "object"}
+        assert "output_config" not in kwargs
 
 
 class TestExtractAssistantText:
