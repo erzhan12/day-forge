@@ -15,9 +15,9 @@ PR 1 (this change) is planning artifacts only. Implementation follows in PRs 2�
 - [ ] Wire resolver into `run_chat` / `run_draft` (moved to PR 5 — service still uses `settings` today)
 
 ## PR 4 — Anthropic provider module
-- [ ] Add `anthropic` dependency (≥2.8.0)
-- [ ] `AnthropicCompletionClient` — Messages API, no `temperature`, `output_config.effort`
-- [ ] Branch on `llm_provider`; `ANTHROPIC_API_KEY` gate
+- [x] Add `anthropic` dependency (≥2.8.0)
+- [x] `AnthropicCompletionClient` — Messages API, no `temperature`, `output_config.effort`
+- [x] Branch on `llm_provider`; `ANTHROPIC_API_KEY` gate
 
 ## PR 5 — Service integration and availability
 - [ ] Wire resolver into `run_chat` / `run_draft`; apply resolved `max_tokens` and reasoning via provider clients

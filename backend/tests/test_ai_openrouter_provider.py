@@ -9,6 +9,7 @@ import pytest
 import respx
 from ai.llm_config import ResolvedLlmConfig
 from ai.models import LlmProviderConfig
+from ai.providers.anthropic import AnthropicCompletionClient
 from ai.providers.base import JsonCompletionRequest
 from ai.providers.factory import completion_client_for_config, completion_client_for_provider
 from ai.providers.openrouter import OpenRouterCompletionClient, build_openrouter_create_kwargs
@@ -91,9 +92,9 @@ class TestCompletionClientFactory:
         client = completion_client_for_provider(LlmProviderConfig.Provider.OPENROUTER)
         assert isinstance(client, OpenRouterCompletionClient)
 
-    def test_anthropic_factory_not_implemented(self):
-        with pytest.raises(NotImplementedError):
-            completion_client_for_provider(LlmProviderConfig.Provider.ANTHROPIC)
+    def test_anthropic_factory(self):
+        client = completion_client_for_provider(LlmProviderConfig.Provider.ANTHROPIC)
+        assert isinstance(client, AnthropicCompletionClient)
 
     def test_factory_from_resolved_config(self):
         cfg = ResolvedLlmConfig(
