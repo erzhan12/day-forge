@@ -107,7 +107,7 @@ class AIError(Exception):
 
 
 class AIUnavailableError(AIError):
-    """LLM_API_KEY unset — AI features disabled. View returns 503."""
+    """Required provider key missing or LLM config invalid. View returns 503."""
 
 
 class AIInvalidInputError(AIError):

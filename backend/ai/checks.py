@@ -40,8 +40,9 @@ def error_locmem_cache_with_ai_in_production(app_configs, **kwargs):
     EACH bucket ``configured_limit × worker_count`` — trivially bypassed
     by any client whose connections round-robin across workers. Genuinely
     shared, atomic backends (``RedisCache`` via ``REDIS_URL``,
-    ``PyMemcacheCache``) pass. Runs whenever ``LLM_API_KEY`` is set (AI
-    features actually in use), regardless of ``DEBUG`` — a misconfigured
+    ``PyMemcacheCache``) pass. Runs whenever AI is enabled for the resolved
+    provider (``LLM_API_KEY`` for OpenRouter, or ``ANTHROPIC_API_KEY`` when
+    admin selects Anthropic), regardless of ``DEBUG`` — a misconfigured
     prod with ``DEBUG=True`` would otherwise silently ship the broken
     limiter.
 

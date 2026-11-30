@@ -128,10 +128,24 @@ def provider_api_key_configured(config: ResolvedLlmConfig) -> bool:
 
 
 def any_llm_provider_key_configured() -> bool:
-    """Return whether any provider API key is present (startup checks; no DB)."""
+    """Return whether AI is enabled for startup cache checks (``ai.E001``).
+
+    OpenRouter uses ``LLM_API_KEY``. Anthropic counts only when the admin
+    singleton row selects Anthropic — a stray ``ANTHROPIC_API_KEY`` alone
+    does not enable AI or trip ``E001``.
+    """
     if _non_blank(getattr(settings, "LLM_API_KEY", "")):
         return True
-    return _non_blank(os.environ.get("ANTHROPIC_API_KEY", ""))
+    try:
+        row = LlmProviderConfig.objects.filter(pk=LlmProviderConfig.SINGLETON_PK).only(
+            "llm_provider",
+        ).first()
+    except Exception:
+        return False
+    provider = (row.llm_provider if row else None) or _CODE_DEFAULT_PROVIDER
+    if provider == LlmProviderConfig.Provider.ANTHROPIC:
+        return _non_blank(os.environ.get("ANTHROPIC_API_KEY", ""))
+    return False
 
 
 def _resolve_llm_config_from_row(row: LlmProviderConfig, purpose: Purpose) -> ResolvedLlmConfig:
