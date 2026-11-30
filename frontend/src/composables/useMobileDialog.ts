@@ -21,13 +21,15 @@ export function useMobileDialog(container: Ref<HTMLElement | null>, options: Mob
     return Array.from(container.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
   }
 
+  function onEscape(event: KeyboardEvent): void {
+    if (event.key !== "Escape") return
+    if (!container.value?.contains(document.activeElement)) return
+    event.preventDefault()
+    event.stopPropagation()
+    options.onClose()
+  }
+
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Escape") {
-      event.preventDefault()
-      event.stopPropagation()
-      options.onClose()
-      return
-    }
     if (event.key !== "Tab") return
     const items = focusables()
     if (items.length === 0) {
@@ -49,12 +51,14 @@ export function useMobileDialog(container: Ref<HTMLElement | null>, options: Mob
   onMounted(() => {
     const active = document.activeElement
     opener = active instanceof HTMLElement && active !== document.body ? active : null
+    document.addEventListener("keydown", onEscape, true)
     container.value?.addEventListener("keydown", onKeydown)
     const target = focusables()[0] ?? container.value
     target?.focus()
   })
 
   onBeforeUnmount(() => {
+    document.removeEventListener("keydown", onEscape, true)
     container.value?.removeEventListener("keydown", onKeydown)
     const target = opener && opener.isConnected ? opener : options.fallbackFocus?.() ?? null
     target?.focus()

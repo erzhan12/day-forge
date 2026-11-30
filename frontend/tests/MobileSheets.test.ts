@@ -17,6 +17,15 @@ import { useVisualViewportInset } from "../src/composables/useVisualViewportInse
 
 enableAutoUnmount(afterEach)
 
+async function finishMobileSheetLeave(): Promise<void> {
+  await nextTick()
+  for (const el of document.body.querySelectorAll(".mobile-sheet-leave-active")) {
+    el.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "transform", bubbles: true }))
+    el.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "opacity", bubbles: true }))
+  }
+  await nextTick()
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   document.documentElement.style.overflow = ""
@@ -57,13 +66,19 @@ describe("AddBlockForm on the phone (feature 0113)", () => {
   })
 
   it("closes the sheet on Cancel and on the Close button", async () => {
-    const w = mountForm({ mobile: true })
-    await w.setProps({ addRequestId: 1 })
+    const cancelMount = mountForm({ mobile: true })
+    await cancelMount.setProps({ addRequestId: 1 })
+    await nextTick()
     document.body.querySelector<HTMLButtonElement>(".cancel-btn")!.click()
+    await flushPromises()
     await nextTick()
     expect(document.body.querySelector('[data-testid="bottom-sheet"]')).toBeNull()
-    await w.setProps({ addRequestId: 2 })
+
+    const closeMount = mountForm({ mobile: true })
+    await closeMount.setProps({ addRequestId: 1 })
+    await nextTick()
     document.body.querySelector<HTMLButtonElement>('[data-testid="sheet-close"]')!.click()
+    await flushPromises()
     await nextTick()
     expect(document.body.querySelector('[data-testid="bottom-sheet"]')).toBeNull()
   })
@@ -121,15 +136,21 @@ describe("BottomSheet and scroll lock (feature 0113)", () => {
   })
 
   it("labels the dialog by its title, focuses in, closes on Escape and backdrop", async () => {
-    const w = mount(Host, { props: { open: true }, attachTo: document.body })
+    const escapeHost = mount(Host, { props: { open: true }, attachTo: document.body })
     const sheet = document.body.querySelector('[data-testid="bottom-sheet"]') as HTMLElement
     const heading = document.getElementById(sheet.getAttribute("aria-labelledby")!)
     expect(heading?.textContent).toBe("Demo")
     expect(sheet.contains(document.activeElement)).toBe(true)
-    sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    expect(w.emitted("close")).toHaveLength(1)
+    sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+    await flushPromises()
+    await nextTick()
+    expect(escapeHost.emitted("close")).toHaveLength(1)
+
+    const backdropHost = mount(Host, { props: { open: true }, attachTo: document.body })
     document.body.querySelector<HTMLElement>('[data-testid="sheet-backdrop"]')!.click()
-    expect(w.emitted("close")).toHaveLength(2)
+    await flushPromises()
+    await nextTick()
+    expect(backdropHost.emitted("close")).toHaveLength(1)
   })
 
   it("lifts the sheet above the keyboard by the visual viewport inset", async () => {

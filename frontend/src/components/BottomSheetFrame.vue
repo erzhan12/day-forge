@@ -7,11 +7,16 @@ import { useMobileDialog } from "../composables/useMobileDialog"
 import { useBodyScrollLock } from "../composables/useBodyScrollLock"
 import { useVisualViewportInset } from "../composables/useVisualViewportInset"
 
-const props = defineProps<{
-  title: string
-  /** Where focus goes when the opener is gone from the DOM. */
-  fallbackFocus?: () => HTMLElement | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    title: string
+    /** Where focus goes when the opener is gone from the DOM. */
+    fallbackFocus?: () => HTMLElement | null
+    motion?: "drawer" | "text"
+  }>(),
+  { motion: "drawer" },
+)
+
 const emit = defineEmits<{ close: [] }>()
 
 const sheet = ref<HTMLElement | null>(null)
@@ -24,6 +29,7 @@ useMobileDialog(sheet, { onClose: () => emit("close"), fallbackFocus: props.fall
 <template>
   <div
     class="sheet-backdrop"
+    :class="`sheet-backdrop--${motion}`"
     :style="{ bottom: `${inset}px` }"
     data-testid="sheet-backdrop"
     @click.self="emit('close')"
@@ -31,6 +37,7 @@ useMobileDialog(sheet, { onClose: () => emit("close"), fallbackFocus: props.fall
     <section
       ref="sheet"
       class="sheet"
+      :class="`sheet--${motion}`"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
@@ -38,7 +45,12 @@ useMobileDialog(sheet, { onClose: () => emit("close"), fallbackFocus: props.fall
     >
       <header class="sheet-head">
         <h2 :id="titleId">{{ title }}</h2>
-        <button type="button" class="df-btn df-btn--secondary" data-testid="sheet-close" @click="emit('close')">Close</button>
+        <button
+          type="button"
+          class="df-btn df-btn--secondary df-mobile-pressable"
+          data-testid="sheet-close"
+          @click="emit('close')"
+        >Close</button>
       </header>
       <div class="sheet-body"><slot /></div>
     </section>
@@ -90,4 +102,5 @@ useMobileDialog(sheet, { onClose: () => emit("close"), fallbackFocus: props.fall
     padding: 12px 16px 16px;
   }
 }
+
 </style>

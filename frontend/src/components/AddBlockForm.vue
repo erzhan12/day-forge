@@ -32,6 +32,8 @@ const startTime = ref(props.initialStartTime ?? "09:00")
 const endTime = ref(props.initialEndTime ?? "10:00")
 const category = ref<string>(defaultCategory(props.categories ?? [])?.slug ?? "")
 const showForm = ref(false)
+const sheetOpen = ref(false)
+const sheetRef = ref<InstanceType<typeof BottomSheet> | null>(null)
 const submitting = ref(false)
 const errorMessage = ref("")
 
@@ -53,6 +55,11 @@ watch(() => props.addRequestId, (id) => {
     endTime.value = "10:00"
   }
   showForm.value = true
+  if (props.mobile) sheetOpen.value = true
+})
+
+watch(showForm, (open) => {
+  if (open && props.mobile) sheetOpen.value = true
 })
 watch(() => props.categories, (categories) => { if (categories?.length) category.value = defaultCategory(categories)?.slug ?? category.value }, { immediate: true })
 
@@ -81,6 +88,7 @@ async function handleSubmit() {
     ))
     title.value = ""
     showForm.value = false
+    if (props.mobile) sheetRef.value?.requestClose()
   } else if (result.code === "outside_window") {
     // Deliberate skip (feature 0053): the block fell fully outside the user's
     // day window. Non-blocking notice, window-derived — NOT a validation error,
@@ -95,15 +103,22 @@ async function handleSubmit() {
   }
 }
 
-function cancel() {
+function onSheetClosed() {
   title.value = ""
   showForm.value = false
+  sheetOpen.value = false
 }
 </script>
 
 <template>
   <div class="add-block" :class="{ 'add-block--mobile': mobile }">
-    <BottomSheet v-if="!mobile || showForm" :inline="!mobile" title="Add block" @close="cancel">
+    <BottomSheet
+      v-if="!mobile || sheetOpen"
+      ref="sheetRef"
+      :inline="!mobile"
+      title="Add block"
+      @close="onSheetClosed"
+    >
       <button
         v-if="!showForm && !mobile"
         class="add-btn"
@@ -141,7 +156,11 @@ function cancel() {
           <button type="submit" class="submit-btn df-btn df-btn--primary" :disabled="submitting">
             {{ submitting ? "Adding..." : "Add" }}
           </button>
-          <button type="button" class="cancel-btn df-btn df-btn--field" @click="cancel">Cancel</button>
+          <button
+            type="button"
+            class="cancel-btn df-btn df-btn--field"
+            @click="mobile ? sheetRef?.requestClose() : onSheetClosed()"
+          >Cancel</button>
         </div>
       </form>
     </BottomSheet>

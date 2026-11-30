@@ -64,11 +64,17 @@ function isCurrent(item: ListItem): boolean {
   return mode?.mode === "gap" && mode.key === item.row.key
 }
 
-const listRef = ref<HTMLElement | null>(null)
+const listRef = ref<{ $el: HTMLElement } | HTMLElement | null>(null)
+
+function listElement(): HTMLElement | null {
+  const raw = listRef.value
+  if (!raw) return null
+  return ("$el" in raw ? raw.$el : raw) as HTMLElement
+}
 const direction = ref<NowDirection | null>(null)
 
 function currentEl(): HTMLElement | null {
-  return listRef.value?.querySelector<HTMLElement>("[data-now-current]") ?? null
+  return listElement()?.querySelector<HTMLElement>("[data-now-current]") ?? null
 }
 
 // The strip between the sticky header and the chat dock.
@@ -133,7 +139,14 @@ function gapRemaining(key: string): number | null {
 </script>
 
 <template>
-  <ul ref="listRef" class="timeline-mobile" data-testid="timeline-mobile">
+  <TransitionGroup
+    :key="date"
+    ref="listRef"
+    tag="ul"
+    name="mobile-list"
+    class="timeline-mobile"
+    data-testid="timeline-mobile"
+  >
     <li
       v-for="item in items"
       :key="item.type === 'line' ? 'now-line' : item.row.key"
@@ -145,6 +158,7 @@ function gapRemaining(key: string): number | null {
         :block="item.row.block"
         :date="date"
         :categories="categories"
+        :now-minutes="nowMinutes ?? null"
         :now="current && current.id === item.row.block.id ? current : null"
       />
       <MobileGapRow
@@ -157,8 +171,10 @@ function gapRemaining(key: string): number | null {
         @add-here-4a="emit('add-here-4a', $event)"
       />
     </li>
-  </ul>
-  <MobileNowButton v-if="direction" :direction="direction" @click="scrollToNow" />
+  </TransitionGroup>
+  <Transition name="mobile-now-button">
+    <MobileNowButton v-if="direction" :direction="direction" @click="scrollToNow" />
+  </Transition>
 </template>
 
 <style scoped>
@@ -171,6 +187,41 @@ function gapRemaining(key: string): number | null {
     /* Bottom: the last row scrolls clear of the 56px FAB and its 16px offset. */
     padding: 12px 16px calc(56px + 16px + 8px);
     list-style: none;
+  }
+
+  html[data-theme="dark_4a"] .mobile-list-enter-active {
+    transition:
+      opacity var(--duration-list) var(--ease-out),
+      transform var(--duration-list) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-list-leave-active {
+    transition:
+      opacity var(--duration-press) var(--ease-out),
+      transform var(--duration-press) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-list-enter-from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  html[data-theme="dark_4a"] .mobile-list-leave-to {
+    opacity: 0;
+    transform: scale(var(--press-scale));
+  }
+
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html[data-theme="dark_4a"] .mobile-list-enter-active,
+  html[data-theme="dark_4a"] .mobile-list-leave-active {
+    transition: opacity var(--duration-fast) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-list-enter-from,
+  html[data-theme="dark_4a"] .mobile-list-leave-to {
+    transform: none;
   }
 }
 </style>

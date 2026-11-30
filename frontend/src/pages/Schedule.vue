@@ -569,14 +569,18 @@ defineExpose({
 
     <MobileFab v-if="mobileLayout" :disabled="scheduleDisabled" @click="handleFab" />
 
-    <UndoToast
-      v-if="currentToast"
-      :message="currentToast.description"
-      :actionable="currentToast.actionable && !scheduleDisabled"
-      :mobile="mobileLayout"
-      @undo="performUndo"
-      @dismiss="dismissToast"
-    />
+    <Transition :name="mobileLayout ? 'mobile-toast' : 'toast'">
+      <UndoToast
+        v-if="currentToast"
+        :message="currentToast.description"
+        :restart-key="currentToast.id"
+        :actionable="currentToast.actionable && !scheduleDisabled"
+        :mobile="mobileLayout"
+        :duration-ms="mobileLayout ? MOBILE_TOAST_DURATION_MS : TOAST_DURATION_MS"
+        @undo="performUndo"
+        @dismiss="dismissToast"
+      />
+    </Transition>
 
     <ExternalRail4a
       :time-zone="schedule_window.time_zone"

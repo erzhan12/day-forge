@@ -2,28 +2,26 @@
 // Block row of the Dark 4a phone list (feature 0113, SPEC 11.3): always
 // 52 px, one line, category stripe, no end time. The block holding "now" gets
 // the progress fill, 2 px bar and "Xm left" (feature 0114, SPEC 11.4 mode A).
-// The functional block is
-// reused with `mobile`, so completion, inline title edit, delete and the
-// long-press tooltip keep one implementation.
-import { ref, watch } from "vue"
+// Progress uses `scaleX` in real time (feature 0118, SPEC 11.5).
+import { computed, ref, watch } from "vue"
 import type { TimeBlock, UserCategory } from "../types"
 import TimeBlockClassic from "./TimeBlock.vue"
 import EditBlockSheet from "./EditBlockSheet.vue"
 import { getCategoryColor } from "../utils/categoryColors"
 import type { MobileBlockProgress } from "../utils/mobileNow"
 import { formatRemainingMinutes } from "../utils/scheduleTime"
+import { useMobileLinearScaleX } from "../composables/useMobileLinearScaleX"
 
 const props = defineProps<{
   block: TimeBlock
   date: string
   categories?: UserCategory[]
+  nowMinutes?: number | null
   /** Set on the one block that holds "now" on today's list. */
   now?: { progress: MobileBlockProgress; color: string } | null
 }>()
 
-// A tap on the row outside its controls opens the title-only edit sheet.
 const editing = ref(false)
-// The sheet is teleported to <body>, but a stubbed or inline sheet must not reopen itself.
 const CONTROLS = ".check-hit, .delete-btn, .drag-handle, [data-testid=\"sheet-backdrop\"]"
 
 function onRowClick(event: MouseEvent): void {
@@ -32,8 +30,19 @@ function onRowClick(event: MouseEvent): void {
   editing.value = true
 }
 
-// The sheet belongs to the block and day it was opened for.
 watch([() => props.block.id, () => props.date], () => { editing.value = false })
+
+const nowBlock = computed(() => (props.now ? props.block : null))
+const nowMinutesRef = computed(() => (props.now ? props.nowMinutes ?? null : null))
+const fillEl = ref<HTMLElement | null>(null)
+const barEl = ref<HTMLElement | null>(null)
+const scaleTargets = computed(() => [fillEl.value, barEl.value])
+
+useMobileLinearScaleX(nowBlock, nowMinutesRef, scaleTargets)
+
+const fillTint = computed(() =>
+  props.now ? `color-mix(in srgb, ${props.now.color} 18%, #232428)` : undefined,
+)
 </script>
 
 <template>
@@ -42,11 +51,19 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     :class="{ 'mobile-block-row--now': now }"
     :style="{
       '--category-color': getCategoryColor(block.category, undefined, props.categories),
-      ...(now ? { '--now-color': now.color, '--now-elapsed': `${now.progress.elapsedPercent}%` } : {}),
+      ...(now ? { '--now-color': now.color } : {}),
     }"
     data-testid="mobile-block-row"
     @click="onRowClick"
   >
+    <span
+      v-if="now"
+      ref="fillEl"
+      class="now-fill"
+      data-testid="mobile-now-fill"
+      :style="{ background: fillTint }"
+      aria-hidden="true"
+    />
     <TimeBlockClassic
       :block="props.block"
       :date="props.date"
@@ -58,7 +75,9 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
         <span class="now-left" data-testid="mobile-now-left">{{ formatRemainingMinutes(now.progress.remainingMinutes) }}</span>
       </template>
     </TimeBlockClassic>
-    <span v-if="now" class="now-progress" data-testid="mobile-now-progress" aria-hidden="true"><i /></span>
+    <span v-if="now" class="now-progress" data-testid="mobile-now-progress" aria-hidden="true">
+      <i ref="barEl" :style="{ background: now.color }" />
+    </span>
     <EditBlockSheet
       v-if="editing"
       :block="props.block"
@@ -79,6 +98,8 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
   }
 
   html[data-theme="dark_4a"] .mobile-block-row :deep(.time-block) {
+    position: relative;
+    z-index: 1;
     height: 52px;
     padding: 0 4px 0 32px;
     background: #232428;
@@ -93,7 +114,6 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     gap: 6px;
   }
 
-  /* The grip is visual only until touch drag lands; it must not trap scroll. */
   html[data-theme="dark_4a"] .mobile-block-row :deep(.drag-handle) {
     left: 8px;
     width: 20px;
@@ -103,7 +123,6 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     touch-action: auto;
   }
 
-  /* 20 px checkbox with a 44 px hit area that overlaps its neighbours. */
   html[data-theme="dark_4a"] .mobile-block-row :deep(.check-hit) {
     position: relative;
     z-index: 1;
@@ -122,10 +141,20 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     height: 20px;
     background-size: 14px 14px;
     border: 1.5px solid #6a6e75;
+    transition:
+      border-color var(--duration-fast) ease,
+      opacity var(--duration-fast) ease;
   }
 
   html[data-theme="dark_4a"] .mobile-block-row :deep(.df-checkbox:checked) {
     border-color: var(--checkbox-color, var(--accent));
+  }
+
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.title),
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.title-completed) {
+    transition:
+      color var(--duration-fast) ease,
+      opacity var(--duration-fast) ease;
   }
 
   html[data-theme="dark_4a"] .mobile-block-row :deep(.time-badge),
@@ -136,6 +165,9 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     font-weight: 500;
     color: #9ca3af;
     font-variant-numeric: tabular-nums;
+    transition:
+      color var(--duration-fast) ease,
+      opacity var(--duration-fast) ease;
   }
 
   html[data-theme="dark_4a"] .mobile-block-row :deep(.time-badge) {
@@ -174,23 +206,19 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
     color: #9ca3af;
   }
 
-  /* Mode A (feature 0114, SPEC 11.4): the elapsed share is the category colour
-     at 18% over the card, a 2 px bar in the full colour sits on a #34363B
-     track, "Xm left" is right-aligned before ×, and the border stays neutral.
-     Coral is not used here. */
   html[data-theme="dark_4a"] .mobile-block-row--now {
     position: relative;
+    background: #232428;
   }
 
-  html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block) {
-    background-image: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--now-color) 18%, #232428) var(--now-elapsed),
-      transparent var(--now-elapsed)
-    );
+  html[data-theme="dark_4a"] .mobile-block-row--now .now-fill {
+    position: absolute;
+    inset: 0 0 0 3px;
+    z-index: 0;
+    transform-origin: left center;
+    pointer-events: none;
   }
 
-  /* Time and duration read #D1D5DB on the tint; a completed block keeps #9CA3AF. */
   html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block:not(.completed) .time-badge),
   html[data-theme="dark_4a"] .mobile-block-row--now :deep(.time-block:not(.completed) .duration) {
     color: #d1d5db;
@@ -219,9 +247,19 @@ watch([() => props.block.id, () => props.date], () => { editing.value = false })
 
   html[data-theme="dark_4a"] .mobile-block-row--now .now-progress i {
     display: block;
-    width: var(--now-elapsed);
+    width: 100%;
     height: 100%;
-    background: var(--now-color);
+    transform-origin: left center;
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.df-checkbox),
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.title),
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.title-completed),
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.time-badge),
+  html[data-theme="dark_4a"] .mobile-block-row :deep(.duration) {
+    transition: none;
   }
 }
 </style>

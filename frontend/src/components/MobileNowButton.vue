@@ -11,7 +11,7 @@ const emit = defineEmits<{ click: [] }>()
 <template>
   <button
     type="button"
-    class="mobile-now-button"
+    class="mobile-now-button df-mobile-pressable"
     :aria-label="`Scroll to now, ${direction}`"
     data-testid="mobile-now-button"
     @click="emit('click')"
@@ -22,7 +22,6 @@ const emit = defineEmits<{ click: [] }>()
 
 <style scoped>
 @media (max-width: 640px) {
-  /* 16 px of face above the dock; the 6 px above and below it are tap area. */
   html[data-theme="dark_4a"] .mobile-now-button {
     position: fixed;
     bottom: calc(var(--chat-dock-height, calc(52px + var(--safe-bottom))) + 10px);
@@ -35,6 +34,7 @@ const emit = defineEmits<{ click: [] }>()
     border: 0;
     background: transparent;
     transform: translateX(-50%);
+    transform-origin: center bottom;
   }
 
   html[data-theme="dark_4a"] .now-button-face {
@@ -57,9 +57,10 @@ const emit = defineEmits<{ click: [] }>()
     outline-offset: 2px;
   }
 
-  /* Hidden with the FAB while the chat field has focus or the keyboard is up. */
   html[data-theme="dark_4a"] .schedule-page:has(.command-input:focus) .mobile-now-button {
-    display: none;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-fast) var(--ease-out);
   }
 }
 </style>

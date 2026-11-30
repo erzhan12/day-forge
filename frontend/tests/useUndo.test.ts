@@ -257,6 +257,21 @@ describe("useUndo", () => {
     expect(undo.currentToast.value).toBeNull()
   })
 
+  it("a consecutive push with the same description restarts the toast id (feature 0118)", () => {
+    const text = "Block deleted · Undo"
+    const { undo } = mountUndo(undefined, undefined, undefined, () => 5_000)
+    undo.pushUndo(makeAction({ description: text }))
+    const firstId = undo.currentToast.value!.id
+    vi.advanceTimersByTime(3_000)
+    undo.pushUndo(makeAction({ description: text }))
+    expect(undo.currentToast.value?.description).toBe(text)
+    expect(undo.currentToast.value!.id).toBeGreaterThan(firstId)
+    vi.advanceTimersByTime(4_999)
+    expect(undo.currentToast.value).not.toBeNull()
+    vi.advanceTimersByTime(1)
+    expect(undo.currentToast.value).toBeNull()
+  })
+
   it("silent action is pushed to stack but shows no toast (issue #54)", () => {
     const { undo } = mountUndo()
     undo.pushUndo(makeAction({ description: "Added block", silent: true }))

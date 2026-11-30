@@ -42,7 +42,11 @@ function mountList(blocks: TimeBlock[], nowMinutes: number | null, nowDate: stri
   return mount(TimelineMobile, {
     props: { date: DATE, blocks, window: WINDOW, disabled: false, categories: makeCategories(), nowMinutes, nowDate },
     global: {
-      stubs: { teleport: true },
+      stubs: {
+        teleport: true,
+        TransitionGroup: false,
+        Transition: false,
+      },
       provide: {
         [ScheduleUndoKey]: { pushUndo: vi.fn() },
         [ScheduleDragKey]: {
@@ -107,8 +111,8 @@ describe("current block row on the phone (feature 0114, SPEC 11.4 mode A)", () =
     const walk = row(w, "Lunch Walk")
     expect(walk.classes()).toContain("mobile-block-row--now")
     const style = walk.attributes("style") ?? ""
-    expect(style).toContain("--now-elapsed: 50%")
     expect(style).toContain("--now-color: #059669")
+    expect(walk.find('[data-testid="mobile-now-fill"]').exists()).toBe(true)
     expect(walk.get('[data-testid="mobile-now-left"]').text()).toBe("30m left")
     expect(walk.get('[data-testid="mobile-now-progress"]').attributes("aria-hidden")).toBe("true")
     expect(w.findAll(".mobile-block-row--now")).toHaveLength(1)
@@ -172,7 +176,7 @@ describe("current block row on the phone (feature 0114, SPEC 11.4 mode A)", () =
     expect(row(w, "Lunch Walk").classes()).not.toContain("mobile-block-row--now")
     expect(row(w, "English").classes()).toContain("mobile-block-row--now")
     expect(row(w, "English").get('[data-testid="mobile-now-left"]').text()).toBe("45m left")
-    expect(row(w, "English").attributes("style")).toContain("--now-elapsed: 0%")
+    expect(row(w, "English").find('[data-testid="mobile-now-fill"]').exists()).toBe(true)
   })
 })
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
+import { nextTick } from "vue"
 import { ref } from "vue"
 import { ScheduleContainerKey, ScheduleDragKey, ScheduleUndoKey } from "../src/composables/scheduleContext"
 import { acceptedMutation } from "./helpers/mutation"
@@ -46,7 +47,11 @@ function mountList(blocks: TimeBlock[], extra: { disabled?: boolean } = {}) {
   return mount(TimelineMobile, {
     props: { date: DATE, blocks, window: WINDOW, disabled: extra.disabled ?? false, categories: makeCategories() },
     global: {
-      stubs: { teleport: true },
+      stubs: {
+        teleport: true,
+        TransitionGroup: false,
+        Transition: false,
+      },
       provide: {
         [ScheduleUndoKey]: { pushUndo },
         [ScheduleDragKey]: {
@@ -89,6 +94,29 @@ describe("buildMobileRows (feature 0113)", () => {
 })
 
 describe("TimelineMobile (feature 0113)", () => {
+  it("re-mounts the list on date change so leave-active rows do not stack the layout", async () => {
+    document.documentElement.setAttribute("data-theme", "dark_4a")
+    const w = mount(TimelineMobile, {
+      props: { date: DATE, blocks: SKETCH_DAY, window: WINDOW, disabled: false, categories: makeCategories() },
+      global: {
+        stubs: { teleport: true, Transition: false },
+        provide: {
+          [ScheduleUndoKey]: { pushUndo },
+          [ScheduleDragKey]: {
+            startDrag, isDragging: ref(false), dragBlockId: ref(null), shiftedBlockIds: ref(new Set()),
+          },
+          [ScheduleContainerKey]: ref(null),
+        },
+      },
+    })
+    expect(w.findAll("li").length).toBeGreaterThan(5)
+    await w.setProps({ date: "2026-11-28", blocks: [block(99, "Only", "10:00", "11:00")] })
+    await nextTick()
+    await nextTick()
+    expect(document.querySelectorAll(".mobile-list-leave-active")).toHaveLength(0)
+    expect(w.findAll("li").length).toBeLessThan(6)
+  })
+
   it("renders a block row per block and a free row per gap, with no axis or now line", () => {
     const w = mountList(SKETCH_DAY)
     expect(w.findAll('[data-testid="mobile-block-row"]')).toHaveLength(5)
