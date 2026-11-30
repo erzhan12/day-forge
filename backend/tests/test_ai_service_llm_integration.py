@@ -63,6 +63,15 @@ class _FakeCompletions:
 @pytest.fixture
 def openrouter_sdk_fake(monkeypatch):
     """Patch OpenRouter SDK so default-path tests see chat.completions.create kwargs."""
+    for key in (
+        "LLM_MODEL",
+        "LLM_DRAFT_MODEL",
+        "LLM_REQUEST_TIMEOUT",
+        "LLM_DRAFT_REQUEST_TIMEOUT",
+        "LLM_CHAT_MAX_TOKENS",
+        "LLM_DRAFT_MAX_TOKENS",
+    ):
+        monkeypatch.delenv(key, raising=False)
     completions = _FakeCompletions()
     client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
     monkeypatch.setattr("ai.service._get_client", lambda: client)

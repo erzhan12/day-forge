@@ -42,6 +42,11 @@ def get_llm_provider_config() -> LlmProviderConfig:
     return row
 
 
+def _default_admin_row() -> LlmProviderConfig:
+    """In-memory defaults when the singleton row has not been created yet."""
+    return LlmProviderConfig(pk=LlmProviderConfig.SINGLETON_PK)
+
+
 def _non_blank(value: str | None) -> bool:
     return bool(value and str(value).strip())
 
@@ -129,9 +134,8 @@ def any_llm_provider_key_configured() -> bool:
     return _non_blank(os.environ.get("ANTHROPIC_API_KEY", ""))
 
 
-def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
-    """Merge admin, env, and code defaults for chat or draft."""
-    row = get_llm_provider_config()
+def _resolve_llm_config_from_row(row: LlmProviderConfig, purpose: Purpose) -> ResolvedLlmConfig:
+    """Merge one admin row with env and code defaults for chat or draft."""
     provider = row.llm_provider or _CODE_DEFAULT_PROVIDER
 
     if purpose == "chat":
@@ -181,3 +185,24 @@ def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
         reasoning_effort=reasoning_effort,
         required_api_key_env=_required_api_key_env(provider),
     )
+
+
+def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
+    """Merge admin, env, and code defaults for chat or draft."""
+    return _resolve_llm_config_from_row(get_llm_provider_config(), purpose)
+
+
+def peek_draft_provider_api_key_configured() -> bool:
+    """Whether the resolved draft provider's API key is set, without DB writes.
+
+    Used from ``schedule_view`` for ``auto_draft_pending`` only. Reads the
+    singleton row when present; otherwise assumes blank admin fields.
+    """
+    row = LlmProviderConfig.objects.filter(pk=LlmProviderConfig.SINGLETON_PK).first()
+    if row is None:
+        row = _default_admin_row()
+    try:
+        config = _resolve_llm_config_from_row(row, "draft")
+    except ValueError:
+        return False
+    return provider_api_key_configured(config)

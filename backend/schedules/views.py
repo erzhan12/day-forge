@@ -1,7 +1,7 @@
 import datetime
 import uuid
 
-from ai.llm_config import provider_api_key_configured, resolve_llm_config
+from ai.llm_config import peek_draft_provider_api_key_configured
 from calendar_sync.models import CalDAVAccount, TravelRule
 from calendar_sync.travel_rules import serialize_travel_rule
 from common.http import parse_json_object
@@ -203,8 +203,12 @@ def schedule_view(request, date):
     api_key_set = False
     if created and template_exists:
         try:
-            api_key_set = provider_api_key_configured(resolve_llm_config("draft"))
-        except ValueError:
+            api_key_set = peek_draft_provider_api_key_configured()
+        except OperationalError as exc:
+            if connection.vendor != "sqlite" or not any(
+                marker in str(exc).lower() for marker in ("locked", "busy")
+            ):
+                raise
             api_key_set = False
 
     return inertia_render(
