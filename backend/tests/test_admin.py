@@ -1,8 +1,8 @@
 import datetime
 
 import pytest
-from ai.admin import AIInteractionAdmin
-from ai.models import AIInteraction
+from ai.admin import AIInteractionAdmin, LlmProviderConfigAdmin
+from ai.models import AIInteraction, LlmProviderConfig
 from analytics.admin import DailyReviewAdmin
 from django.contrib.admin.sites import AdminSite
 from django.test import RequestFactory
@@ -94,6 +94,7 @@ class TestAdminRegistration:
         TemplateAdmin(Template, site)
         RuleAdmin(Rule, site)
         AIInteractionAdmin(AIInteraction, site)
+        LlmProviderConfigAdmin(LlmProviderConfig, site)
         DailyReviewAdmin(DailyReview, site)
 
 

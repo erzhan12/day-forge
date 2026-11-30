@@ -3,10 +3,10 @@
 PR 1 (this change) is planning artifacts only. Implementation follows in PRs 2–7 on the same feature branch or stacked PRs.
 
 ## PR 2 — Model, resolver, admin shell
-- [ ] `LlmProviderConfig` model + migration (singleton `pk=1`)
-- [ ] `resolve_llm_config` (admin → env → defaults)
-- [ ] Django admin registration (no extra rows)
-- [ ] Unit tests for precedence and singleton
+- [x] `LlmProviderConfig` model + migration (singleton `pk=1`)
+- [x] `resolve_llm_config` (admin → env → defaults)
+- [x] Django admin registration (no extra rows)
+- [x] Unit tests for precedence and singleton
 
 ## PR 3 — OpenRouter provider module
 - [ ] Extract OpenRouter completion client from `service.py`

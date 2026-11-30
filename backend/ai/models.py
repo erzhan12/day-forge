@@ -1,7 +1,83 @@
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
+
+_MIN_REQUEST_TIMEOUT_SECONDS = 0.001
+
+
+class LlmProviderConfig(models.Model):
+    """Singleton operator settings for LLM provider routing (feature 0116)."""
+
+    SINGLETON_PK = 1
+
+    class Provider(models.TextChoices):
+        OPENROUTER = "openrouter", "OpenRouter / OpenAI-compatible"
+        ANTHROPIC = "anthropic", "Anthropic"
+
+    class ReasoningEffort(models.TextChoices):
+        BLANK = "", "Blank (omit on wire)"
+        LOW = "low", "Low"
+        MEDIUM = "medium", "Medium"
+        HIGH = "high", "High"
+
+    id = models.PositiveSmallIntegerField(
+        primary_key=True,
+        default=SINGLETON_PK,
+        editable=False,
+    )
+    llm_provider = models.CharField(
+        max_length=20,
+        choices=Provider.choices,
+        default=Provider.OPENROUTER,
+    )
+    chat_model = models.CharField(max_length=255, blank=True, default="")
+    draft_model = models.CharField(max_length=255, blank=True, default="")
+    chat_request_timeout = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(_MIN_REQUEST_TIMEOUT_SECONDS)],
+    )
+    draft_request_timeout = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(_MIN_REQUEST_TIMEOUT_SECONDS)],
+    )
+    chat_max_tokens = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+    draft_max_tokens = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+    reasoning_effort = models.CharField(
+        max_length=10,
+        choices=ReasoningEffort.choices,
+        blank=True,
+        default=ReasoningEffort.BLANK,
+    )
+
+    class Meta:
+        verbose_name = "LLM provider configuration"
+        verbose_name_plural = "LLM provider configuration"
+
+    def save(self, *args, **kwargs):
+        self.pk = self.SINGLETON_PK
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("The LLM provider configuration row cannot be deleted.")
+
+    def __str__(self):
+        return "LLM provider configuration"
+
+
+ReasoningEffort = LlmProviderConfig.ReasoningEffort
 
 
 class ChatRequest(models.Model):
