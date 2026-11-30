@@ -24,31 +24,42 @@ const emit = defineEmits<{ close: [] }>()
 
 const sheet = ref<HTMLElement | null>(null)
 const backdropEl = ref<HTMLElement | null>(null)
+const scrimEl = ref<HTMLElement | null>(null)
 const titleId = `sheet-title-${useId()}`
 const inset = useVisualViewportInset()
 useBodyScrollLock()
 useMobileDialog(sheet, { onClose: () => emit("close"), fallbackFocus: props.fallbackFocus })
+
+function clearScrimInline(): void {
+  const el = scrimEl.value
+  if (el) el.style.backgroundColor = ""
+}
 
 function applySheetTransform(translateY: number, animate: boolean): void {
   const el = sheet.value
   if (!el) return
   if (animate) {
     el.style.transition = `transform ${MOBILE_SWIPE_SNAP_BACK_MS}ms var(--ease-out)`
-  } else {
-    el.style.transition = "none"
-  }
-  el.style.transform = `translateY(${translateY}px)`
-  if (animate) {
+    el.style.transform = `translateY(${translateY}px)`
     window.setTimeout(() => {
-      if (sheet.value === el) el.style.transition = ""
+      if (sheet.value !== el) return
+      el.style.transition = ""
+      if (translateY === 0) {
+        el.style.transform = ""
+        clearScrimInline()
+      }
     }, MOBILE_SWIPE_SNAP_BACK_MS + 20)
+    return
   }
+  el.style.transition = "none"
+  el.style.transform = translateY === 0 ? "" : `translateY(${translateY}px)`
+  if (translateY === 0) clearScrimInline()
 }
 
 function applyOverlay(opacity: number): void {
-  const el = backdropEl.value
+  const el = scrimEl.value
   if (!el) return
-  el.style.opacity = String(opacity)
+  el.style.backgroundColor = `rgba(0, 0, 0, ${opacity})`
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -81,6 +92,12 @@ useMobileSwipeDismiss(sheet, {
     data-testid="sheet-backdrop"
     @click.self="emit('close')"
   >
+    <div
+      ref="scrimEl"
+      class="sheet-backdrop-scrim"
+      data-testid="sheet-backdrop-scrim"
+      aria-hidden="true"
+    />
     <section
       ref="sheet"
       class="sheet"
@@ -114,10 +131,18 @@ useMobileSwipeDismiss(sheet, {
     z-index: 60;
     display: flex;
     align-items: flex-end;
+  }
+
+  html[data-theme="dark_4a"] .sheet-backdrop-scrim {
+    position: absolute;
+    inset: 0;
     background: rgba(0, 0, 0, 0.55);
+    pointer-events: none;
   }
 
   html[data-theme="dark_4a"] .sheet {
+    position: relative;
+    z-index: 1;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;

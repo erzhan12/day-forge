@@ -13,6 +13,10 @@ import type { ApiResult } from "./useSchedule"
 import { registerMutationUndo } from "./useMutationUndo"
 import { undoNotice } from "../utils/mobileUndo"
 import { mobileDropStartMinutes } from "../utils/mobileListDragDrop"
+import {
+  closestMobileRowIndex,
+  type MobileRowLayoutSample,
+} from "../utils/mobileListDragHitTest"
 
 export type MobileListDragState = {
   dragging: Ref<boolean>
@@ -52,6 +56,7 @@ export function useMobileListDrag(
   let snapshot: TimeBlock[] = []
   let dragged: TimeBlock | null = null
   let rowTop = 0
+  let rowLayoutAtStart: MobileRowLayoutSample[] = []
 
   const blockIds = computed(() =>
     buildMobileRows(blocks(), getWindow())
@@ -85,21 +90,19 @@ export function useMobileListDrag(
     return [...root.querySelectorAll<HTMLElement>('[data-testid="mobile-block-row"]')]
   }
 
-  function indexFromClientY(clientY: number): number {
+  function captureRowLayout(): void {
     const nodes = blockRowElements()
-    if (nodes.length === 0) return 0
-    let closest = 0
-    let best = Number.POSITIVE_INFINITY
-    nodes.forEach((node, idx) => {
+    const ids = blockIds.value
+    rowLayoutAtStart = nodes.map((node, idx) => {
       const rect = node.getBoundingClientRect()
-      const mid = rect.top + rect.height / 2
-      const dist = Math.abs(clientY - mid)
-      if (dist < best) {
-        best = dist
-        closest = idx
-      }
+      const id = ids[idx]
+      return { id: id ?? -1, mid: rect.top + rect.height / 2 }
     })
-    return closest
+  }
+
+  function indexFromClientY(clientY: number): number {
+    const excludeId = dragged?.id ?? -1
+    return closestMobileRowIndex(clientY, rowLayoutAtStart, excludeId, startIndex)
   }
 
   function updateNeighbors(from: number, to: number): void {
@@ -125,6 +128,7 @@ export function useMobileListDrag(
     pointerId = event.pointerId
     startIndex = blockIds.value.indexOf(block.id)
     targetIndex = startIndex
+    captureRowLayout()
     rowTop = rowEl.offsetTop
     grabOffset = event.clientY - rowEl.getBoundingClientRect().top
     dragging.value = true

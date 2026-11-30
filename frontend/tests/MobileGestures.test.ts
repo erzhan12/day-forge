@@ -101,7 +101,8 @@ describe("UndoToast swipe dismiss (feature 0119)", () => {
     el.dispatchEvent(ptr("pointerup", el, { clientY: 8, timeStamp: 250 }))
     await vi.advanceTimersByTimeAsync(220)
     expect(w.emitted("dismiss")).toBeUndefined()
-    expect(el.style.transform === "translateY(0px)" || el.style.transform === "").toBe(true)
+    expect(el.style.transform).toBe("")
+    expect(el.style.transition).toBe("")
   })
 
   it("does not attach swipe on desktop toast", async () => {
@@ -130,6 +131,49 @@ describe("BottomSheet swipe close (feature 0119)", () => {
         removeEventListener: () => {},
       }),
     })
+  })
+
+  it("dims only the scrim during a swipe, not the sheet panel", async () => {
+    const w = mount(BottomSheet, {
+      props: { title: "Edit", cssTransitions: true },
+      attachTo: document.body,
+      global: { stubs: { Transition: false } },
+    })
+    await nextTick()
+    const sheet = document.querySelector('[data-testid="bottom-sheet"]') as HTMLElement
+    const scrim = document.querySelector('[data-testid="sheet-backdrop-scrim"]') as HTMLElement
+    const backdrop = document.querySelector('[data-testid="sheet-backdrop"]') as HTMLElement
+    const head = sheet.querySelector(".sheet-head") as HTMLElement
+    mockHeight(sheet, 200)
+    head.dispatchEvent(ptr("pointerdown", head, { clientY: 50, timeStamp: 0 }))
+    head.dispatchEvent(ptr("pointermove", head, { clientY: 90, timeStamp: 16 }))
+    expect(backdrop.style.opacity).toBe("")
+    expect(sheet.style.opacity).toBe("")
+    expect(scrim.style.backgroundColor).toMatch(/rgba/)
+    w.unmount()
+  })
+
+  it("clears inline scrim and sheet transform after a cancelled sheet swipe", async () => {
+    vi.useFakeTimers()
+    const w = mount(BottomSheet, {
+      props: { title: "Edit", cssTransitions: true },
+      attachTo: document.body,
+      global: { stubs: { Transition: false } },
+    })
+    await nextTick()
+    const sheet = document.querySelector('[data-testid="bottom-sheet"]') as HTMLElement
+    const scrim = document.querySelector('[data-testid="sheet-backdrop-scrim"]') as HTMLElement
+    const head = sheet.querySelector(".sheet-head") as HTMLElement
+    mockHeight(sheet, 200)
+    head.dispatchEvent(ptr("pointerdown", head, { clientY: 50, timeStamp: 0 }))
+    head.dispatchEvent(ptr("pointermove", head, { clientY: 70, timeStamp: 50 }))
+    head.dispatchEvent(ptr("pointerup", head, { clientY: 70, timeStamp: 80 }))
+    await vi.advanceTimersByTimeAsync(220)
+    expect(sheet.style.transform).toBe("")
+    expect(sheet.style.transition).toBe("")
+    expect(scrim.style.backgroundColor).toBe("")
+    w.unmount()
+    vi.useRealTimers()
   })
 
   it("emits close after a sheet swipe past threshold", async () => {

@@ -31,15 +31,18 @@ function applyToastTransform(translateY: number, animate: boolean): void {
   if (!el) return
   if (animate) {
     el.style.transition = `transform ${MOBILE_SWIPE_SNAP_BACK_MS}ms var(--ease-out)`
-  } else {
-    el.style.transition = "none"
-  }
-  el.style.transform = `translateY(${translateY}px)`
-  if (animate) {
+    el.style.transform = `translateY(${translateY}px)`
     window.setTimeout(() => {
-      if (rootEl.value === el) el.style.transition = ""
+      if (rootEl.value !== el) return
+      el.style.transition = ""
+      if (translateY === 0) {
+        el.style.transform = ""
+      }
     }, MOBILE_SWIPE_SNAP_BACK_MS + 20)
+    return
   }
+  el.style.transition = "none"
+  el.style.transform = translateY === 0 ? "" : `translateY(${translateY}px)`
 }
 
 useMobileSwipeDismiss(rootEl, {
