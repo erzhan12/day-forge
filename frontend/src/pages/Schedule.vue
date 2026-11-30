@@ -573,6 +573,7 @@ defineExpose({
       <UndoToast
         v-if="currentToast"
         :message="currentToast.description"
+        :restart-key="currentToast.id"
         :actionable="currentToast.actionable && !scheduleDisabled"
         :mobile="mobileLayout"
         :duration-ms="mobileLayout ? MOBILE_TOAST_DURATION_MS : TOAST_DURATION_MS"

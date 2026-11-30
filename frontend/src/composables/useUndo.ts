@@ -38,9 +38,10 @@ export function useUndo(
     () =>
       findLastIndexForDate(undoStack.value, readDate(getCurrentDate)) !== -1,
   )
-  const currentToast = ref<{ description: string; actionable: boolean } | null>(null)
+  const currentToast = ref<{ id: number; description: string; actionable: boolean } | null>(null)
 
   let toastTimer: ReturnType<typeof setTimeout> | null = null
+  let toastId = 0
   let undoInFlight = false
   let scopeEpoch = 0
 
@@ -53,7 +54,8 @@ export function useUndo(
 
   function showToast(description: string, actionable: boolean) {
     clearToastTimer()
-    currentToast.value = { description, actionable }
+    toastId += 1
+    currentToast.value = { id: toastId, description, actionable }
     const duration = getToastDurationMs?.() ?? TOAST_DURATION_MS
     toastTimer = setTimeout(() => {
       currentToast.value = null

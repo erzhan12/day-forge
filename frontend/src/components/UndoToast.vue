@@ -9,8 +9,10 @@ const props = withDefaults(
     mobile?: boolean
     /** Countdown for the progress tick (5s on mobile). */
     durationMs?: number
+    /** Bumps on every showToast call so the progress bar restarts even when message text is unchanged. */
+    restartKey?: number
   }>(),
-  { actionable: true, durationMs: 8_000 },
+  { actionable: true, durationMs: 8_000, restartKey: 0 },
 )
 
 const emit = defineEmits<{
@@ -30,7 +32,10 @@ function restartProgress(): void {
   el.style.transform = "scaleX(0)"
 }
 
-watch(() => props.message, () => { void nextTick(restartProgress) })
+watch(
+  () => [props.restartKey, props.message] as const,
+  () => { void nextTick(restartProgress) },
+)
 onMounted(() => { void nextTick(restartProgress) })
 </script>
 
