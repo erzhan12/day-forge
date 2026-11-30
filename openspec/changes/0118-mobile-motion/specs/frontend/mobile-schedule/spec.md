@@ -12,13 +12,13 @@ Tests: frontend/tests/MobileMotion.test.ts::mobile motion tokens (feature 0118):
 
 ### Requirement: Mobile motion reduced preference
 At 640 px and below in Dark 4a, when `prefers-reduced-motion: reduce` is set, decorative transforms SHALL downgrade to opacity crossfades of `--duration-fast` or to instant updates as listed in SPEC 11.5; scroll-to-now SHALL be instant; current-block continuous `scaleX` SHALL not run.
-Enforced: frontend/src/styles/mobile-motion.css::prefers-reduced-motion
+Enforced: frontend/src/styles/mobile-motion.css::prefers-reduced-motion: reduce
 
 #### Scenario: Reduced transforms
 - **WHEN** reduced motion is preferred on the phone list
 - **THEN** toast, sheets, gear menu, FAB, chat chips and list rows do not translate or scale on enter and exit
 
-Tests: frontend/tests/MobileNowScroll.test.ts::mobileNowScroll (feature 0114)::scrolls instantly when reduced motion is preferred
+Tests: frontend/tests/MobileMotion.test.ts::mobile motion tokens (feature 0118)::downgrades decorative transforms to opacity under prefers-reduced-motion
 
 ## MODIFIED Requirements
 

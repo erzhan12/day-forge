@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Gear menu of the Dark 4a mobile header (feature 0113, SPEC 11.2). A modal
 // panel under the header: Settings, View analytics, Calendars, Log out.
-import { ref } from "vue"
+import { nextTick, ref, watch } from "vue"
 import { Link } from "@inertiajs/vue3"
 import { useMobileDialog } from "../composables/useMobileDialog"
 import { useBodyScrollLock } from "../composables/useBodyScrollLock"
@@ -14,14 +14,62 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: []; calendars: []; logout: [] }>()
 
+const visible = ref(true)
+const enableMenuTransitionCss =
+  import.meta.env.VITEST !== true && import.meta.env.VITEST !== "true"
+const pending = ref<"calendars" | "logout" | null>(null)
+let closeNotified = false
 const panel = ref<HTMLElement | null>(null)
 useBodyScrollLock()
-useMobileDialog(panel, { onClose: () => emit("close") })
+useMobileDialog(panel, { onClose: () => requestClose() })
+
+function requestClose(): void {
+  if (!visible.value) return
+  visible.value = false
+}
+
+function notifyClose(): void {
+  if (closeNotified) return
+  closeNotified = true
+  if (pending.value === "calendars") emit("calendars")
+  else if (pending.value === "logout") emit("logout")
+  else emit("close")
+  pending.value = null
+}
+
+function afterLeave(): void {
+  notifyClose()
+}
+
+watch(visible, (open) => {
+  if (open) closeNotified = false
+  else if (!enableMenuTransitionCss) void nextTick(() => notifyClose())
+})
+
+function onMenuLeave(_el: Element, done: () => void): void {
+  if (!enableMenuTransitionCss) done()
+}
+
+function openCalendars(): void {
+  pending.value = "calendars"
+  requestClose()
+}
+
+function logout(): void {
+  pending.value = "logout"
+  requestClose()
+}
 </script>
 
 <template>
-  <Transition name="mobile-gear-menu" appear>
-    <div class="mobile-menu-backdrop" data-testid="mobile-menu-backdrop" @click.self="emit('close')">
+  <Transition
+    name="mobile-gear-menu"
+    appear
+    :css="enableMenuTransitionCss"
+    @leave="onMenuLeave"
+    @after-leave="afterLeave"
+  >
+    <div v-if="visible" class="mobile-menu-backdrop" data-testid="mobile-menu-backdrop" @click.self="requestClose">
       <div
         ref="panel"
         class="mobile-menu"
@@ -42,14 +90,14 @@ useMobileDialog(panel, { onClose: () => emit("close") })
           type="button"
           class="menu-item"
           data-testid="mobile-menu-calendars"
-          @click="emit('calendars')"
+          @click="openCalendars"
         >Calendars</button>
         <div class="menu-footer">
           <button
             type="button"
             class="df-btn df-btn--secondary menu-logout df-mobile-pressable"
             data-testid="mobile-menu-logout"
-            @click="emit('logout')"
+            @click="logout"
           >Log out</button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-/* Mobile motion tokens (feature 0118, SPEC 11.5). Scoped to Dark 4a at 640px. */
+/* mobile-motion: tokens (feature 0118, SPEC 11.5). Scoped to Dark 4a at 640px. */
 
 @media (max-width: 640px) {
   html[data-theme="dark_4a"] {

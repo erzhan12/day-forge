@@ -401,10 +401,22 @@ async function handleDelete() {
     </div>
     <div v-if="errorMessage && !floatingError" class="block-error">{{ errorMessage }}</div>
     <!-- A one-line compact card would clip the error, so it floats below. -->
-    <BlockTooltip v-if="errorMessage && floatingError" :id="errorId" :anchor="rootRef" role="alert">
+    <BlockTooltip
+      v-if="errorMessage && floatingError"
+      :id="errorId"
+      :anchor="rootRef"
+      role="alert"
+      :open="Boolean(errorMessage && floatingError)"
+    >
       {{ errorMessage }}
     </BlockTooltip>
-    <BlockTooltip v-if="tooltipOpen" :id="tooltipId" :anchor="rootRef" :mobile-motion="mobile">
+    <BlockTooltip
+      v-if="tooltip"
+      :id="tooltipId"
+      :anchor="rootRef"
+      :mobile-motion="mobile"
+      :open="tooltipOpen"
+    >
       <strong class="tip-title">{{ block.title }}</strong>
       <span class="tip-line">{{ tooltipRange }}</span>
       <span class="tip-line">{{ categoryLabel }}</span>

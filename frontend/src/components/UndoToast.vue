@@ -147,8 +147,6 @@ onMounted(() => { void nextTick(restartProgress) })
     color: #E5E7EB;
     border: 1px solid #6A6E75;
     box-shadow: none;
-    transform: translateY(0);
-    opacity: 1;
   }
 
   html[data-theme="dark_4a"] .undo-toast.undo-toast--mobile .toast-message {

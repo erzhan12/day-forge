@@ -1854,6 +1854,7 @@ describe("Schedule.vue Dark 4a mobile header (0113)", () => {
     await flushPromises()
     await w.get('[data-testid="mobile-gear"]').trigger("click")
     await w.get('[data-testid="mobile-menu-logout"]').trigger("click")
+    await flushPromises()
     expect(router.post).toHaveBeenCalledWith("/accounts/logout/")
   })
 })

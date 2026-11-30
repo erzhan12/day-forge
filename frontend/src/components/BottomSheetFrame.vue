@@ -80,8 +80,6 @@ useMobileDialog(sheet, { onClose: () => emit("close"), fallbackFocus: props.fall
     background: #1f2023;
     border-top: 1px solid #6a6e75;
     border-radius: 16px 16px 0 0;
-    transform: translateY(0);
-    opacity: 1;
   }
 
   html[data-theme="dark_4a"] .sheet-head {

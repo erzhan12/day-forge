@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { mount, type VueWrapper } from "@vue/test-utils"
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils"
 import { nextTick } from "vue"
 
 const { visit } = vi.hoisted(() => ({ visit: vi.fn() }))
@@ -80,7 +80,7 @@ describe("MobileHeader (feature 0113)", () => {
     expect(document.activeElement).toBe(buttons[buttons.length - 1])
     await menu.trigger("keydown", { key: "Escape" })
     await nextTick()
-    await nextTick()
+    await flushPromises()
     expect(w.find('[data-testid="mobile-menu"]').exists()).toBe(false)
     expect(document.activeElement).toBe(gear)
   })
@@ -89,6 +89,7 @@ describe("MobileHeader (feature 0113)", () => {
     const w = mountHeader()
     await w.get('[data-testid="mobile-gear"]').trigger("click")
     await w.get('[data-testid="mobile-menu-backdrop"]').trigger("click")
+    await flushPromises()
     expect(w.find('[data-testid="mobile-menu"]').exists()).toBe(false)
   })
 
@@ -96,10 +97,12 @@ describe("MobileHeader (feature 0113)", () => {
     const w = mountHeader()
     await w.get('[data-testid="mobile-gear"]').trigger("click")
     await w.get('[data-testid="mobile-menu-calendars"]').trigger("click")
+    await flushPromises()
     expect(w.emitted("calendars")).toHaveLength(1)
     expect(w.find('[data-testid="mobile-menu"]').exists()).toBe(false)
     await w.get('[data-testid="mobile-gear"]').trigger("click")
     await w.get('[data-testid="mobile-menu-logout"]').trigger("click")
+    await flushPromises()
     expect(w.emitted("logout")).toHaveLength(1)
     expect(w.find('[data-testid="mobile-menu"]').exists()).toBe(false)
   })
