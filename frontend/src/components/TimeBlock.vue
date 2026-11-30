@@ -404,7 +404,7 @@ async function handleDelete() {
     <BlockTooltip v-if="errorMessage && floatingError" :id="errorId" :anchor="rootRef" role="alert">
       {{ errorMessage }}
     </BlockTooltip>
-    <BlockTooltip v-if="tooltipOpen" :id="tooltipId" :anchor="rootRef">
+    <BlockTooltip v-if="tooltipOpen" :id="tooltipId" :anchor="rootRef" :mobile-motion="mobile">
       <strong class="tip-title">{{ block.title }}</strong>
       <span class="tip-line">{{ tooltipRange }}</span>
       <span class="tip-line">{{ categoryLabel }}</span>

@@ -69,6 +69,8 @@ function activate(): void {
     height: 48px;
     padding: 0 0 0 14px;
     border: 1px dashed #6a6e75;
+    border-color: #6a6e75;
+    transition: none;
     border-radius: 8px;
     background: transparent;
     color: #e5e7eb;

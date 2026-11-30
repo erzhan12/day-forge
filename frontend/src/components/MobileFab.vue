@@ -9,7 +9,7 @@ const emit = defineEmits<{ click: [] }>()
 <template>
   <button
     type="button"
-    class="mobile-fab"
+    class="mobile-fab df-mobile-pressable"
     aria-label="Add block"
     :disabled="disabled"
     data-testid="mobile-fab"
@@ -37,6 +37,9 @@ const emit = defineEmits<{ click: [] }>()
     background: #fd7562;
     color: #17181a;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
   }
 
   html[data-theme="dark_4a"] .mobile-fab:disabled {
@@ -49,7 +52,19 @@ const emit = defineEmits<{ click: [] }>()
   }
 
   html[data-theme="dark_4a"] .schedule-page:has(.command-input:focus) .mobile-fab {
-    display: none;
+    opacity: 0;
+    transform: scale(0.95);
+    pointer-events: none;
+    transition:
+      opacity var(--duration-press) var(--ease-out),
+      transform var(--duration-press) var(--ease-out);
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html[data-theme="dark_4a"] .schedule-page:has(.command-input:focus) .mobile-fab {
+    transform: none;
+    transition: opacity var(--duration-fast) var(--ease-out);
   }
 }
 </style>

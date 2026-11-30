@@ -72,7 +72,11 @@ function mountList(nowMinutes: number | null, nowDate: string | null = DATE, dat
     props: { date, blocks: DAY, window: WINDOW, disabled: false, categories: makeCategories(), nowMinutes, nowDate },
     attachTo: document.body,
     global: {
-      stubs: { teleport: true },
+      stubs: {
+        teleport: true,
+        TransitionGroup: false,
+        Transition: false,
+      },
       provide: {
         [ScheduleUndoKey]: { pushUndo: vi.fn() },
         [ScheduleDragKey]: {

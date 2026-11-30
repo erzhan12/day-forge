@@ -48,19 +48,19 @@ defineExpose({ focusGear })
 <template>
   <header class="mobile-header" data-testid="mobile-header">
     <div class="cell cell-start">
-      <button type="button" class="hit" aria-label="Previous day" data-testid="mobile-prev" @click="navigate(-1)">
+      <button type="button" class="hit df-mobile-pressable" aria-label="Previous day" data-testid="mobile-prev" @click="navigate(-1)">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </button>
     </div>
     <h1 class="mobile-date" data-testid="mobile-date">{{ label }}</h1>
     <div class="cell cell-end">
-      <button type="button" class="hit" aria-label="Next day" data-testid="mobile-next" @click="navigate(1)">
+      <button type="button" class="hit df-mobile-pressable" aria-label="Next day" data-testid="mobile-next" @click="navigate(1)">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </button>
       <button
         ref="gear"
         type="button"
-        class="hit"
+        class="hit df-mobile-pressable"
         aria-label="Menu"
         aria-haspopup="dialog"
         :aria-expanded="menuOpen"

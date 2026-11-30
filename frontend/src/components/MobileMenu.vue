@@ -20,39 +20,41 @@ useMobileDialog(panel, { onClose: () => emit("close") })
 </script>
 
 <template>
-  <div class="mobile-menu-backdrop" data-testid="mobile-menu-backdrop" @click.self="emit('close')">
-    <div
-      ref="panel"
-      class="mobile-menu"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Menu"
-      data-testid="mobile-menu"
-    >
-      <Link href="/settings/" class="menu-item" data-testid="mobile-menu-settings">Settings</Link>
-      <Link
-        v-if="props.showAnalytics"
-        :href="`/analytics/${props.date}/`"
-        class="menu-item"
-        data-testid="mobile-menu-analytics"
-      >View analytics</Link>
-      <button
-        v-if="props.showCalendars"
-        type="button"
-        class="menu-item"
-        data-testid="mobile-menu-calendars"
-        @click="emit('calendars')"
-      >Calendars</button>
-      <div class="menu-footer">
+  <Transition name="mobile-gear-menu" appear>
+    <div class="mobile-menu-backdrop" data-testid="mobile-menu-backdrop" @click.self="emit('close')">
+      <div
+        ref="panel"
+        class="mobile-menu"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        data-testid="mobile-menu"
+      >
+        <Link href="/settings/" class="menu-item" data-testid="mobile-menu-settings">Settings</Link>
+        <Link
+          v-if="props.showAnalytics"
+          :href="`/analytics/${props.date}/`"
+          class="menu-item"
+          data-testid="mobile-menu-analytics"
+        >View analytics</Link>
         <button
+          v-if="props.showCalendars"
           type="button"
-          class="df-btn df-btn--secondary menu-logout"
-          data-testid="mobile-menu-logout"
-          @click="emit('logout')"
-        >Log out</button>
+          class="menu-item"
+          data-testid="mobile-menu-calendars"
+          @click="emit('calendars')"
+        >Calendars</button>
+        <div class="menu-footer">
+          <button
+            type="button"
+            class="df-btn df-btn--secondary menu-logout df-mobile-pressable"
+            data-testid="mobile-menu-logout"
+            @click="emit('logout')"
+          >Log out</button>
+        </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <style scoped>
@@ -73,6 +75,7 @@ html[data-theme="dark_4a"] .mobile-menu {
   border: 1px solid #6a6e75;
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  transform-origin: top right;
 }
 
 html[data-theme="dark_4a"] .menu-item {
@@ -104,5 +107,38 @@ html[data-theme="dark_4a"] .menu-footer {
 html[data-theme="dark_4a"] .menu-logout {
   width: 100%;
   min-height: 44px;
+}
+
+@media (max-width: 640px) {
+  html[data-theme="dark_4a"] .mobile-gear-menu-enter-active .mobile-menu {
+    transition:
+      opacity var(--duration-popover) var(--ease-out),
+      transform var(--duration-popover) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-gear-menu-leave-active .mobile-menu {
+    transition:
+      opacity var(--duration-press) var(--ease-out),
+      transform var(--duration-press) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-gear-menu-enter-from .mobile-menu,
+  html[data-theme="dark_4a"] .mobile-gear-menu-leave-to .mobile-menu {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html[data-theme="dark_4a"] .mobile-gear-menu-enter-active .mobile-menu,
+  html[data-theme="dark_4a"] .mobile-gear-menu-leave-active .mobile-menu {
+    transition: opacity var(--duration-fast) var(--ease-out);
+    transform: none;
+  }
+
+  html[data-theme="dark_4a"] .mobile-gear-menu-enter-from .mobile-menu,
+  html[data-theme="dark_4a"] .mobile-gear-menu-leave-to .mobile-menu {
+    transform: none;
+  }
 }
 </style>

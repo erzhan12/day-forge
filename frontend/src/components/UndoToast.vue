@@ -1,29 +1,54 @@
 <script setup lang="ts">
-withDefaults(
+import { nextTick, onMounted, ref, watch } from "vue"
+
+const props = withDefaults(
   defineProps<{
     message: string
     actionable?: boolean
     /** Dark 4a phone (feature 0113): tokens, 44px Undo, no close, above the FAB. */
     mobile?: boolean
+    /** Countdown for the progress tick (5s on mobile). */
+    durationMs?: number
   }>(),
-  { actionable: true },
+  { actionable: true, durationMs: 8_000 },
 )
 
 const emit = defineEmits<{
   undo: []
   dismiss: []
 }>()
+
+const progressEl = ref<HTMLElement | null>(null)
+
+function restartProgress(): void {
+  const el = progressEl.value
+  if (!el || !props.mobile) return
+  el.style.transition = "none"
+  el.style.transform = "scaleX(1)"
+  void el.offsetWidth
+  el.style.transition = `transform ${props.durationMs}ms linear`
+  el.style.transform = "scaleX(0)"
+}
+
+watch(() => props.message, () => { void nextTick(restartProgress) })
+onMounted(() => { void nextTick(restartProgress) })
 </script>
 
 <template>
-  <Transition name="toast">
-    <div class="undo-toast" :class="{ 'undo-toast--mobile': mobile }" data-testid="undo-toast">
-      <span class="toast-message">{{ message }}</span>
-      <button v-if="actionable !== false" class="toast-undo-btn" @click="emit('undo')">Undo</button>
-      <button v-if="!mobile" class="toast-close-btn" @click="emit('dismiss')">&times;</button>
-      <div class="toast-progress" />
-    </div>
-  </Transition>
+  <div class="undo-toast" :class="{ 'undo-toast--mobile': mobile }" data-testid="undo-toast">
+    <span class="toast-message">{{ message }}</span>
+    <button
+      v-if="actionable !== false"
+      class="toast-undo-btn df-mobile-pressable"
+      @click="emit('undo')"
+    >Undo</button>
+    <button v-if="!mobile" class="toast-close-btn" @click="emit('dismiss')">&times;</button>
+    <div
+      ref="progressEl"
+      class="toast-progress"
+      :class="{ 'toast-progress--mobile': mobile }"
+    />
+  </div>
 </template>
 
 <style scoped>
@@ -100,26 +125,14 @@ const emit = defineEmits<{
   }
 }
 
-/* Transition classes */
-.toast-enter-active {
-  transition: all 200ms ease-out;
+.toast-progress--mobile {
+  inset: auto 0 0 0;
+  width: 100%;
+  height: 3px;
+  transform-origin: left center;
+  animation: none;
 }
 
-.toast-leave-active {
-  transition: all 150ms ease-in;
-}
-
-.toast-enter-from {
-  opacity: 0;
-  transform: translateY(16px);
-}
-
-.toast-leave-to {
-  opacity: 0;
-}
-
-/* Dark 4a phone (feature 0113, SPEC 11): sits above the FAB, or above the
- * chat dock when the FAB is hidden, and is shifted left of the 56px button. */
 @media (max-width: 640px) {
   html[data-theme="dark_4a"] .undo-toast.undo-toast--mobile {
     --toast-duration: 5s;
@@ -134,6 +147,8 @@ const emit = defineEmits<{
     color: #E5E7EB;
     border: 1px solid #6A6E75;
     box-shadow: none;
+    transform: translateY(0);
+    opacity: 1;
   }
 
   html[data-theme="dark_4a"] .undo-toast.undo-toast--mobile .toast-message {
@@ -159,5 +174,23 @@ const emit = defineEmits<{
     right: 16px;
     bottom: calc(var(--chat-dock-height, calc(52px + var(--safe-bottom))) + 16px);
   }
+}
+
+/* Desktop transition classes */
+.toast-enter-active {
+  transition: opacity 200ms ease-out;
+}
+
+.toast-leave-active {
+  transition: opacity 150ms ease-in;
+}
+
+.toast-enter-from {
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+.toast-leave-to {
+  opacity: 0;
 }
 </style>

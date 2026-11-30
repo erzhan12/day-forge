@@ -1,0 +1,203 @@
+/* Mobile motion tokens (feature 0118, SPEC 11.5). Scoped to Dark 4a at 640px. */
+
+@media (max-width: 640px) {
+  html[data-theme="dark_4a"] {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-toast: ease;
+
+    --duration-press: 160ms;
+    --duration-fast: 150ms;
+    --duration-popover: 200ms;
+    --duration-tooltip: 125ms;
+    --duration-list: 200ms;
+    --duration-toast: 400ms;
+    --duration-sheet: 400ms;
+    --duration-drawer: 500ms;
+    --duration-scroll: 300ms;
+    --press-scale: 0.97;
+
+    scroll-behavior: smooth;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-theme="dark_4a"] .df-mobile-pressable:active {
+    transform: scale(var(--press-scale));
+    transition:
+      transform var(--duration-press) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .df-mobile-pressable {
+    transform-origin: center;
+    transition:
+      transform var(--duration-press) var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    html[data-theme="dark_4a"] .df-mobile-pressable--hover-scale:hover {
+      transform: scale(var(--press-scale));
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-theme="dark_4a"] .sheet-backdrop--drawer.mobile-sheet-enter-active .sheet,
+  html[data-theme="dark_4a"] .sheet-backdrop--drawer.mobile-sheet-leave-active .sheet,
+  html[data-theme="dark_4a"] .sheet-backdrop--drawer.mobile-sheet-enter-active,
+  html[data-theme="dark_4a"] .sheet-backdrop--drawer.mobile-sheet-leave-active {
+    transition-duration: var(--duration-drawer);
+    transition-timing-function: var(--ease-drawer);
+  }
+
+  html[data-theme="dark_4a"] .sheet-backdrop--text.mobile-sheet-enter-active .sheet,
+  html[data-theme="dark_4a"] .sheet-backdrop--text.mobile-sheet-leave-active .sheet,
+  html[data-theme="dark_4a"] .sheet-backdrop--text.mobile-sheet-enter-active,
+  html[data-theme="dark_4a"] .sheet-backdrop--text.mobile-sheet-leave-active {
+    transition-duration: var(--duration-sheet);
+    transition-timing-function: var(--ease-drawer);
+  }
+
+  html[data-theme="dark_4a"] .mobile-sheet-enter-active .sheet,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-active .sheet {
+    transition-property: transform;
+  }
+
+  html[data-theme="dark_4a"] .mobile-sheet-enter-active.sheet-backdrop,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-active.sheet-backdrop {
+    transition-property: opacity;
+  }
+
+  html[data-theme="dark_4a"] .mobile-sheet-enter-from .sheet,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-to .sheet {
+    transform: translateY(100%);
+  }
+
+  html[data-theme="dark_4a"] .mobile-sheet-enter-from.sheet-backdrop,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-to.sheet-backdrop {
+    opacity: 0;
+  }
+
+  html[data-theme="dark_4a"] .mobile-title-tooltip-enter-active,
+  html[data-theme="dark_4a"] .mobile-title-tooltip-leave-active {
+    transition:
+      opacity var(--duration-tooltip) var(--ease-out),
+      transform var(--duration-tooltip) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-title-tooltip-enter-from,
+  html[data-theme="dark_4a"] .mobile-title-tooltip-leave-to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+
+  html[data-theme="dark_4a"] .mobile-toast-enter-active,
+  html[data-theme="dark_4a"] .mobile-toast-leave-active {
+    transition:
+      opacity var(--duration-toast) var(--ease-toast),
+      transform var(--duration-toast) var(--ease-toast);
+  }
+
+  html[data-theme="dark_4a"] .mobile-toast-enter-from,
+  html[data-theme="dark_4a"] .mobile-toast-leave-to {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+
+  html[data-theme="dark_4a"] .mobile-fab-enter-active {
+    transition:
+      opacity var(--duration-popover) var(--ease-out),
+      transform var(--duration-popover) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-fab-leave-active {
+    transition:
+      opacity var(--duration-press) var(--ease-out),
+      transform var(--duration-press) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-fab-enter-from,
+  html[data-theme="dark_4a"] .mobile-fab-leave-to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+
+  html[data-theme="dark_4a"] .mobile-now-button-enter-active {
+    transition:
+      opacity var(--duration-popover) var(--ease-out),
+      transform var(--duration-popover) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-now-button-leave-active {
+    transition:
+      opacity var(--duration-press) var(--ease-out),
+      transform var(--duration-press) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .mobile-now-button-enter-from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+
+  html[data-theme="dark_4a"] .mobile-now-button-leave-to {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+
+  html[data-theme="dark_4a"] .schedule-page:has(.command-input:focus) .mobile-now-button-leave-active {
+    transition-duration: var(--duration-fast);
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html[data-theme="dark_4a"] {
+    scroll-behavior: auto;
+  }
+
+  html[data-theme="dark_4a"] .df-mobile-pressable:active,
+  html[data-theme="dark_4a"] .df-mobile-pressable {
+    transform: none;
+    transition: none;
+  }
+
+  html[data-theme="dark_4a"] .df-mobile-crossfade-enter-active,
+  html[data-theme="dark_4a"] .df-mobile-crossfade-leave-active {
+    transition: opacity var(--duration-fast) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .df-mobile-crossfade-enter-from,
+  html[data-theme="dark_4a"] .df-mobile-crossfade-leave-to {
+    opacity: 0;
+    transform: none;
+  }
+
+  html[data-theme="dark_4a"] .mobile-sheet-enter-active .sheet,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-active .sheet,
+  html[data-theme="dark_4a"] .mobile-sheet-enter-active.sheet-backdrop,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-active.sheet-backdrop,
+  html[data-theme="dark_4a"] .mobile-title-tooltip-enter-active,
+  html[data-theme="dark_4a"] .mobile-title-tooltip-leave-active,
+  html[data-theme="dark_4a"] .mobile-toast-enter-active,
+  html[data-theme="dark_4a"] .mobile-toast-leave-active,
+  html[data-theme="dark_4a"] .mobile-fab-enter-active,
+  html[data-theme="dark_4a"] .mobile-fab-leave-active,
+  html[data-theme="dark_4a"] .mobile-now-button-enter-active,
+  html[data-theme="dark_4a"] .mobile-now-button-leave-active {
+    transition: opacity var(--duration-fast) var(--ease-out);
+    transform: none;
+  }
+
+  html[data-theme="dark_4a"] .mobile-sheet-enter-from .sheet,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-to .sheet,
+  html[data-theme="dark_4a"] .mobile-title-tooltip-enter-from,
+  html[data-theme="dark_4a"] .mobile-title-tooltip-leave-to,
+  html[data-theme="dark_4a"] .mobile-toast-enter-from,
+  html[data-theme="dark_4a"] .mobile-toast-leave-to,
+  html[data-theme="dark_4a"] .mobile-fab-enter-from,
+  html[data-theme="dark_4a"] .mobile-fab-leave-to,
+  html[data-theme="dark_4a"] .mobile-now-button-enter-from,
+  html[data-theme="dark_4a"] .mobile-now-button-leave-to {
+    transform: none;
+  }
+}

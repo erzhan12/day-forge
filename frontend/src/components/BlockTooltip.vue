@@ -10,8 +10,10 @@ const props = withDefaults(
     anchor: HTMLElement | null
     id: string
     role?: "tooltip" | "alert"
+    /** Dark 4a phone title tooltip motion (feature 0118). */
+    mobileMotion?: boolean
   }>(),
-  { role: "tooltip" },
+  { role: "tooltip", mobileMotion: false },
 )
 
 const style = ref<Record<string, string>>({})
@@ -23,6 +25,7 @@ function place() {
     top: `${Math.round(rect.bottom + 4)}px`,
     left: `${Math.round(rect.left)}px`,
     maxWidth: `${Math.max(160, Math.round(rect.width))}px`,
+    ...(props.mobileMotion ? { transformOrigin: `${Math.min(rect.width / 2, 60)}px top` } : {}),
   }
 }
 
@@ -32,16 +35,18 @@ defineExpose({ place })
 
 <template>
   <Teleport to="body">
-    <div
-      :id="id"
-      class="block-tooltip"
-      :class="`is-${role}`"
-      :role="role"
-      :style="style"
-      :data-testid="`block-${role}`"
-    >
-      <slot />
-    </div>
+    <Transition :name="props.mobileMotion ? 'mobile-title-tooltip' : ''" appear>
+      <div
+        :id="id"
+        class="block-tooltip"
+        :class="[`is-${role}`, { 'block-tooltip--mobile-motion': props.mobileMotion }]"
+        :role="role"
+        :style="style"
+        :data-testid="`block-${role}`"
+      >
+        <slot />
+      </div>
+    </Transition>
   </Teleport>
 </template>
 

@@ -108,6 +108,7 @@ const PRIVACY_FULL = "Messages and schedule context may be sent to the AI provid
 const MOBILE_PLACEHOLDER = "Add standup at 10:00 for 15 min"
 
 const expandedEl = ref<HTMLElement | null>(null)
+const expandedHeight = ref("0px")
 const infoBtn = ref<HTMLButtonElement | null>(null)
 const focused = ref(false)
 const infoOpen = ref(false)
@@ -115,7 +116,20 @@ const keyboardInset = useVisualViewportInset()
 // Focus goes back to ⓘ when the sheet closes (iOS never focuses a tapped button).
 function infoFallbackFocus(): HTMLElement | null { return infoBtn.value }
 
-function onInputFocus(): void { focused.value = true }
+async function measureChatExpand(): Promise<void> {
+  await nextTick()
+  if (!props.mobile) return
+  if (!focused.value || !expandedEl.value) {
+    expandedHeight.value = "0px"
+    return
+  }
+  expandedHeight.value = `${expandedEl.value.scrollHeight}px`
+}
+
+function onInputFocus(): void {
+  focused.value = true
+  void measureChatExpand()
+}
 function leavesChat(e: FocusEvent): boolean {
   const next = e.relatedTarget
   return !(next instanceof Node && (expandedEl.value?.contains(next) || inputEl.value === next))
@@ -127,6 +141,7 @@ const input = draftInput
 const activeTheme = useActiveTheme()
 const is4a = computed(() => layoutForTheme(activeTheme.value) === "4a")
 const suggestions = useChatSuggestions()
+watch([focused, suggestions, () => suggestions.value.length], () => { void measureChatExpand() })
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const statusEl = ref<HTMLElement | null>(null)
 const statusText = computed(() =>
@@ -342,7 +357,12 @@ onUnmounted(() => {
           />
         </div>
     </div>
-    <div v-if="mobile && focused" ref="expandedEl" class="chat-expanded" @focusout="onExpandedFocusOut">
+    <div
+      v-if="mobile"
+      class="chat-expanded-wrap"
+      :style="{ height: focused ? expandedHeight : '0px' }"
+    >
+      <div v-if="focused" ref="expandedEl" class="chat-expanded" @focusout="onExpandedFocusOut">
       <ChatResultChip
         v-if="is4a && suggestions.length > 0"
         show-suggestions
@@ -351,6 +371,7 @@ onUnmounted(() => {
         :disabled="inputDisabled"
         @suggestion="(text: string) => void submitSuggestion(text)"
       />
+      </div>
     </div>
     <ChatResultChip
       v-else-if="!mobile && is4a && suggestions.length > 0"
@@ -402,7 +423,7 @@ onUnmounted(() => {
         v-if="mobile"
         ref="infoBtn"
         type="button"
-        class="info-btn"
+        class="info-btn df-mobile-pressable"
         aria-label="About AI privacy"
         aria-haspopup="dialog"
         data-testid="chat-privacy-info"
@@ -453,7 +474,7 @@ onUnmounted(() => {
       <button
         v-if="mobile"
         type="submit"
-        class="send-btn"
+        class="send-btn df-mobile-pressable"
         :class="{ 'send-btn--ready': canSend }"
         :aria-disabled="!canSend"
         aria-label="Send"
@@ -479,6 +500,7 @@ onUnmounted(() => {
     <BottomSheet
       v-if="mobile && infoOpen"
       title="AI privacy"
+      motion="text"
       :fallback-focus="infoFallbackFocus"
       @close="infoOpen = false"
     >
@@ -928,6 +950,30 @@ html[data-theme="dark_4a"] .discard-confirm {
     font-size: 14px;
     line-height: 20px;
     color: var(--text-primary);
+  }
+
+  html[data-theme="dark_4a"] .command-bar--mobile .chat-expanded-wrap {
+    overflow: hidden;
+    height: 0;
+    transition: height var(--duration-popover) var(--ease-out);
+  }
+
+  html[data-theme="dark_4a"] .command-bar--mobile .chat-expanded {
+    padding: 8px 16px 0;
+  }
+
+  html[data-theme="dark_4a"] .command-bar--mobile .chat-expanded-wrap :deep(.chat-result-chip--mobile) {
+    transition: opacity var(--duration-popover) var(--ease-out);
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html[data-theme="dark_4a"] .command-bar--mobile .chat-expanded-wrap {
+    transition: none;
+  }
+
+  html[data-theme="dark_4a"] .command-bar--mobile .chat-expanded-wrap :deep(.chat-result-chip--mobile) {
+    transition: opacity var(--duration-fast) var(--ease-out);
   }
 }
 </style>

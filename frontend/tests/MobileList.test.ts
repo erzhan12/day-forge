@@ -46,7 +46,11 @@ function mountList(blocks: TimeBlock[], extra: { disabled?: boolean } = {}) {
   return mount(TimelineMobile, {
     props: { date: DATE, blocks, window: WINDOW, disabled: extra.disabled ?? false, categories: makeCategories() },
     global: {
-      stubs: { teleport: true },
+      stubs: {
+        teleport: true,
+        TransitionGroup: false,
+        Transition: false,
+      },
       provide: {
         [ScheduleUndoKey]: { pushUndo },
         [ScheduleDragKey]: {
