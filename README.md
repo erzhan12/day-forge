@@ -72,11 +72,14 @@ Day Forge reads configuration from environment variables. The most common ones:
 | `DEBUG` | `1` for dev, `0` for production | `1` |
 | `ALLOWED_HOSTS` | Comma-separated hostnames (production only) | — |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated origins incl. scheme (production only) | — |
-| `REDIS_URL` | Cache / rate-limit backend (`RedisCache`). **Required when `LLM_API_KEY` is set** (`ai.E001`); LocMem fallback otherwise. | — |
-| `LLM_API_KEY` | OpenAI-compatible API key. Empty ⇒ AI endpoints return 503 and the UI shows degraded mode. Manual editing still works. | — |
+| `REDIS_URL` | Cache / rate-limit backend (`RedisCache`). **Required when AI is enabled** — non-blank `LLM_API_KEY` (OpenRouter) or admin Anthropic provider with `ANTHROPIC_API_KEY` (`ai.E001`); LocMem fallback otherwise. | — |
+| `LLM_API_KEY` | OpenAI-compatible API key for OpenRouter / default provider. Empty ⇒ OpenRouter AI returns 503 unless admin selects Anthropic and `ANTHROPIC_API_KEY` is set. Manual editing still works. | — |
+| `ANTHROPIC_API_KEY` | Direct Anthropic API key when Django admin **LLM provider configuration** sets provider to Anthropic. Ignored for OpenRouter; setting it alone does not enable AI. | — |
 | `LLM_BASE_URL` | OpenAI-compatible base URL | `https://api.openai.com/v1` |
-| `LLM_MODEL` | Model used by chat | `gpt-4o-mini` |
-| `LLM_DRAFT_MODEL` | Model used by `generate-draft` | `gpt-4o` |
+| `LLM_MODEL` | Model used by chat (env fallback when admin chat model is blank) | `gpt-4o-mini` |
+| `LLM_DRAFT_MODEL` | Model used by `generate-draft` (env fallback when admin draft model is blank) | `gpt-4o` |
+| `LLM_CHAT_MAX_TOKENS` | Optional chat output token cap (env fallback when admin `chat_max_tokens` is blank) | omit on wire |
+| `LLM_DRAFT_MAX_TOKENS` | Optional draft output token cap (env fallback when admin `draft_max_tokens` is blank) | omit on wire (Anthropic uses 8192 when unset) |
 | `LLM_REQUEST_TIMEOUT` | Hard timeout for chat LLM HTTP calls (seconds) | `15` |
 | `LLM_DRAFT_REQUEST_TIMEOUT` | Hard timeout for the draft LLM call (seconds); a full draft takes longer than a chat reply | `60` |
 | `LLM_DRAFT_RATE_LIMIT_PER_HOUR` | Per-user limit on `/generate-draft/` | `10` |
@@ -85,7 +88,23 @@ Day Forge reads configuration from environment variables. The most common ones:
 
 The full list (history days, chat caps, schema caps, capture-prompt path, etc.) lives in [.claude/rules/project.md](.claude/rules/project.md).
 
-> **Set `REDIS_URL` when AI is enabled.** The AI rate-limit counters live in `CACHES['default']`; Redis (Django's built-in `RedisCache`) makes them atomic and shared across workers via Redis `INCR`. The Django system check `ai.E001` blocks startup on an ineffective cache backend (`LocMemCache` / `FileBasedCache` / `DummyCache`) whenever `LLM_API_KEY` is set, **independent of `DEBUG`**. `REDIS_URL` is **required for AI-enabled deploys** and recommended otherwise (shared rate limits + CalDAV event-cache perf); when unset, Day Forge falls back to per-process `LocMemCache`, which only boots cleanly with AI disabled. For production, point `REDIS_URL` at an authenticated, TLS-enabled instance (`rediss://default:PASSWORD@host:6380/0`) and keep credentials out of version control.
+> **Set `REDIS_URL` when AI is enabled.** The AI rate-limit counters live in `CACHES['default']`; Redis (Django's built-in `RedisCache`) makes them atomic and shared across workers via Redis `INCR`. The Django system check `ai.E001` blocks startup on an ineffective cache backend (`LocMemCache` / `FileBasedCache` / `DummyCache`) whenever a resolved provider API key is configured (`LLM_API_KEY` for OpenRouter, or `ANTHROPIC_API_KEY` when admin selects Anthropic), **independent of `DEBUG`**. `REDIS_URL` is **required for AI-enabled deploys** and recommended otherwise (shared rate limits + CalDAV event-cache perf); when unset, Day Forge falls back to per-process `LocMemCache`, which only boots cleanly with AI disabled. For production, use a TLS-enabled Redis URL (`rediss://…`) with auth in the connection string per your provider's docs, and keep credentials out of version control.
+
+### LLM provider configuration (admin)
+
+Operators can edit the singleton **LLM provider configuration** in Django admin (`/admin/ai/llmproviderconfig/`, feature 0116). API keys stay in the environment only.
+
+| Admin field | Purpose |
+| --- | --- |
+| `llm_provider` | `openrouter` (default) or `anthropic` |
+| `chat_model`, `draft_model` | Per-purpose model ids |
+| `chat_request_timeout`, `draft_request_timeout` | Seconds (blank → matching `LLM_*_TIMEOUT` env, then code default) |
+| `chat_max_tokens`, `draft_max_tokens` | Output caps (blank → `LLM_CHAT_MAX_TOKENS` / `LLM_DRAFT_MAX_TOKENS` when set, else omit / Anthropic default) |
+| `reasoning_effort` | Shared effort: blank (omit on wire), `low`, `medium`, or `high` — OpenRouter sends `reasoning: {effort}`; Anthropic sends `output_config: {effort}` |
+
+**Precedence:** for each setting, non-blank admin value wins, then the matching environment variable, then the code default in `settings.py` / provider defaults.
+
+**Wire shapes:** OpenRouter chat completions use `temperature=0` and JSON object response format. Anthropic Messages API calls **must not** send `temperature` (Anthropic SDK 2.8+ rejects it). See [docs/features/0116_PLAN.md](docs/features/0116_PLAN.md).
 
 ## Development
 

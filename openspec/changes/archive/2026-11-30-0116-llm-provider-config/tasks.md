@@ -31,9 +31,9 @@ PR 1 (this change) is planning artifacts only. Implementation follows in PRs 2�
 - [x] Refresh or narrow `_get_client` fakes where redundant
 
 ## PR 7 — Docs and deploy
-- [ ] README, `.env.example`, `deployment/README.md`, optional `ANTHROPIC_API_KEY` in deploy workflow
-- [ ] `.claude/rules/ai-safety.md` pitfall notes (temperature, transport tests)
-- [ ] Run `make check`; `openspec archive 0116-llm-provider-config` on feature branch before merge
+- [x] README, `.env.example`, `deployment/README.md`, optional `ANTHROPIC_API_KEY` in deploy workflow
+- [x] `.claude/rules/ai-safety.md` pitfall notes (temperature, transport tests)
+- [x] Run `make check`; `openspec archive 0116-llm-provider-config` on feature branch before merge
 
 ## PR 1 — Planning (complete in this PR)
 - [x] `docs/features/0116_PLAN.md`

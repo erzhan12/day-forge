@@ -148,6 +148,7 @@ jobs:
           WHOOP_OAUTH_REDIRECT_URI: ${{ secrets.WHOOP_OAUTH_REDIRECT_URI }}
           WHOOP_OAUTH_TOKEN_KEY: ${{ secrets.WHOOP_OAUTH_TOKEN_KEY }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           LLM_DRAFT_MODEL: ${{ secrets.LLM_DRAFT_MODEL }}
@@ -247,6 +248,12 @@ jobs:
           for _name, _value in _whoop.items():
               if _value is not None:
                   lines.append(dotenv_line(_name, _value))
+          # Optional Anthropic (feature 0116): unset -> OpenRouter on LLM_API_KEY.
+          # Never require(): production may stay OpenRouter-only. Wholesale .env
+          # rewrite — omitted here means erased on the droplet.
+          _anthropic = optional("ANTHROPIC_API_KEY")
+          if _anthropic is not None:
+              lines.append(dotenv_line("ANTHROPIC_API_KEY", _anthropic))
           path = "/tmp/day-forge.env"
           with open(path, "w", encoding="utf-8") as f:
               f.write("\n".join(lines) + "\n")
