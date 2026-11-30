@@ -115,6 +115,13 @@ def _required_api_key_env(provider: str) -> str:
     return "LLM_API_KEY"
 
 
+def provider_api_key_configured(config: ResolvedLlmConfig) -> bool:
+    """Return whether the resolved provider's required API key is set."""
+    if config.required_api_key_env == "ANTHROPIC_API_KEY":
+        return _non_blank(os.environ.get("ANTHROPIC_API_KEY", ""))
+    return _non_blank(getattr(settings, "LLM_API_KEY", ""))
+
+
 def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
     """Merge admin, env, and code defaults for chat or draft."""
     row = get_llm_provider_config()

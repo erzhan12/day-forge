@@ -64,6 +64,11 @@ def _make_response(content: str):
     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
+@pytest.fixture(autouse=True)
+def _llm_provider_config_db(db):
+    """``resolve_llm_config`` reads the singleton ``LlmProviderConfig`` row."""
+
+
 @pytest.fixture
 def patch_client(monkeypatch):
     """Install a FakeClient whose completions.create returns the JSON

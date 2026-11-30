@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import weakref
 
 import openai
-from django.conf import settings
 from openai import AsyncOpenAI
 
 from ai.providers.base import JsonCompletionRequest, JsonCompletionResult
 from ai.service import AIProviderError, AITimeoutError
 
 logger = logging.getLogger(__name__)
-
-_clients_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncOpenAI] = (
-    weakref.WeakKeyDictionary()
-)
 
 
 def build_openrouter_create_kwargs(request: JsonCompletionRequest) -> dict:
@@ -44,25 +37,10 @@ def build_openrouter_create_kwargs(request: JsonCompletionRequest) -> dict:
 
 
 def _openrouter_sdk_client() -> AsyncOpenAI:
-    """Return ``AsyncOpenAI`` bound to the current event loop (cached per loop)."""
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        logger.error("_openrouter_sdk_client called without a running event loop")
-        raise AIProviderError("AI client requires a running event loop") from None
+    """Return the shared OpenRouter ``AsyncOpenAI`` (cached per event loop in ``ai.service``)."""
+    from ai.service import _get_client
 
-    client = _clients_by_loop.get(loop)
-    if client is None:
-        try:
-            client = AsyncOpenAI(
-                api_key=settings.LLM_API_KEY,
-                base_url=settings.LLM_BASE_URL,
-            )
-        except Exception as exc:
-            logger.warning("OpenRouter client init failed: %s", type(exc).__name__)
-            raise AIProviderError("AI client initialization failed") from None
-        _clients_by_loop[loop] = client
-    return client
+    return _get_client()
 
 
 class OpenRouterCompletionClient:

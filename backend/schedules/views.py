@@ -1,6 +1,7 @@
 import datetime
 import uuid
 
+from ai.llm_config import provider_api_key_configured, resolve_llm_config
 from calendar_sync.models import CalDAVAccount, TravelRule
 from calendar_sync.travel_rules import serialize_travel_rule
 from common.http import parse_json_object
@@ -199,7 +200,10 @@ def schedule_view(request, date):
     schedule_settings = page["settings"]
     prefs = page["preferences"]
     template_exists = page["template_exists"]
-    api_key_set = bool(settings.LLM_API_KEY and settings.LLM_API_KEY.strip())
+    try:
+        api_key_set = provider_api_key_configured(resolve_llm_config("draft"))
+    except ValueError:
+        api_key_set = bool(settings.LLM_API_KEY and settings.LLM_API_KEY.strip())
 
     return inertia_render(
         request,

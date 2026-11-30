@@ -78,6 +78,21 @@ class TestAutoDraftPending:
         assert props["auto_draft_pending"] is False
         assert props["has_template_for_type"] is True
 
+    def test_true_with_anthropic_provider_and_anthropic_key_only(
+        self, auth_inertia_client, user, settings, monkeypatch
+    ):
+        from ai.llm_config import get_llm_provider_config
+        from ai.models import LlmProviderConfig
+
+        settings.LLM_API_KEY = ""
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        row = get_llm_provider_config()
+        row.llm_provider = LlmProviderConfig.Provider.ANTHROPIC
+        row.save()
+        Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+        props = _props(auth_inertia_client.get("/schedule/2026-05-04/"))
+        assert props["auto_draft_pending"] is True
+
     def test_weekend_slot_picked_for_saturday(
         self, auth_inertia_client, user, settings
     ):
