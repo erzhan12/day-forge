@@ -6,17 +6,17 @@ Shared configuration and runtime guards for the AI endpoints (draft and chat). I
 ## Requirements
 
 ### Requirement: AI disabled without a provider key
-The system SHALL treat AI as disabled when `LLM_API_KEY` is empty or whitespace-only. Draft and chat services MUST then raise `AIUnavailableError` before creating a provider client, and the endpoints respond 503 with an `errors.detail` message. Manual schedule editing is unaffected.
-Enforced: backend/ai/service.py::run_draft, backend/ai/service.py::run_chat, backend/ai/views.py::_AI_ERROR_STATUS
+The system SHALL treat AI as disabled when the resolved provider’s required API key is empty or whitespace-only. Draft and chat services MUST then raise `AIUnavailableError` before creating a provider client, and the endpoints respond 503 with an `errors.detail` message. Manual schedule editing is unaffected.
+Enforced: backend/ai/service.py::run_draft, backend/ai/service.py::run_chat, backend/schedules/views.py::schedule_view
 
 #### Scenario: Draft service without a key
-- **WHEN** `LLM_API_KEY` is empty and a draft is requested from the service
+- **WHEN** the resolved provider’s key is empty and a draft is requested from the service
 - **THEN** `AIUnavailableError` is raised
 
 Tests: backend/tests/test_ai_service_draft.py::test_run_draft_raises_unavailable_without_key
 
 #### Scenario: Chat service without a key
-- **WHEN** `LLM_API_KEY` is empty and a chat turn reaches the service
+- **WHEN** the resolved provider’s key is empty and a chat turn reaches the service
 - **THEN** `AIUnavailableError` is raised
 
 Tests: backend/tests/test_ai_service_chat.py::TestInputGuards::test_missing_api_key_raises_unavailable
@@ -28,11 +28,11 @@ Tests: backend/tests/test_ai_service_chat.py::TestInputGuards::test_missing_api_
 Tests: backend/tests/test_ai_views_draft.py::TestProviderErrors::test_errors_mapped
 
 ### Requirement: Auto-draft signal requires AI
-The system SHALL set the Schedule page prop `auto_draft_pending` true only on the request that created the day's schedule row, when a template exists for the day's slot type and `LLM_API_KEY` is non-blank.
+The system SHALL set the Schedule page prop `auto_draft_pending` true only on the request that created the day's schedule row, when a template exists for the day's slot type and the resolved draft provider’s API key is configured.
 Enforced: backend/schedules/views.py::schedule_view
 
 #### Scenario: Key missing
-- **WHEN** a user first visits a day with a template while `LLM_API_KEY` is empty
+- **WHEN** a user first visits a day with a template while the resolved provider key is empty
 - **THEN** `auto_draft_pending` is false
 
 Tests: backend/tests/test_schedule_view_props.py::TestAutoDraftPending::test_false_without_api_key
@@ -60,12 +60,12 @@ Tests: backend/tests/test_ai_views_draft.py::TestProviderErrors::test_errors_map
 Tests: backend/tests/test_ai_views_chat.py::TestAuditEnvelope::test_failure_envelope_carries_error_class
 
 ### Requirement: Provider client configuration
-The system SHALL call an OpenAI-compatible provider built from `LLM_API_KEY` and `LLM_BASE_URL` (default OpenAI v1), with one cached client per running event loop. A client construction failure MUST surface as `AIProviderError` without logging the exception content, so the key cannot leak.
+The system SHALL call either an OpenAI-compatible provider (OpenRouter) via `openai.AsyncOpenAI` using `LLM_API_KEY` and `LLM_BASE_URL`, or Anthropic directly via `anthropic.AsyncAnthropic` using `ANTHROPIC_API_KEY`, chosen from resolved config, with one cached client per provider family per running event loop. Client construction failure MUST surface as `AIProviderError` without logging exception content that could leak secrets.
 Enforced: backend/ai/service.py::_get_client
 
 #### Scenario: Client reuse per loop
-- **WHEN** two calls run on the same event loop, or on different loops
-- **THEN** the same loop reuses one client and different loops get different clients
+- **WHEN** two calls on the same event loop use the same provider family
+- **THEN** one client instance is reused; different loops get different clients
 
 Tests: backend/tests/test_ai_service_client.py::TestClientPerLoop::test_same_loop_reuses_client, backend/tests/test_ai_service_client.py::TestClientPerLoop::test_different_loops_get_different_clients
 
@@ -76,8 +76,20 @@ Tests: backend/tests/test_ai_service_client.py::TestClientPerLoop::test_same_loo
 Tests: backend/tests/test_ai_service_client.py::TestClientPerLoop::test_init_failure_raises_provider_error
 
 ### Requirement: Provider call timeout and failure normalization
-The system SHALL pass `LLM_REQUEST_TIMEOUT` (default 15 seconds) on every chat provider call and `LLM_DRAFT_REQUEST_TIMEOUT` (default 60 seconds, positive) on every draft call, request a JSON-object response at temperature 0, map a provider timeout to `AITimeoutError`, and map any other provider or network failure to `AIProviderError`.
+The system SHALL pass resolved chat and draft timeouts and optional `max_tokens` on every provider call, map a provider timeout to `AITimeoutError`, and map other failures to `AIProviderError`.
 Enforced: backend/ai/service.py::run_draft, backend/ai/service.py::run_chat
+
+#### Scenario: OpenRouter JSON at zero temperature
+- **WHEN** the resolved provider is OpenRouter
+- **THEN** the request uses JSON object response format at `temperature=0` and optional `reasoning.effort` when configured
+
+Tests: backend/tests/test_ai_provider_transport.py::TestOpenRouterDraftTransport::test_admin_model_timeout_max_tokens_on_wire
+
+#### Scenario: Anthropic omits temperature
+- **WHEN** the resolved provider is Anthropic
+- **THEN** the Messages request omits `temperature` and uses `output_config.effort` only when reasoning is configured
+
+Tests: backend/tests/test_ai_provider_transport.py::TestAnthropicDraftTransport::test_model_max_tokens_and_no_temperature_on_wire
 
 #### Scenario: Provider timeout
 - **WHEN** the provider call times out
@@ -93,9 +105,9 @@ Tests: backend/tests/test_ai_service_chat.py::TestProviderErrors::test_api_error
 
 #### Scenario: Timeout per endpoint
 - **WHEN** chat and draft call the provider
-- **THEN** chat passes `LLM_REQUEST_TIMEOUT` and draft passes `LLM_DRAFT_REQUEST_TIMEOUT`; a non-positive draft timeout raises `ValueError` at settings import
+- **THEN** each uses its resolved timeout; a non-positive draft timeout default still raises `ValueError` at settings import
 
-Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_chat_action_cap_stays_at_twenty, backend/tests/test_ai_draft_action_cap.py::test_run_draft_uses_draft_timeout_and_accepts_cap, backend/tests/test_settings_validation.py::test_non_positive_draft_request_timeout_raises_at_import
+Tests: backend/tests/test_ai_draft_action_cap.py::test_run_draft_uses_draft_timeout_and_accepts_cap, backend/tests/test_settings_validation.py::test_non_positive_draft_request_timeout_raises_at_import
 
 ### Requirement: Shared explanation length cap
 The system MUST reject a model reply whose `explanation` is not a string or is longer than `LLM_MAX_EXPLANATION_CHARS` (default 300) as a parse error, in both the draft and chat envelopes. A non-positive value of this setting MUST raise `ValueError` at settings import.
@@ -164,3 +176,41 @@ Tests: backend/tests/test_checks.py::TestLocmemCacheProductionError::test_silent
 - **THEN** `ai.E001` is not reported
 
 Tests: backend/tests/test_checks.py::TestLocmemCacheProductionError::test_silent_on_shared_cache_backend, backend/tests/test_checks.py::TestLocmemCacheProductionError::test_silent_on_memcached_backend
+
+### Requirement: LLM provider configuration singleton
+The system SHALL store LLM routing in a single `LlmProviderConfig` row (`pk=1`) editable in Django admin, with `llm_provider` (`openrouter` or `anthropic`), chat and draft model fields, per-purpose request timeouts, per-purpose `max_tokens`, and one shared `reasoning_effort` (`blank`, `low`, `medium`, or `high`).
+Enforced: backend/ai/service.py::run_draft
+
+#### Scenario: Exactly one row
+- **WHEN** the database is migrated for this feature
+- **THEN** exactly one configuration row exists and admin cannot add a second
+
+Tests: backend/tests/test_llm_provider_config.py::TestSingleton::test_migration_seeds_one_row, backend/tests/test_llm_provider_config.py::TestAdminShell::test_cannot_add_second_row_when_singleton_exists
+
+### Requirement: Effective configuration precedence
+The system SHALL resolve each LLM setting for chat and draft by taking the admin value when non-blank, otherwise the matching environment variable when set, otherwise the code default in `settings.py` or provider defaults for `max_tokens`.
+Enforced: backend/ai/service.py::run_chat
+
+#### Scenario: Admin overrides env
+- **WHEN** admin sets a chat model and env defines `LLM_MODEL`
+- **THEN** the chat provider call uses the admin model
+
+Tests: backend/tests/test_llm_provider_config.py::TestResolverPrecedence::test_admin_model_overrides_env, backend/tests/test_ai_provider_transport.py::TestOpenRouterChatTransport::test_admin_chat_model_on_wire
+
+#### Scenario: Env fills blank admin
+- **WHEN** the admin chat model is blank and env sets `LLM_MODEL`
+- **THEN** the resolved chat model is the env value
+
+Tests: backend/tests/test_llm_provider_config.py::TestResolverPrecedence::test_env_fills_blank_admin_model
+
+### Requirement: Provider credential requirements
+The system SHALL require a non-blank `LLM_API_KEY` when the resolved provider is OpenRouter-compatible and a non-blank `ANTHROPIC_API_KEY` when the resolved provider is Anthropic. Keys MUST NOT be stored in the database.
+Enforced: backend/ai/service.py::run_draft, backend/ai/service.py::run_chat
+
+#### Scenario: OpenRouter without key
+- **WHEN** the resolved provider is OpenRouter-compatible and `LLM_API_KEY` is empty
+- **THEN** `AIUnavailableError` is raised before a provider call
+
+#### Scenario: Anthropic without key
+- **WHEN** the resolved provider is Anthropic and `ANTHROPIC_API_KEY` is empty
+- **THEN** `AIUnavailableError` is raised before a provider call

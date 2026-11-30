@@ -43,10 +43,11 @@ Add an **A record**: host `dayforge` → the droplet's public IP. (Subdomain of
 | `EXTERNAL_TASKS_POLL_INTERVAL_SECONDS` | external task + calendar background refresh interval in seconds; default `60`, set `0` to disable |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` / `GOOGLE_OAUTH_REDIRECT_URI` | from the Google Cloud console OAuth (Web) client; redirect URI = `https://dayforge.habitreward.org/api/calendar/google/callback/` |
 | `GOOGLE_OAUTH_TOKEN_KEY` | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
-| `LLM_API_KEY` | OpenRouter key |
+| `LLM_API_KEY` | OpenRouter key (required for OpenRouter-backed AI) |
 | `LLM_BASE_URL` | `https://openrouter.ai/api/v1` |
 | `LLM_MODEL` | OpenRouter model id (command/chat) |
 | `LLM_DRAFT_MODEL` | OpenRouter model id (draft) |
+| `ANTHROPIC_API_KEY` | **Optional.** Direct Anthropic key when Django admin **LLM provider configuration** uses provider `anthropic`. Unset ⇒ deploy unchanged; OpenRouter stays on `LLM_API_KEY`. Deploy never fails when this secret is empty. Wholesale `.env` rewrite — omit in CI erases any previous value on the droplet. |
 | `DJANGO_SUPERUSER_USERNAME` / `_EMAIL` / `_PASSWORD` | admin login — `$` and `'` are fine (CI writes single-quoted `.env` with `\'` escaping) |
 
 > `CALDAV_ENCRYPTION_KEY` is **required** for a `DEBUG=0` boot even if nobody uses
@@ -56,6 +57,12 @@ Add an **A record**: host `dayforge` → the droplet's public IP. (Subdomain of
 > `HABITICA_ENCRYPTION_KEY` and `HABITICA_CLIENT_ID` are **required** for a
 > `DEBUG=0` boot even if nobody uses Habitica (`habitica_sync.E001` blocks startup
 > otherwise).
+> **LLM routing (feature 0116):** provider family, per-purpose models, timeouts,
+> `chat_max_tokens` / `draft_max_tokens`, and shared `reasoning_effort` live in the
+> singleton Django admin row. Env vars above remain fallbacks when admin fields are
+> blank. Anthropic calls omit `temperature`; OpenRouter keeps `temperature=0`. See
+> [README configuration](../README.md#llm-provider-configuration-admin).
+>
 > Polling was renamed from `TODOIST_POLL_INTERVAL_SECONDS` to
 > `EXTERNAL_TASKS_POLL_INTERVAL_SECONDS`; unset env now defaults to `60`, so set
 > `EXTERNAL_TASKS_POLL_INTERVAL_SECONDS=0` explicitly to keep polling off.

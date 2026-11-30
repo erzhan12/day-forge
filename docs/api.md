@@ -105,7 +105,7 @@ Multi-turn natural-language assistant for the command bar (feature 0007). Each r
 
 A latest turn with no explicit instruction (no command verb, not a question, not a short reply or greeting, not an answer to a pending clarifying ask, not a retry after an error bubble) is interpreted as an add: the server prefixes the copy sent to the LLM with `add ` (or `добавь ` for Cyrillic text) before the call, while the stored transcript and audit log keep the original text (feature 0083 Addendum D, see `backend/ai/implicit_add.py`). Time or duration fragments after an assistant reply, such as `в 14:00 на час, рабочая`, are also sent unchanged. They can refine the block just created through an update to its current ID. A provider response that adds another copy remains subject to the replay guard.
 
-Provider turns require `LLM_API_KEY`; when unset they return `503`. Explicit pending-intent cancellation and completed request replays require no provider.
+Provider turns require the resolved provider API key (`LLM_API_KEY` for OpenRouter, `ANTHROPIC_API_KEY` when admin selects Anthropic); when unset they return `503`. Explicit pending-intent cancellation and completed request replays require no provider.
 
 **Path params**
 
@@ -426,8 +426,8 @@ Provider chat replies with null ask require a nonblank explanation, including no
 | `413` | `body` | Request body exceeds 100 KB. |
 | `429` | `detail` | Per-user chat rate limit (`LLM_CHAT_RATE_LIMIT_PER_HOUR`, default 60/hr) exceeded. Counter is independent from the draft bucket. Validation failures do not consume the budget. |
 | `502` | `detail` | LLM provider returned an error, or response failed JSON / schema validation. On any JSON / envelope / schema-validation failure (`AIParseError`) `detail` is the fixed generic string `AI_PARSE_ERROR_DETAIL` ("The assistant's reply couldn't be applied. Try rephrasing.") — the real validation message (which can echo model-supplied text, e.g. an unresolved category label or an unknown JSON key) is never sent to the client; it survives only in the audit row's `error_detail` (feature 0084) — its `action[i]` refers to the model's own `actions` index in `raw`, the same index space as `unresolved_categories`' `original_index`, not the post-normalisation `actions_json`. |
-| `503` | `detail` | `LLM_API_KEY` is not configured. |
-| `504` | `detail` | LLM provider timed out (>`LLM_REQUEST_TIMEOUT` seconds). |
+| `503` | `detail` | Resolved provider API key is not configured (`LLM_API_KEY` or `ANTHROPIC_API_KEY`). |
+| `504` | `detail` | LLM provider timed out (resolved chat timeout; default `LLM_REQUEST_TIMEOUT` seconds). |
 
 Atomicity: the accepted subset of a turn is applied within a single transaction, so a partial apply is still atomic — either the whole accepted subset lands or (on a **structural** failure) the entire turn rolls back and returns `400`. Policy failures do not roll back the turn; they drop just the offending time work and are reported via `outcomes`. The `AIInteraction` row is written after a successful LLM call and before apply; a structural apply failure leaves `success=False` with `actions_json` reflecting the model's intent.
 
@@ -485,8 +485,8 @@ until the user makes a real edit.
 | `422` | `detail` | No template configured for this day's slot type. |
 | `429` | `detail` | Draft rate limit (`LLM_DRAFT_RATE_LIMIT_PER_HOUR`, default 10/hr) exceeded. Counter is independent from the chat bucket. |
 | `502` | `detail` | LLM provider returned an error, or response failed JSON / schema validation, including more than `MAX_DRAFT_ACTIONS` adds. No blocks are written. On any JSON / envelope / schema-validation failure (`AIParseError`) `detail` is the fixed generic string `AI_PARSE_ERROR_DETAIL` ("The assistant's reply couldn't be applied. Try rephrasing.") — the real validation message (which can echo model-supplied text) goes only to the server log at `DEBUG` (a `WARNING` line logs that a draft parse failure happened, with no message text), never to the client (feature 0084). |
-| `503` | `detail` | `LLM_API_KEY` is not configured. |
-| `504` | `detail` | LLM provider timed out (>`LLM_DRAFT_REQUEST_TIMEOUT` seconds per attempt, default 60; chat uses `LLM_REQUEST_TIMEOUT`). |
+| `503` | `detail` | Resolved provider API key is not configured (`LLM_API_KEY` or `ANTHROPIC_API_KEY`). |
+| `504` | `detail` | LLM provider timed out (resolved draft timeout; default `LLM_DRAFT_REQUEST_TIMEOUT` seconds per attempt). |
 
 The `409` and `422` checks both run before any LLM call, so neither burns the rate-limit budget. Revision, empty-day status and the prompt-context fingerprint are checked again under the shared mutation executor after the provider call. A conflict rejects the returned plan without applying it.
 

@@ -144,26 +144,32 @@ Enforced: backend/ai/prompts.py::_runtime_block_to_dict
 Tests: backend/tests/test_ai_calendar_privacy.py::test_imported_title_is_absent_from_draft_history
 
 ### Requirement: Draft provider call
-The system SHALL refuse with `AIUnavailableError` when `LLM_API_KEY` is empty or whitespace. Otherwise it SHALL call the provider once with `LLM_DRAFT_MODEL` (default `gpt-4o`), the draft system prompt for the user's day window and categories, JSON-object response format, temperature 0 and the draft-only `LLM_DRAFT_REQUEST_TIMEOUT` (default 60 seconds).
+The system SHALL refuse with `AIUnavailableError` when the resolved provider’s required API key is empty. Otherwise it SHALL call the provider once with the resolved draft model, draft system prompt, JSON output, resolved timeout, optional `max_tokens`, and optional reasoning effort.
 Enforced: backend/ai/service.py::run_draft
 
 #### Scenario: Draft model used
-- **WHEN** `LLM_DRAFT_MODEL` is configured and the key is set
+- **WHEN** the resolved draft model is set and the required key is present
 - **THEN** the provider request names that model and starts with the draft system prompt
 
 Tests: backend/tests/test_ai_service_draft.py::test_run_draft_uses_draft_model_and_returns_result
 
 #### Scenario: AI disabled
-- **WHEN** `LLM_API_KEY` is empty
+- **WHEN** the resolved provider’s required API key is empty
 - **THEN** `run_draft` raises `AIUnavailableError` without building a client
 
 Tests: backend/tests/test_ai_service_draft.py::test_run_draft_raises_unavailable_without_key
 
 #### Scenario: Draft timeout
 - **WHEN** a draft calls the provider
-- **THEN** the request carries `LLM_DRAFT_REQUEST_TIMEOUT`, not the chat `LLM_REQUEST_TIMEOUT`
+- **THEN** the request uses the resolved draft timeout, not the chat timeout
 
 Tests: backend/tests/test_ai_draft_action_cap.py::test_run_draft_uses_draft_timeout_and_accepts_cap, backend/tests/test_settings_validation.py::test_draft_request_timeout_default_is_sixty
+
+#### Scenario: Anthropic omits temperature
+- **WHEN** the resolved provider is Anthropic
+- **THEN** the Messages request does not include `temperature`
+
+Tests: backend/tests/test_ai_provider_transport.py::TestAnthropicDraftTransport::test_model_max_tokens_and_no_temperature_on_wire, backend/tests/test_ai_provider_transport.py::TestAnthropicDraftTransport::test_output_config_effort_on_wire
 
 ### Requirement: Draft response validation
 The system MUST parse the reply as a JSON object with an `actions` array of at most `MAX_DRAFT_ACTIONS` (60) items and a string `explanation` within `LLM_MAX_EXPLANATION_CHARS`. Every action MUST be an `add` with title, category and explicit HH:MM start and end. Category labels are resolved to slugs first; an unresolvable add category falls back to the sink category.
