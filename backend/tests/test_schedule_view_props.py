@@ -10,6 +10,8 @@ import datetime
 import json
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from schedules.models import Schedule, UserScheduleSettings
 from templates_mgr.models import Template
 
@@ -77,6 +79,58 @@ class TestAutoDraftPending:
         props = _props(resp)
         assert props["auto_draft_pending"] is False
         assert props["has_template_for_type"] is True
+
+    def test_invalid_config_still_renders_with_auto_draft_false(
+        self, auth_inertia_client, user, settings
+    ):
+        from ai.llm_config import get_llm_provider_config
+
+        settings.LLM_API_KEY = "sk-test"
+        row = get_llm_provider_config()
+        row.reasoning_effort = "ultra"
+        row.save()
+        Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+        props = _props(auth_inertia_client.get("/schedule/2026-05-04/"))
+        assert props["auto_draft_pending"] is False
+
+    def test_openrouter_provider_ignores_anthropic_key_only(
+        self, auth_inertia_client, user, settings, monkeypatch
+    ):
+        settings.LLM_API_KEY = ""
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+        props = _props(auth_inertia_client.get("/schedule/2026-05-04/"))
+        assert props["auto_draft_pending"] is False
+
+    def test_repeat_visit_skips_llm_config_lookup_when_no_auto_draft(
+        self, auth_inertia_client, user, settings
+    ):
+        settings.LLM_API_KEY = "sk-test"
+        Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+        Schedule.objects.create(user=user, date=datetime.date(2026, 5, 4))
+        with CaptureQueriesContext(connection) as captured:
+            props = _props(auth_inertia_client.get("/schedule/2026-05-04/"))
+        assert props["auto_draft_pending"] is False
+        llm_sql = "ai_llmproviderconfig"
+        llm_queries = [
+            q["sql"] for q in captured.captured_queries if llm_sql in q["sql"]
+        ]
+        assert llm_queries == []
+
+    def test_true_with_anthropic_provider_and_anthropic_key_only(
+        self, auth_inertia_client, user, settings, monkeypatch
+    ):
+        from ai.llm_config import get_llm_provider_config
+        from ai.models import LlmProviderConfig
+
+        settings.LLM_API_KEY = ""
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        row = get_llm_provider_config()
+        row.llm_provider = LlmProviderConfig.Provider.ANTHROPIC
+        row.save()
+        Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+        props = _props(auth_inertia_client.get("/schedule/2026-05-04/"))
+        assert props["auto_draft_pending"] is True
 
     def test_weekend_slot_picked_for_saturday(
         self, auth_inertia_client, user, settings

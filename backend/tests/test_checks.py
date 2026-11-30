@@ -52,6 +52,34 @@ class TestLocmemCacheProductionError:
         ):
             assert error_locmem_cache_with_ai_in_production(app_configs=None) == []
 
+    def test_silent_when_anthropic_key_only_but_provider_openrouter(self, monkeypatch):
+        """A stray ANTHROPIC_API_KEY must not trip E001 when provider is OpenRouter."""
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        with override_settings(
+            DEBUG=False,
+            LLM_API_KEY="",
+            CACHES={"default": {"BACKEND": LOCMEM}},
+        ):
+            assert error_locmem_cache_with_ai_in_production(app_configs=None) == []
+
+    @pytest.mark.django_db
+    def test_fires_when_anthropic_provider_and_anthropic_key_only(self, monkeypatch):
+        from ai.llm_config import get_llm_provider_config
+        from ai.models import LlmProviderConfig
+
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        row = get_llm_provider_config()
+        row.llm_provider = LlmProviderConfig.Provider.ANTHROPIC
+        row.save()
+        with override_settings(
+            DEBUG=False,
+            LLM_API_KEY="",
+            CACHES={"default": {"BACKEND": LOCMEM}},
+        ):
+            errors = error_locmem_cache_with_ai_in_production(app_configs=None)
+        assert len(errors) == 1
+        assert errors[0].id == "ai.E001"
+
     def test_silent_on_shared_cache_backend(self):
         """Genuinely-shared, atomic backends (Redis / Memcached) are
         silent; only ineffective backends (LocMem / FileBased / Dummy)

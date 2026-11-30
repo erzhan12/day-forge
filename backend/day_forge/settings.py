@@ -161,13 +161,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # back to ``LocMemCache`` — the conventional dev backend the test suite
 # assumes (pinned in ``conftest.py``). That fallback only boots cleanly
 # when AI is disabled: the ``ai.E001`` system check blocks startup on an
-# ineffective backend (LocMem / FileBased / Dummy) whenever ``LLM_API_KEY``
-# is set, independent of ``DEBUG``.
+# ineffective backend (LocMem / FileBased / Dummy) whenever a provider key
+# is configured for the active LLM provider (see ``ai.llm_config``), independent
+# of ``DEBUG``.
 # ``.strip()`` so a whitespace-only value (stray trailing space in .env,
 # or a templated/CI var that resolves to blank) falls back to LocMem and
 # trips ``ai.E001`` loudly when AI is enabled — rather than selecting
 # RedisCache with a blank LOCATION that only fails on the first cache hit.
-# Mirrors the ``LLM_API_KEY.strip()`` guard in ``ai/checks.py``.
+# Mirrors ``ai.llm_config.any_llm_provider_key_configured()`` in ``ai/checks.py``.
 REDIS_URL = os.environ.get("REDIS_URL", "").strip()
 if REDIS_URL:
     CACHES = {

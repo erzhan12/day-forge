@@ -10,8 +10,9 @@ asking for clarification:
 * ``run_chat(messages, schedule, blocks, rules, now)`` — multi-turn chat
   (feature 0007). Backs ``POST /api/ai/schedules/<date>/chat/``.
 
-Each awaits ``openai.AsyncOpenAI`` configured from ``settings.LLM_*`` env
-vars. ``_get_client()`` caches the client per running event loop
+Each resolves LLM settings via ``resolve_llm_config`` and calls the
+provider-specific ``JsonCompletionClient``. ``_get_client()`` caches the
+OpenRouter ``openai.AsyncOpenAI`` SDK handle per running event loop
 (``weakref.WeakKeyDictionary``) rather than module-globally because
 ``httpx.AsyncClient`` binds its connection pool to the loop that first
 opens a connection — under Django's WSGI→async adaptation, a
@@ -44,7 +45,7 @@ import os
 import weakref
 from dataclasses import dataclass, field
 
-import openai
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from openai import AsyncOpenAI
 from schedules.window import DEFAULT_WINDOW
@@ -52,6 +53,12 @@ from templates_mgr.preference_defaults import DEFAULT_BLOCK_GAP_MINUTES
 
 from ai.category_resolution import UnresolvedCategory, normalize_action_categories
 from ai.implicit_add import apply_implicit_add, has_explicit_add_command
+from ai.llm_config import (
+    Purpose,
+    ResolvedLlmConfig,
+    provider_api_key_configured,
+    resolve_llm_config,
+)
 from ai.pending_intents import validate_items
 from ai.prompts import (
     _DEFAULT_CATEGORIES,
@@ -61,6 +68,7 @@ from ai.prompts import (
     build_system_prompt_draft,
     serialise_prior_turns,
 )
+from ai.providers.base import JsonCompletionRequest
 from ai.schemas import (
     validate_action_shape,
     validate_chat_response_envelope,
@@ -99,7 +107,7 @@ class AIError(Exception):
 
 
 class AIUnavailableError(AIError):
-    """LLM_API_KEY unset — AI features disabled. View returns 503."""
+    """Required provider key missing or LLM config invalid. View returns 503."""
 
 
 class AIInvalidInputError(AIError):
@@ -191,6 +199,9 @@ class AIDraftResult:
 _clients_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncOpenAI] = (
     weakref.WeakKeyDictionary()
 )
+_completion_clients_by_loop: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[str, object]
+] = weakref.WeakKeyDictionary()
 
 
 def _get_client() -> AsyncOpenAI:
@@ -229,6 +240,63 @@ def _get_client() -> AsyncOpenAI:
     return client
 
 
+def _get_json_completion_client(provider: str):
+    """Return a cached ``JsonCompletionClient`` for ``provider`` on this loop."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        logger.error("_get_json_completion_client called without a running event loop")
+        raise AIProviderError("AI client requires a running event loop") from None
+
+    by_provider = _completion_clients_by_loop.get(loop)
+    if by_provider is None:
+        by_provider = {}
+        _completion_clients_by_loop[loop] = by_provider
+    client = by_provider.get(provider)
+    if client is None:
+        from ai.providers.factory import completion_client_for_provider
+
+        try:
+            client = completion_client_for_provider(provider)
+        except ValueError:
+            logger.warning("Unknown LLM provider id: %r", provider)
+            raise AIUnavailableError("LLM configuration is invalid") from None
+        by_provider[provider] = client
+    return client
+
+
+def _raise_if_ai_unavailable(config: ResolvedLlmConfig) -> None:
+    if not provider_api_key_configured(config):
+        raise AIUnavailableError(f"{config.required_api_key_env} is not configured")
+
+
+async def _resolve_config_or_fail(purpose: Purpose) -> ResolvedLlmConfig:
+    try:
+        config = await sync_to_async(resolve_llm_config, thread_sensitive=True)(purpose)
+    except ValueError as exc:
+        logger.warning("LLM config resolution failed for purpose=%s: %s", purpose, exc)
+        raise AIUnavailableError("LLM configuration is invalid") from None
+    _raise_if_ai_unavailable(config)
+    return config
+
+
+async def _complete_llm_json(
+    config: ResolvedLlmConfig,
+    messages: list[dict[str, str]],
+) -> str:
+    """Call the provider for one JSON completion using a resolved config."""
+    client = _get_json_completion_client(config.provider)
+    request = JsonCompletionRequest(
+        model=config.model,
+        messages=messages,
+        timeout=config.timeout,
+        max_tokens=config.max_tokens,
+        reasoning_effort=config.reasoning_effort,
+    )
+    result = await client.complete_json(request)
+    return result.content
+
+
 def _category_context(categories) -> tuple[list[tuple[str, str]], str]:
     """Return the ``(slug, label)`` pairs and sink slug for one AI call.
 
@@ -254,13 +322,12 @@ async def run_draft(
 
     Uses the shared exception taxonomy so the view can map errors via the
     existing ``_AI_ERROR_STATUS`` table. Uses
-    ``settings.LLM_DRAFT_MODEL`` (heavier than ``LLM_MODEL`` because drafts
-    shape a whole day from history), and ``validate_draft_response`` which
+    resolved draft model (heavier than chat because drafts shape a whole day
+    from history), and ``validate_draft_response`` which
     additionally rejects any non-``add`` action.
     """
     categories = categories if categories is not None else getattr(schedule, "_categories", None)
-    if not settings.LLM_API_KEY or not settings.LLM_API_KEY.strip():
-        raise AIUnavailableError("LLM_API_KEY is not configured")
+    config = await _resolve_config_or_fail("draft")
 
     user_message = build_draft_user_message(schedule, template, history_schedules, rules, now)
     # Optional capture for the Phase 6 Test 7 e2e script. Overwrites the
@@ -294,42 +361,18 @@ async def run_draft(
 
     category_pairs, sink_slug = _category_context(categories)
 
-    client = _get_client()
-    try:
-        # NOTE: ``LLM_DRAFT_CAPTURE_PROMPT_PATH`` above is intentionally
-        # sync (``os.open``/``os.fdopen``) — dev/test-only, gated by
-        # ``ai.E002`` so it can never run under DEBUG=False. The
-        # microsecond block on the event loop is acceptable; adding an
-        # aiofiles dep for a test-capture path was rejected in plan D6.
-        response = await client.chat.completions.create(
-            model=settings.LLM_DRAFT_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": build_system_prompt_draft(
-                        getattr(schedule, "_schedule_window", DEFAULT_WINDOW),
-                        category_pairs,
-                        sink_slug,
-                    ),
-                },
-                {"role": "user", "content": user_message},
-            ],
-            response_format={"type": "json_object"},
-            temperature=0,
-            # Draft-only timeout: a full draft is far longer than a chat reply.
-            timeout=settings.LLM_DRAFT_REQUEST_TIMEOUT,
-        )
-    except openai.APITimeoutError as e:
-        logger.warning("AI draft timeout: %s", e)
-        raise AITimeoutError("AI provider timed out") from e
-    except openai.APIError as e:
-        logger.warning("AI draft provider error: %s", e)
-        raise AIProviderError("AI service error") from e
-    except Exception as e:  # network / unexpected — log full traceback
-        logger.exception("AI draft unexpected error")
-        raise AIProviderError("AI service error") from e
-
-    raw = response.choices[0].message.content or ""
+    draft_messages = [
+        {
+            "role": "system",
+            "content": build_system_prompt_draft(
+                getattr(schedule, "_schedule_window", DEFAULT_WINDOW),
+                category_pairs,
+                sink_slug,
+            ),
+        },
+        {"role": "user", "content": user_message},
+    ]
+    raw = await _complete_llm_json(config, draft_messages)
 
     try:
         parsed = json.loads(raw)
@@ -396,8 +439,7 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
     ``assistant`` turn that biases the model into destructive actions.
     """
     categories = categories if categories is not None else getattr(schedule, "_categories", None)
-    if not settings.LLM_API_KEY or not settings.LLM_API_KEY.strip():
-        raise AIUnavailableError("LLM_API_KEY is not configured")
+    config = await _resolve_config_or_fail("chat")
 
     # The view layer is responsible for full validation; treat anything
     # malformed reaching this far as an internal contract violation rather
@@ -473,26 +515,7 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
         {"role": "user", "content": llm_latest_user_turn},
     ]
 
-    client = _get_client()
-    try:
-        response = await client.chat.completions.create(
-            model=settings.LLM_MODEL,
-            messages=chat_messages,
-            response_format={"type": "json_object"},
-            temperature=0,
-            timeout=settings.LLM_REQUEST_TIMEOUT,
-        )
-    except openai.APITimeoutError as e:
-        logger.warning("AI chat timeout: %s", e)
-        raise AITimeoutError("AI provider timed out") from e
-    except openai.APIError as e:
-        logger.warning("AI chat provider error: %s", e)
-        raise AIProviderError("AI service error") from e
-    except Exception as e:  # network / unexpected
-        logger.exception("AI chat unexpected error")
-        raise AIProviderError("AI service error") from e
-
-    raw = response.choices[0].message.content or ""
+    raw = await _complete_llm_json(config, chat_messages)
 
     try:
         parsed = json.loads(raw)
