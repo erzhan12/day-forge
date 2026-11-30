@@ -5,6 +5,11 @@ import {
   shouldDismissSwipe,
   swipeOverlayOpacity,
 } from "../utils/mobileSwipeDismiss"
+import {
+  pushMotionSample,
+  swipeReleaseVelocityPxMs,
+  type PointerMotionSample,
+} from "../utils/swipeVelocity"
 
 export type MobileSwipeDismissOptions = {
   enabled: () => boolean
@@ -26,10 +31,9 @@ export function useMobileSwipeDismiss(
   let pointerId: number | null = null
   let startY = 0
   let startTs = 0
-  let lastY = 0
-  let lastTs = 0
   let dragging = false
   let downPx = 0
+  let motionSamples: PointerMotionSample[] = []
 
   function snapBack(): void {
     options.applyTransform(0, !options.reducedMotion())
@@ -56,9 +60,8 @@ export function useMobileSwipeDismiss(
     pointerId = event.pointerId
     startY = event.clientY
     startTs = event.timeStamp
-    lastY = startY
-    lastTs = startTs
     downPx = 0
+    motionSamples = [{ clientY: startY, timeStamp: startTs }]
     dragging = true
     try {
       root.value?.setPointerCapture(event.pointerId)
@@ -76,8 +79,10 @@ export function useMobileSwipeDismiss(
     const y = displayY(downPx, upPx)
     options.applyTransform(y, false)
     options.applyOverlayOpacity?.(swipeOverlayOpacity(downPx, options.getHeight()))
-    lastY = event.clientY
-    lastTs = event.timeStamp
+    motionSamples = pushMotionSample(motionSamples, {
+      clientY: event.clientY,
+      timeStamp: event.timeStamp,
+    })
   }
 
   function onPointerEnd(event: PointerEvent): void {
@@ -87,8 +92,10 @@ export function useMobileSwipeDismiss(
     } catch {
       /* jsdom */
     }
-    const dt = Math.max(1, event.timeStamp - lastTs)
-    const velocity = Math.max(0, (event.clientY - lastY) / dt)
+    const velocity = swipeReleaseVelocityPxMs(motionSamples, {
+      clientY: event.clientY,
+      timeStamp: event.timeStamp,
+    })
     if (shouldDismissSwipe(downPx, options.getHeight(), velocity)) {
       finishDismiss()
     } else {
@@ -97,6 +104,7 @@ export function useMobileSwipeDismiss(
     pointerId = null
     dragging = false
     downPx = 0
+    motionSamples = []
   }
 
   function bind(el: HTMLElement | null): void {

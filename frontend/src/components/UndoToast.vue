@@ -176,6 +176,7 @@ onMounted(() => { void nextTick(restartProgress) })
 @media (max-width: 640px) {
   html[data-theme="dark_4a"] .undo-toast.undo-toast--mobile {
     --toast-duration: 5s;
+    touch-action: none;
     left: 16px;
     right: calc(16px + 56px + 16px);
     bottom: calc(var(--chat-dock-height, calc(52px + var(--safe-bottom))) + 16px + 56px + 16px);

@@ -92,11 +92,13 @@ describe("UndoToast swipe dismiss (feature 0119)", () => {
       props: { mobile: true, message: "Block deleted · Undo", durationMs: 5000 },
       attachTo: document.body,
     })
+    await nextTick()
     const el = w.get('[data-testid="undo-toast"]').element as HTMLElement
     mockHeight(el, 100)
-    el.dispatchEvent(ptr("pointerdown", el, { clientY: 0 }))
-    el.dispatchEvent(ptr("pointermove", el, { clientY: 10 }))
-    el.dispatchEvent(ptr("pointerup", el, { clientY: 10, timeStamp: 80 }))
+    expect(el.offsetHeight).toBe(100)
+    el.dispatchEvent(ptr("pointerdown", el, { clientY: 0, timeStamp: 0 }))
+    el.dispatchEvent(ptr("pointermove", el, { clientY: 8, timeStamp: 200 }))
+    el.dispatchEvent(ptr("pointerup", el, { clientY: 8, timeStamp: 250 }))
     await vi.advanceTimersByTimeAsync(220)
     expect(w.emitted("dismiss")).toBeUndefined()
     expect(el.style.transform === "translateY(0px)" || el.style.transform === "").toBe(true)

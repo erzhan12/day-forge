@@ -12,6 +12,7 @@ import { resolveConflicts } from "./useDrag"
 import type { ApiResult } from "./useSchedule"
 import { registerMutationUndo } from "./useMutationUndo"
 import { undoNotice } from "../utils/mobileUndo"
+import { mobileDropStartMinutes } from "../utils/mobileListDragDrop"
 
 export type MobileListDragState = {
   dragging: Ref<boolean>
@@ -132,7 +133,7 @@ export function useMobileListDrag(
     root.setPointerCapture(event.pointerId)
     root.addEventListener("pointermove", onPointerMove)
     root.addEventListener("pointerup", onPointerUp)
-    root.addEventListener("pointercancel", onPointerUp)
+    root.addEventListener("pointercancel", onPointerCancel)
     document.body.classList.add("is-dragging")
   }
 
@@ -162,6 +163,13 @@ export function useMobileListDrag(
     document.body.classList.remove("is-dragging")
   }
 
+  function onPointerCancel(event: PointerEvent): void {
+    if (pointerId !== event.pointerId) return
+    cleanupListeners()
+    resetVisual()
+    document.body.classList.remove("is-dragging")
+  }
+
   function cleanupListeners(): void {
     const root = listRoot.value
     if (!root) return
@@ -174,7 +182,7 @@ export function useMobileListDrag(
     }
     root.removeEventListener("pointermove", onPointerMove)
     root.removeEventListener("pointerup", onPointerUp)
-    root.removeEventListener("pointercancel", onPointerUp)
+    root.removeEventListener("pointercancel", onPointerCancel)
   }
 
   async function commitDrop(): Promise<void> {
@@ -184,7 +192,7 @@ export function useMobileListDrag(
     if (targetId === undefined) return
     const targetBlock = blocks().find((b) => b.id === targetId)
     if (!targetBlock) return
-    const startMinutes = timeToMinutes(targetBlock.start_time)
+    const startMinutes = mobileDropStartMinutes(targetBlock, startIndex, targetIndex)
     const duration = timeToMinutes(dragged.end_time) - timeToMinutes(dragged.start_time)
     const resolved = resolveConflicts(
       snapshot,
