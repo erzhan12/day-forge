@@ -256,7 +256,11 @@ def _get_json_completion_client(provider: str):
     if client is None:
         from ai.providers.factory import completion_client_for_provider
 
-        client = completion_client_for_provider(provider)
+        try:
+            client = completion_client_for_provider(provider)
+        except ValueError:
+            logger.warning("Unknown LLM provider id: %r", provider)
+            raise AIUnavailableError("LLM configuration is invalid") from None
         by_provider[provider] = client
     return client
 
@@ -269,8 +273,8 @@ def _raise_if_ai_unavailable(config: ResolvedLlmConfig) -> None:
 async def _resolve_config_or_fail(purpose: Purpose) -> ResolvedLlmConfig:
     try:
         config = await sync_to_async(resolve_llm_config, thread_sensitive=True)(purpose)
-    except ValueError:
-        logger.warning("LLM config resolution failed for purpose=%s", purpose)
+    except ValueError as exc:
+        logger.warning("LLM config resolution failed for purpose=%s: %s", purpose, exc)
         raise AIUnavailableError("LLM configuration is invalid") from None
     _raise_if_ai_unavailable(config)
     return config

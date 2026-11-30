@@ -228,6 +228,18 @@ class TestConfigResolutionErrors:
         with pytest.raises(AIUnavailableError, match="invalid"):
             run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
 
+    def test_unknown_provider_raises_unavailable_on_draft(
+        self, user, monkeypatch, settings
+    ):
+        settings.LLM_API_KEY = "sk-test"
+        row = get_llm_provider_config()
+        LlmProviderConfig.objects.filter(pk=row.pk).update(llm_provider="bogus")
+        schedule = Schedule.objects.create(user=user, date=datetime.date(2026, 5, 4))
+        template = Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+
+        with pytest.raises(AIUnavailableError, match="invalid"):
+            run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
+
     def test_invalid_reasoning_effort_raises_unavailable_on_chat(
         self, user, openrouter_sdk_fake, monkeypatch
     ):
