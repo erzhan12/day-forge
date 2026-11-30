@@ -8,6 +8,8 @@ Enforced: backend/ai/service.py::run_draft
 - **WHEN** the database is migrated for this feature
 - **THEN** exactly one configuration row exists and admin cannot add a second
 
+Tests: backend/tests/test_llm_provider_config.py::TestSingleton::test_migration_seeds_one_row, backend/tests/test_llm_provider_config.py::TestAdminShell::test_cannot_add_second_row_when_singleton_exists
+
 ### Requirement: Effective configuration precedence
 The system SHALL resolve each LLM setting for chat and draft by taking the admin value when non-blank, otherwise the matching environment variable when set, otherwise the code default in `settings.py` or provider defaults for `max_tokens`.
 Enforced: backend/ai/service.py::run_chat
@@ -16,9 +18,13 @@ Enforced: backend/ai/service.py::run_chat
 - **WHEN** admin sets a chat model and env defines `LLM_MODEL`
 - **THEN** the chat provider call uses the admin model
 
+Tests: backend/tests/test_llm_provider_config.py::TestResolverPrecedence::test_admin_model_overrides_env, backend/tests/test_ai_provider_transport.py::TestOpenRouterChatTransport::test_admin_chat_model_on_wire
+
 #### Scenario: Env fills blank admin
 - **WHEN** the admin chat model is blank and env sets `LLM_MODEL`
 - **THEN** the resolved chat model is the env value
+
+Tests: backend/tests/test_llm_provider_config.py::TestResolverPrecedence::test_env_fills_blank_admin_model
 
 ### Requirement: Provider credential requirements
 The system SHALL require a non-blank `LLM_API_KEY` when the resolved provider is OpenRouter-compatible and a non-blank `ANTHROPIC_API_KEY` when the resolved provider is Anthropic. Keys MUST NOT be stored in the database.
