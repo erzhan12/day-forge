@@ -55,13 +55,24 @@ def _resolve_string(*, admin_value: str, env_key: str, code_default: str) -> str
     return code_default
 
 
+def _require_positive_timeout(value: float, *, source: str) -> float:
+    parsed = float(value)
+    if parsed <= 0:
+        raise ValueError(f"{source} must be a positive number")
+    return parsed
+
+
 def _resolve_timeout(*, admin_value: float | None, env_key: str, code_default: float) -> float:
     if admin_value is not None:
-        return float(admin_value)
+        return _require_positive_timeout(admin_value, source="admin request timeout")
     env = os.environ.get(env_key, "")
     if _non_blank(env):
-        return float(env)
-    return code_default
+        try:
+            parsed = float(env)
+        except ValueError as exc:
+            raise ValueError(f"{env_key} must be a number when set") from exc
+        return _require_positive_timeout(parsed, source=env_key)
+    return _require_positive_timeout(code_default, source="code default timeout")
 
 
 def _resolve_optional_positive_int(
@@ -71,14 +82,25 @@ def _resolve_optional_positive_int(
     code_default: int | None,
 ) -> int | None:
     if admin_value is not None:
-        return int(admin_value)
+        parsed = int(admin_value)
+        if parsed <= 0:
+            raise ValueError("admin max_tokens must be a positive integer when set")
+        return parsed
     env = os.environ.get(env_key, "")
     if _non_blank(env):
-        parsed = int(env)
+        try:
+            parsed = int(env)
+        except ValueError as exc:
+            raise ValueError(f"{env_key} must be an integer when set") from exc
         if parsed <= 0:
             raise ValueError(f"{env_key} must be a positive integer when set")
         return parsed
     return code_default
+
+
+def _settings_model_default(settings_attr: str, code_default: str) -> str:
+    value = (getattr(settings, settings_attr, "") or "").strip()
+    return value or code_default
 
 
 def _resolve_reasoning_effort(admin_value: str) -> str:
@@ -102,8 +124,7 @@ def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
         model = _resolve_string(
             admin_value=row.chat_model,
             env_key="LLM_MODEL",
-            code_default=_non_blank(settings.LLM_MODEL) and settings.LLM_MODEL.strip()
-            or _CODE_DEFAULT_CHAT_MODEL,
+            code_default=_settings_model_default("LLM_MODEL", _CODE_DEFAULT_CHAT_MODEL),
         )
         timeout = _resolve_timeout(
             admin_value=row.chat_request_timeout,
@@ -119,8 +140,7 @@ def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
         model = _resolve_string(
             admin_value=row.draft_model,
             env_key="LLM_DRAFT_MODEL",
-            code_default=_non_blank(settings.LLM_DRAFT_MODEL) and settings.LLM_DRAFT_MODEL.strip()
-            or _CODE_DEFAULT_DRAFT_MODEL,
+            code_default=_settings_model_default("LLM_DRAFT_MODEL", _CODE_DEFAULT_DRAFT_MODEL),
         )
         timeout = _resolve_timeout(
             admin_value=row.draft_request_timeout,

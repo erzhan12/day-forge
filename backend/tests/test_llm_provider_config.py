@@ -2,6 +2,7 @@ import pytest
 from ai.admin import LlmProviderConfigAdmin
 from ai.llm_config import get_llm_provider_config, resolve_llm_config
 from ai.models import LlmProviderConfig
+from django.conf import settings
 from django.contrib.admin.sites import AdminSite
 from django.core.exceptions import ValidationError
 from django.test import RequestFactory
@@ -104,6 +105,41 @@ class TestResolverPrecedence:
         singleton.save()
         assert resolve_llm_config("chat").reasoning_effort == "high"
 
+    def test_admin_zero_timeout_rejected_by_model(self, singleton):
+        singleton.chat_request_timeout = 0
+        with pytest.raises(ValidationError):
+            singleton.full_clean()
+
+    def test_admin_negative_timeout_rejected_by_resolver(self, singleton, monkeypatch):
+        LlmProviderConfig.objects.filter(pk=singleton.pk).update(chat_request_timeout=-1.0)
+        with pytest.raises(ValueError, match="positive"):
+            resolve_llm_config("chat")
+
+    def test_admin_zero_max_tokens_rejected_by_model(self, singleton):
+        singleton.chat_max_tokens = 0
+        with pytest.raises(ValidationError):
+            singleton.full_clean()
+
+    def test_admin_zero_max_tokens_rejected_by_resolver(self, singleton):
+        LlmProviderConfig.objects.filter(pk=singleton.pk).update(chat_max_tokens=0)
+        with pytest.raises(ValueError, match="max_tokens"):
+            resolve_llm_config("chat")
+
+    def test_timeout_code_default_when_admin_and_env_blank(self, singleton, monkeypatch):
+        singleton.chat_request_timeout = None
+        singleton.save()
+        monkeypatch.delenv("LLM_REQUEST_TIMEOUT", raising=False)
+        assert resolve_llm_config("chat").timeout == float(settings.LLM_REQUEST_TIMEOUT)
+
+    def test_unknown_purpose_raises(self):
+        with pytest.raises(ValueError, match="unknown LLM purpose"):
+            resolve_llm_config("bogus")  # type: ignore[arg-type]
+
+    def test_invalid_reasoning_effort_raises(self, singleton):
+        LlmProviderConfig.objects.filter(pk=singleton.pk).update(reasoning_effort="extreme")
+        with pytest.raises(ValueError, match="reasoning_effort"):
+            resolve_llm_config("chat")
+
 
 @pytest.mark.django_db
 class TestAdminShell:
@@ -122,8 +158,6 @@ class TestAdminShell:
         assert admin.has_delete_permission(request, singleton) is False
 
     def test_change_page_renders(self, admin_client, singleton):
-        response = admin_client.get(
-            f"/admin/ai/llmproviderconfig/{singleton.pk}/change/"
-        )
+        response = admin_client.get(f"/admin/ai/llmproviderconfig/{singleton.pk}/change/")
         assert response.status_code == 200
         assert b"LLM provider configuration" in response.content

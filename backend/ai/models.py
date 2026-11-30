@@ -2,7 +2,10 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
+
+_MIN_REQUEST_TIMEOUT_SECONDS = 0.001
 
 
 class LlmProviderConfig(models.Model):
@@ -32,10 +35,26 @@ class LlmProviderConfig(models.Model):
     )
     chat_model = models.CharField(max_length=255, blank=True, default="")
     draft_model = models.CharField(max_length=255, blank=True, default="")
-    chat_request_timeout = models.FloatField(null=True, blank=True)
-    draft_request_timeout = models.FloatField(null=True, blank=True)
-    chat_max_tokens = models.PositiveIntegerField(null=True, blank=True)
-    draft_max_tokens = models.PositiveIntegerField(null=True, blank=True)
+    chat_request_timeout = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(_MIN_REQUEST_TIMEOUT_SECONDS)],
+    )
+    draft_request_timeout = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(_MIN_REQUEST_TIMEOUT_SECONDS)],
+    )
+    chat_max_tokens = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+    draft_max_tokens = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
     reasoning_effort = models.CharField(
         max_length=10,
         choices=ReasoningEffort.choices,
