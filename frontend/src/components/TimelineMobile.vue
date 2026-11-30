@@ -140,6 +140,7 @@ function gapRemaining(key: string): number | null {
 
 <template>
   <TransitionGroup
+    :key="date"
     ref="listRef"
     tag="ul"
     name="mobile-list"

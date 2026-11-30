@@ -1,54 +1,45 @@
 <script setup lang="ts">
 // Gear menu of the Dark 4a mobile header (feature 0113, SPEC 11.2). A modal
 // panel under the header: Settings, View analytics, Calendars, Log out.
-import { nextTick, ref, watch } from "vue"
+import { computed, ref } from "vue"
 import { Link } from "@inertiajs/vue3"
 import { useMobileDialog } from "../composables/useMobileDialog"
 import { useBodyScrollLock } from "../composables/useBodyScrollLock"
+import { mobileCssTransitionsEnabled, useMobileLeaveNotify } from "../composables/useMobileLeaveNotify"
 
 const props = defineProps<{
   date: string
   showAnalytics: boolean
   showCalendars: boolean
+  /** Tests: force CSS leave (production path) under Vitest. */
+  cssTransitions?: boolean
 }>()
 
 const emit = defineEmits<{ close: []; calendars: []; logout: [] }>()
 
 const visible = ref(true)
-const enableMenuTransitionCss =
-  import.meta.env.VITEST !== true && import.meta.env.VITEST !== "true"
+const enableMenuTransitionCss = mobileCssTransitionsEnabled(props.cssTransitions)
 const pending = ref<"calendars" | "logout" | null>(null)
-let closeNotified = false
 const panel = ref<HTMLElement | null>(null)
+const menuLeaveMs = 160
+const transitionDuration = computed(() =>
+  enableMenuTransitionCss ? { enter: 200, leave: menuLeaveMs } : 0,
+)
 useBodyScrollLock()
+
+const { requestClose, afterLeave } = useMobileLeaveNotify(
+  visible,
+  enableMenuTransitionCss,
+  menuLeaveMs,
+  () => {
+    if (pending.value === "calendars") emit("calendars")
+    else if (pending.value === "logout") emit("logout")
+    else emit("close")
+    pending.value = null
+  },
+)
+
 useMobileDialog(panel, { onClose: () => requestClose() })
-
-function requestClose(): void {
-  if (!visible.value) return
-  visible.value = false
-}
-
-function notifyClose(): void {
-  if (closeNotified) return
-  closeNotified = true
-  if (pending.value === "calendars") emit("calendars")
-  else if (pending.value === "logout") emit("logout")
-  else emit("close")
-  pending.value = null
-}
-
-function afterLeave(): void {
-  notifyClose()
-}
-
-watch(visible, (open) => {
-  if (open) closeNotified = false
-  else if (!enableMenuTransitionCss) void nextTick(() => notifyClose())
-})
-
-function onMenuLeave(_el: Element, done: () => void): void {
-  if (!enableMenuTransitionCss) done()
-}
 
 function openCalendars(): void {
   pending.value = "calendars"
@@ -66,7 +57,7 @@ function logout(): void {
     name="mobile-gear-menu"
     appear
     :css="enableMenuTransitionCss"
-    @leave="onMenuLeave"
+    :duration="transitionDuration"
     @after-leave="afterLeave"
   >
     <div v-if="visible" class="mobile-menu-backdrop" data-testid="mobile-menu-backdrop" @click.self="requestClose">

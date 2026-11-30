@@ -2,10 +2,11 @@
 // Switch between a modal sheet (Dark 4a phone) and the content in place
 // (everything else), so a component keeps one copy of its markup (feature
 // 0113). In place, the slot renders exactly as if this wrapper were absent.
-import { nextTick, ref, watch } from "vue"
+import { computed, ref } from "vue"
 import BottomSheetFrame from "./BottomSheetFrame.vue"
+import { mobileCssTransitionsEnabled, useMobileLeaveNotify } from "../composables/useMobileLeaveNotify"
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title: string
     /** Render the slot in place instead of in a sheet. */
@@ -13,39 +14,28 @@ withDefaults(
     fallbackFocus?: () => HTMLElement | null
     /** `text` uses `--duration-sheet`; forms use `--duration-drawer` (0118). */
     motion?: "drawer" | "text"
+    /** Tests: force CSS leave (production path) under Vitest. */
+    cssTransitions?: boolean
   }>(),
   { motion: "drawer" },
 )
 const emit = defineEmits<{ close: [] }>()
 
 const visible = ref(true)
-const enableSheetTransitionCss =
-  import.meta.env.VITEST !== true && import.meta.env.VITEST !== "true"
-let closeNotified = false
+const enableSheetTransitionCss = computed(() => mobileCssTransitionsEnabled(props.cssTransitions))
+const leaveDurationMs = computed(() => (props.motion === "text" ? 400 : 500))
+const transitionDuration = computed(() =>
+  enableSheetTransitionCss.value
+    ? { enter: leaveDurationMs.value, leave: leaveDurationMs.value }
+    : 0,
+)
 
-function requestClose(): void {
-  if (!visible.value) return
-  visible.value = false
-}
-
-function notifyClose(): void {
-  if (closeNotified) return
-  closeNotified = true
-  emit("close")
-}
-
-function afterLeave(): void {
-  notifyClose()
-}
-
-function onSheetLeave(_el: Element, done: () => void): void {
-  if (!enableSheetTransitionCss) done()
-}
-
-watch(visible, (open) => {
-  if (open) closeNotified = false
-  else if (!enableSheetTransitionCss) void nextTick(() => notifyClose())
-})
+const { requestClose, afterLeave } = useMobileLeaveNotify(
+  visible,
+  () => enableSheetTransitionCss.value,
+  () => leaveDurationMs.value,
+  () => emit("close"),
+)
 
 defineExpose({ requestClose })
 </script>
@@ -57,7 +47,7 @@ defineExpose({ requestClose })
       name="mobile-sheet"
       appear
       :css="enableSheetTransitionCss"
-      @leave="onSheetLeave"
+      :duration="transitionDuration"
       @after-leave="afterLeave"
     >
       <BottomSheetFrame
