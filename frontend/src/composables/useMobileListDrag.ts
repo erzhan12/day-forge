@@ -2,11 +2,7 @@ import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue"
 import type { TimeBlock, UndoAction } from "../types"
 import type { ScheduleWindowBounds } from "../utils/scheduleTime"
 import { minutesToTime, timeToMinutes } from "../utils/scheduleTime"
-import {
-  MOBILE_LIST_DRAG_CANCEL_PX,
-  MOBILE_LIST_DRAG_LONG_PRESS_MS,
-  MOBILE_LIST_ROW_PITCH_PX,
-} from "../utils/mobileSwipeDismiss"
+import { MOBILE_LIST_DRAG_CANCEL_PX, MOBILE_LIST_DRAG_LONG_PRESS_MS } from "../utils/mobileSwipeDismiss"
 import { buildMobileRows } from "../utils/mobileRows"
 import { resolveConflicts } from "./useDrag"
 import type { ApiResult } from "./useSchedule"
@@ -15,8 +11,11 @@ import { undoNotice } from "../utils/mobileUndo"
 import { mobileDropStartMinutes } from "../utils/mobileListDragDrop"
 import {
   closestMobileRowIndex,
+  mobileListDropOffsetTop,
+  mobileListSlotPitch,
   type MobileRowLayoutSample,
 } from "../utils/mobileListDragHitTest"
+import { mobileBlocksMatchDragSnapshot } from "../utils/mobileListDragSnapshot"
 
 export type MobileListDragState = {
   dragging: Ref<boolean>
@@ -26,6 +25,8 @@ export type MobileListDragState = {
   neighborOffsetById: Ref<Record<number, number>>
   onHandlePointerDown: (event: PointerEvent, block: TimeBlock, rowEl: HTMLElement) => void
 }
+
+const DROP_SETTLE_MS = 200
 
 export function useMobileListDrag(
   listRoot: Ref<HTMLElement | null>,
@@ -57,6 +58,8 @@ export function useMobileListDrag(
   let dragged: TimeBlock | null = null
   let rowTop = 0
   let rowLayoutAtStart: MobileRowLayoutSample[] = []
+  let dropGeneration = 0
+  let mounted = true
 
   const blockIds = computed(() =>
     buildMobileRows(blocks(), getWindow())
@@ -82,6 +85,7 @@ export function useMobileListDrag(
     pointerId = null
     startIndex = -1
     targetIndex = -1
+    rowLayoutAtStart = []
   }
 
   function blockRowElements(): HTMLElement[] {
@@ -96,13 +100,19 @@ export function useMobileListDrag(
     rowLayoutAtStart = nodes.map((node, idx) => {
       const rect = node.getBoundingClientRect()
       const id = ids[idx]
-      return { id: id ?? -1, mid: rect.top + rect.height / 2 }
+      return {
+        id: id ?? -1,
+        top: rect.top,
+        bottom: rect.bottom,
+        mid: rect.top + rect.height / 2,
+        offsetTop: node.offsetTop,
+        height: rect.height,
+      }
     })
   }
 
   function indexFromClientY(clientY: number): number {
-    const excludeId = dragged?.id ?? -1
-    return closestMobileRowIndex(clientY, rowLayoutAtStart, excludeId, startIndex)
+    return closestMobileRowIndex(clientY, rowLayoutAtStart, startIndex, targetIndex)
   }
 
   function updateNeighbors(from: number, to: number): void {
@@ -111,10 +121,11 @@ export function useMobileListDrag(
     const low = Math.min(from, to)
     const high = Math.max(from, to)
     const ids = blockIds.value
+    const pitch = mobileListSlotPitch(rowLayoutAtStart, from)
     for (let i = low; i <= high; i++) {
       const id = ids[i]
       if (id === undefined || i === from) continue
-      offsets[id] = -dir * MOBILE_LIST_ROW_PITCH_PX
+      offsets[id] = -dir * pitch
     }
     neighborOffsetById.value = offsets
   }
@@ -154,13 +165,33 @@ export function useMobileListDrag(
     }
   }
 
+  function abortDrop(): void {
+    resetVisual()
+    document.body.classList.remove("is-dragging")
+  }
+
   async function onPointerUp(event: PointerEvent): Promise<void> {
     if (pointerId !== event.pointerId) return
+    const generation = dropGeneration
     cleanupListeners()
     const animate = !reducedMotion()
     if (animate && startIndex !== targetIndex) {
-      fingerOffsetY.value = (targetIndex - startIndex) * MOBILE_LIST_ROW_PITCH_PX
-      await new Promise((r) => setTimeout(r, 200))
+      fingerOffsetY.value = mobileListDropOffsetTop(rowLayoutAtStart, startIndex, targetIndex)
+      await new Promise((r) => setTimeout(r, DROP_SETTLE_MS))
+    }
+    if (
+      generation !== dropGeneration ||
+      !mounted ||
+      !listRoot.value ||
+      !dragging.value ||
+      startIndex === targetIndex
+    ) {
+      abortDrop()
+      return
+    }
+    if (!mobileBlocksMatchDragSnapshot(blocks(), snapshot)) {
+      abortDrop()
+      return
     }
     await commitDrop()
     resetVisual()
@@ -169,6 +200,7 @@ export function useMobileListDrag(
 
   function onPointerCancel(event: PointerEvent): void {
     if (pointerId !== event.pointerId) return
+    dropGeneration++
     cleanupListeners()
     resetVisual()
     document.body.classList.remove("is-dragging")
@@ -191,6 +223,7 @@ export function useMobileListDrag(
 
   async function commitDrop(): Promise<void> {
     if (!dragged || startIndex < 0 || targetIndex < 0 || startIndex === targetIndex) return
+    if (!mobileBlocksMatchDragSnapshot(blocks(), snapshot)) return
     const ids = blockIds.value
     const targetId = ids[targetIndex]
     if (targetId === undefined) return
@@ -280,6 +313,7 @@ export function useMobileListDrag(
 
   watch(blockIds, () => {
     if (dragging.value) {
+      dropGeneration++
       cleanupListeners()
       resetVisual()
       document.body.classList.remove("is-dragging")
@@ -287,6 +321,8 @@ export function useMobileListDrag(
   })
 
   onBeforeUnmount(() => {
+    mounted = false
+    dropGeneration++
     clearLongPress()
     detachPre()
     cleanupListeners()

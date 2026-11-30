@@ -276,6 +276,53 @@ describe("TimelineMobile (feature 0113)", () => {
     vi.useRealTimers()
   })
 
+  it("does not reorder after long-press with jitter on the original slot", async () => {
+    vi.useFakeTimers()
+    const dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]
+    const w = mountList(dayBlocks)
+    await nextTick()
+    const rows = w.findAll('[data-testid="mobile-block-row"]')
+    mockRowLayout(rows, [100, 168])
+    const list = w.get('[data-testid="timeline-mobile"]').element as HTMLElement
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue({
+      top: 0, left: 0, right: 375, bottom: 400, width: 375, height: 400, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    const grip = rows[0].find(".drag-handle").element
+    grip.dispatchEvent(listPtr("pointerdown", grip, { clientY: 105 }))
+    await vi.advanceTimersByTimeAsync(MOBILE_LIST_DRAG_LONG_PRESS_MS)
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 112 }))
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 108 }))
+    list.dispatchEvent(listPtr("pointerup", list, { clientY: 110 }))
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(mockReorderBlocks).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it("aborts reorder when the schedule changes during drop settle", async () => {
+    vi.useFakeTimers()
+    let dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]
+    const w = mountList(dayBlocks)
+    await nextTick()
+    const rows = w.findAll('[data-testid="mobile-block-row"]')
+    mockRowLayout(rows, [100, 168])
+    const list = w.get('[data-testid="timeline-mobile"]').element as HTMLElement
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue({
+      top: 0, left: 0, right: 375, bottom: 400, width: 375, height: 400, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    const grip = rows[0].find(".drag-handle").element
+    grip.dispatchEvent(listPtr("pointerdown", grip, { clientY: 105 }))
+    await vi.advanceTimersByTimeAsync(MOBILE_LIST_DRAG_LONG_PRESS_MS)
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 194 }))
+    list.dispatchEvent(listPtr("pointerup", list, { clientY: 194 }))
+    dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:15", "11:45")]
+    await w.setProps({ blocks: dayBlocks })
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(mockReorderBlocks).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
   it("does not commit reorder when the gesture is pointercancelled", async () => {
     vi.useFakeTimers()
     const dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]

@@ -5,7 +5,6 @@ export const MOBILE_SWIPE_SNAP_BACK_MS = 200
 export const MOBILE_SHEET_RUBBER_BAND = 0.2
 export const MOBILE_LIST_DRAG_LONG_PRESS_MS = 400
 export const MOBILE_LIST_DRAG_CANCEL_PX = 8
-export const MOBILE_LIST_ROW_PITCH_PX = 60
 
 export function rubberBandOffset(dragPx: number, rubber = MOBILE_SHEET_RUBBER_BAND): number {
   if (dragPx <= 0) return dragPx * rubber
