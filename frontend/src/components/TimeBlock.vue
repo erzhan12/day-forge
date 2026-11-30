@@ -32,6 +32,7 @@ const props = withDefaults(
     /** Dark 4a phone row (feature 0113): × deletes at once, the handle is inert,
      *  no end time or countdown, errors float below the 52 px row. */
     mobile?: boolean
+    onMobileHandlePointerDown?: (event: PointerEvent) => void
   }>(),
   {
     isCurrent: false,
@@ -73,7 +74,11 @@ function isDisabled(): boolean {
 }
 
 function onDragStart(event: PointerEvent) {
-  if (props.mobile || isDisabled()) return
+  if (isDisabled()) return
+  if (props.mobile) {
+    props.onMobileHandlePointerDown?.(event)
+    return
+  }
   if (drag && scheduleContainer?.value) {
     drag.startDrag(event, props.block, scheduleContainer.value)
   }
@@ -350,7 +355,7 @@ async function handleDelete() {
   >
     <div
       class="drag-handle"
-      :aria-hidden="mobile ? 'true' : undefined"
+      :aria-hidden="mobile && !onMobileHandlePointerDown ? 'true' : undefined"
       @pointerdown.stop="onDragStart"
     >
       <span class="grip-icon">&#x2807;</span>

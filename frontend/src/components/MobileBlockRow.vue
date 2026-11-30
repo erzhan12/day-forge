@@ -3,7 +3,7 @@
 // 52 px, one line, category stripe, no end time. The block holding "now" gets
 // the progress fill, 2 px bar and "Xm left" (feature 0114, SPEC 11.4 mode A).
 // Progress uses `scaleX` in real time (feature 0118, SPEC 11.5).
-import { computed, ref, watch } from "vue"
+import { computed, ref, watch, type StyleValue } from "vue"
 import type { TimeBlock, UserCategory } from "../types"
 import TimeBlockClassic from "./TimeBlock.vue"
 import EditBlockSheet from "./EditBlockSheet.vue"
@@ -19,10 +19,29 @@ const props = defineProps<{
   nowMinutes?: number | null
   /** Set on the one block that holds "now" on today's list. */
   now?: { progress: MobileBlockProgress; color: string } | null
+  dragging?: boolean
+  lift?: boolean
+  dragOffsetY?: number
+  shiftY?: number
+  onHandlePointerDown?: (event: PointerEvent, rowEl: HTMLElement) => void
 }>()
 
 const editing = ref(false)
+const rowEl = ref<HTMLElement | null>(null)
 const CONTROLS = ".check-hit, .delete-btn, .drag-handle, [data-testid=\"sheet-backdrop\"]"
+
+const rowStyle = computed((): StyleValue | undefined => {
+  const y = (props.dragging ? props.dragOffsetY ?? 0 : 0) + (props.shiftY ?? 0)
+  if (y === 0 && !props.lift) return undefined
+  return {
+    transform: `translateY(${y}px)${props.lift ? " scale(1.03)" : ""}`,
+    transition: props.dragging
+      ? "none"
+      : "transform 200ms var(--ease-in-out)",
+    zIndex: props.dragging ? "3" : undefined,
+    boxShadow: props.lift ? "0 8px 24px rgba(0, 0, 0, 0.35)" : undefined,
+  }
+})
 
 function onRowClick(event: MouseEvent): void {
   const target = event.target
@@ -47,12 +66,21 @@ const fillTint = computed(() =>
 
 <template>
   <div
+    ref="rowEl"
     class="mobile-block-row"
-    :class="{ 'mobile-block-row--now': now }"
-    :style="{
-      '--category-color': getCategoryColor(block.category, undefined, props.categories),
-      ...(now ? { '--now-color': now.color } : {}),
+    :class="{
+      'mobile-block-row--now': now,
+      'mobile-block-row--dragging': dragging,
+      'mobile-block-row--lift': lift,
     }"
+    :data-block-id="block.id"
+    :style="[
+      {
+        '--category-color': getCategoryColor(block.category, undefined, props.categories),
+        ...(now ? { '--now-color': now.color } : {}),
+      },
+      rowStyle,
+    ]"
     data-testid="mobile-block-row"
     @click="onRowClick"
   >
@@ -70,6 +98,11 @@ const fillTint = computed(() =>
       :categories="props.categories"
       tooltip
       mobile
+      :on-mobile-handle-pointer-down="
+        onHandlePointerDown
+          ? (e: PointerEvent) => { if (rowEl && onHandlePointerDown) onHandlePointerDown(e, rowEl) }
+          : undefined
+      "
     >
       <template v-if="now" #after-title>
         <span class="now-left" data-testid="mobile-now-left">{{ formatRemainingMinutes(now.progress.remainingMinutes) }}</span>
@@ -119,8 +152,8 @@ const fillTint = computed(() =>
     width: 20px;
     color: #6b7280;
     font-size: 16px;
-    cursor: default;
-    touch-action: auto;
+    cursor: grab;
+    touch-action: none;
   }
 
   html[data-theme="dark_4a"] .mobile-block-row :deep(.check-hit) {

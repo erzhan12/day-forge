@@ -64,8 +64,8 @@
     transition-property: transform;
   }
 
-  html[data-theme="dark_4a"] .mobile-sheet-enter-active.sheet-backdrop,
-  html[data-theme="dark_4a"] .mobile-sheet-leave-active.sheet-backdrop {
+  html[data-theme="dark_4a"] .mobile-sheet-enter-active.sheet-backdrop .sheet-backdrop-scrim,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-active.sheet-backdrop .sheet-backdrop-scrim {
     transition-property: opacity;
   }
 
@@ -74,8 +74,8 @@
     transform: translateY(100%);
   }
 
-  html[data-theme="dark_4a"] .mobile-sheet-enter-from.sheet-backdrop,
-  html[data-theme="dark_4a"] .mobile-sheet-leave-to.sheet-backdrop {
+  html[data-theme="dark_4a"] .mobile-sheet-enter-from.sheet-backdrop .sheet-backdrop-scrim,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-to.sheet-backdrop .sheet-backdrop-scrim {
     opacity: 0;
   }
 
@@ -174,8 +174,8 @@
 
   html[data-theme="dark_4a"] .mobile-sheet-enter-active .sheet,
   html[data-theme="dark_4a"] .mobile-sheet-leave-active .sheet,
-  html[data-theme="dark_4a"] .mobile-sheet-enter-active.sheet-backdrop,
-  html[data-theme="dark_4a"] .mobile-sheet-leave-active.sheet-backdrop,
+  html[data-theme="dark_4a"] .mobile-sheet-enter-active.sheet-backdrop .sheet-backdrop-scrim,
+  html[data-theme="dark_4a"] .mobile-sheet-leave-active.sheet-backdrop .sheet-backdrop-scrim,
   html[data-theme="dark_4a"] .mobile-title-tooltip-enter-active,
   html[data-theme="dark_4a"] .mobile-title-tooltip-leave-active,
   html[data-theme="dark_4a"] .mobile-toast-enter-active,

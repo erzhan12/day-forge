@@ -8,14 +8,20 @@ import { makeCategories } from "./helpers/schedule"
 
 const mockUpdateBlock = vi.fn()
 const mockDeleteBlock = vi.fn()
+const mockReorderBlocks = vi.fn()
 vi.mock("../src/composables/useSchedule", () => ({
-  useSchedule: () => ({ updateBlock: mockUpdateBlock, deleteBlock: mockDeleteBlock }),
+  useSchedule: () => ({
+    updateBlock: mockUpdateBlock,
+    deleteBlock: mockDeleteBlock,
+    reorderBlocks: mockReorderBlocks,
+  }),
 }))
 vi.mock("@inertiajs/vue3", () => ({
   usePage: () => ({ props: { ui_preferences: { theme: "dark_4a" } } }),
 }))
 
 import TimelineMobile from "../src/components/TimelineMobile.vue"
+import { MOBILE_LIST_DRAG_LONG_PRESS_MS } from "../src/utils/mobileSwipeDismiss"
 import { buildMobileRows } from "../src/utils/mobileRows"
 import { DEFAULT_SCHEDULE_WINDOW, timeToMinutes, type ScheduleWindowBounds } from "../src/utils/scheduleTime"
 import type { TimeBlock } from "../src/types"
@@ -67,7 +73,55 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockUpdateBlock.mockReset()
   mockDeleteBlock.mockReset()
+  mockReorderBlocks.mockReset()
+  document.documentElement.setAttribute("data-theme", "dark_4a")
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (query: string) => ({
+      matches: query.includes("max-width: 640px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  })
+  if (!HTMLElement.prototype.setPointerCapture) {
+    HTMLElement.prototype.setPointerCapture = () => {}
+    HTMLElement.prototype.releasePointerCapture = () => {}
+  }
 })
+
+function listPtr(
+  type: string,
+  target: Element,
+  extra: Partial<PointerEventInit> = {},
+): PointerEvent {
+  return new PointerEvent(type, {
+    bubbles: true,
+    pointerId: 1,
+    pointerType: "touch",
+    ...extra,
+  })
+}
+
+function mockRowLayout(rows: Array<{ element: Element }>, tops: number[]): void {
+  rows.forEach((row, i) => {
+    const el = row.element as HTMLElement
+    const top = tops[i] ?? 0
+    const height = 52
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+      top,
+      left: 0,
+      right: 375,
+      bottom: top + height,
+      width: 375,
+      height,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    } as DOMRect)
+    Object.defineProperty(el, "offsetTop", { configurable: true, value: top })
+  })
+}
 
 describe("buildMobileRows (feature 0113)", () => {
   it("returns one whole free row for an empty day", () => {
@@ -190,10 +244,100 @@ describe("TimelineMobile (feature 0113)", () => {
     expect(mockUpdateBlock).toHaveBeenCalledWith(7, { is_completed: true }, expect.anything())
   })
 
-  it("keeps the grip inert: no drag starts from it", async () => {
+  it("does not start desktop drag from the grip on pointerdown", async () => {
     const w = mountList([block(7, "Gym", "10:00", "11:00")])
     await w.get(".drag-handle").trigger("pointerdown")
     expect(startDrag).not.toHaveBeenCalled()
+  })
+
+  it("commits reorder after dragging down one row at the target block end time", async () => {
+    vi.useFakeTimers()
+    const dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]
+    mockReorderBlocks.mockResolvedValue(acceptedMutation(dayBlocks, DATE, 3))
+    const w = mountList(dayBlocks)
+    await nextTick()
+    const rows = w.findAll('[data-testid="mobile-block-row"]')
+    mockRowLayout(rows, [100, 160])
+    const list = w.get('[data-testid="timeline-mobile"]').element as HTMLElement
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue({
+      top: 0, left: 0, right: 375, bottom: 400, width: 375, height: 400, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    const grip = rows[0].find(".drag-handle").element
+    grip.dispatchEvent(listPtr("pointerdown", grip, { clientY: 105 }))
+    await vi.advanceTimersByTimeAsync(MOBILE_LIST_DRAG_LONG_PRESS_MS)
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 186 }))
+    list.dispatchEvent(listPtr("pointerup", list, { clientY: 186 }))
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(mockReorderBlocks).toHaveBeenCalled()
+    const payload = mockReorderBlocks.mock.calls[0][0] as Array<{ id: number; start_time: string }>
+    const moved = payload.find((row) => row.id === 1)
+    expect(moved?.start_time).toBe("11:30")
+    vi.useRealTimers()
+  })
+
+  it("does not reorder after long-press with jitter on the original slot", async () => {
+    vi.useFakeTimers()
+    const dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]
+    const w = mountList(dayBlocks)
+    await nextTick()
+    const rows = w.findAll('[data-testid="mobile-block-row"]')
+    mockRowLayout(rows, [100, 168])
+    const list = w.get('[data-testid="timeline-mobile"]').element as HTMLElement
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue({
+      top: 0, left: 0, right: 375, bottom: 400, width: 375, height: 400, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    const grip = rows[0].find(".drag-handle").element
+    grip.dispatchEvent(listPtr("pointerdown", grip, { clientY: 105 }))
+    await vi.advanceTimersByTimeAsync(MOBILE_LIST_DRAG_LONG_PRESS_MS)
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 112 }))
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 108 }))
+    list.dispatchEvent(listPtr("pointerup", list, { clientY: 110 }))
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(mockReorderBlocks).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it("aborts reorder when the schedule changes during drop settle", async () => {
+    vi.useFakeTimers()
+    let dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]
+    const w = mountList(dayBlocks)
+    await nextTick()
+    const rows = w.findAll('[data-testid="mobile-block-row"]')
+    mockRowLayout(rows, [100, 168])
+    const list = w.get('[data-testid="timeline-mobile"]').element as HTMLElement
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue({
+      top: 0, left: 0, right: 375, bottom: 400, width: 375, height: 400, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    const grip = rows[0].find(".drag-handle").element
+    grip.dispatchEvent(listPtr("pointerdown", grip, { clientY: 105 }))
+    await vi.advanceTimersByTimeAsync(MOBILE_LIST_DRAG_LONG_PRESS_MS)
+    list.dispatchEvent(listPtr("pointermove", list, { clientY: 194 }))
+    list.dispatchEvent(listPtr("pointerup", list, { clientY: 194 }))
+    dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:15", "11:45")]
+    await w.setProps({ blocks: dayBlocks })
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(mockReorderBlocks).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it("does not commit reorder when the gesture is pointercancelled", async () => {
+    vi.useFakeTimers()
+    const dayBlocks = [block(1, "A", "10:00", "10:30"), block(2, "B", "11:00", "11:30")]
+    const w = mountList(dayBlocks)
+    await nextTick()
+    const rows = w.findAll('[data-testid="mobile-block-row"]')
+    mockRowLayout(rows, [100, 160])
+    const list = w.get('[data-testid="timeline-mobile"]').element as HTMLElement
+    const grip = rows[0].find(".drag-handle").element
+    grip.dispatchEvent(listPtr("pointerdown", grip, { clientY: 105 }))
+    await vi.advanceTimersByTimeAsync(MOBILE_LIST_DRAG_LONG_PRESS_MS)
+    list.dispatchEvent(listPtr("pointercancel", list, {}))
+    await flushPromises()
+    expect(mockReorderBlocks).not.toHaveBeenCalled()
+    vi.useRealTimers()
   })
 
   it("opens the title-only edit sheet on a tap of the row, not of its controls", async () => {

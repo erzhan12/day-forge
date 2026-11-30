@@ -15,6 +15,11 @@ import MobileGapRow from "./MobileGapRow.vue"
 import MobileNowLine from "./MobileNowLine.vue"
 import MobileNowButton from "./MobileNowButton.vue"
 import { nowDirection, upperThirdDelta, type NowDirection } from "../utils/mobileNowScroll"
+import { ScheduleUndoKey } from "../composables/scheduleContext"
+import { inject, type Ref } from "vue"
+import { useSchedule } from "../composables/useSchedule"
+import { useMobileListDrag } from "../composables/useMobileListDrag"
+import { prefersReducedMobileMotion } from "../utils/mobileGestureContext"
 
 const props = defineProps<{
   date: string
@@ -25,6 +30,7 @@ const props = defineProps<{
   /** Minutes since midnight on today's date; null off-today. */
   nowMinutes?: number | null
   nowDate?: string | null
+  snapshotBlocks?: () => TimeBlock[]
 }>()
 
 const emit = defineEmits<{ "add-here-4a": [payload: { start_time: string; end_time: string }] }>()
@@ -136,6 +142,24 @@ function gapRemaining(key: string): number | null {
   const mode = now.value
   return mode?.mode === "gap" && mode.key === key ? mode.remainingMinutes : null
 }
+
+const undo = inject(ScheduleUndoKey, undefined)
+const { reorderBlocks } = useSchedule(() => props.date)
+const listRootRef = computed<HTMLElement | null>(() => {
+  const raw = listRef.value
+  if (!raw) return null
+  return ("$el" in raw ? raw.$el : raw) as HTMLElement
+})
+const mobileDrag = useMobileListDrag(
+  listRootRef as Ref<HTMLElement | null>,
+  () => props.blocks,
+  () => props.window,
+  () => props.disabled,
+  prefersReducedMobileMotion,
+  reorderBlocks,
+  (action) => { undo?.pushUndo(action) },
+  () => props.snapshotBlocks?.() ?? props.blocks.map((b) => ({ ...b })),
+)
 </script>
 
 <template>
@@ -160,6 +184,13 @@ function gapRemaining(key: string): number | null {
         :categories="categories"
         :now-minutes="nowMinutes ?? null"
         :now="current && current.id === item.row.block.id ? current : null"
+        :dragging="mobileDrag.dragBlockId.value === item.row.block.id"
+        :lift="mobileDrag.liftActive.value && mobileDrag.dragBlockId.value === item.row.block.id"
+        :drag-offset-y="mobileDrag.dragBlockId.value === item.row.block.id ? mobileDrag.fingerOffsetY.value : 0"
+        :shift-y="mobileDrag.neighborOffsetById.value[item.row.block.id] ?? 0"
+        :on-handle-pointer-down="
+          (e, row) => mobileDrag.onHandlePointerDown(e, (item.row as Extract<MobileRow, { kind: 'block' }>).block, row)
+        "
       />
       <MobileGapRow
         v-else
