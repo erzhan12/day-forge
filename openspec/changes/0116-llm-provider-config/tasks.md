@@ -9,9 +9,10 @@ PR 1 (this change) is planning artifacts only. Implementation follows in PRs 2�
 - [x] Unit tests for precedence and singleton
 
 ## PR 3 — OpenRouter provider module
-- [ ] Extract OpenRouter completion client from `service.py`
-- [ ] Wire resolver into `run_chat` / `run_draft` for openrouter path only
-- [ ] `reasoning: {effort}` when effort non-blank; `max_tokens` from resolver
+- [x] Provider-agnostic `JsonCompletionClient` abstraction (`backend/ai/providers/`)
+- [x] `OpenRouterCompletionClient` — `reasoning: {effort}` when effort non-blank; optional `max_tokens` on request
+- [x] Unit tests with mocked HTTP transport for OpenRouter request shape
+- [ ] Wire resolver into `run_chat` / `run_draft` (moved to PR 5 — service still uses `settings` today)
 
 ## PR 4 — Anthropic provider module
 - [ ] Add `anthropic` dependency (≥2.8.0)
@@ -19,6 +20,7 @@ PR 1 (this change) is planning artifacts only. Implementation follows in PRs 2�
 - [ ] Branch on `llm_provider`; `ANTHROPIC_API_KEY` gate
 
 ## PR 5 — Service integration and availability
+- [ ] Wire resolver into `run_chat` / `run_draft`; apply resolved `max_tokens` and reasoning via provider clients
 - [ ] Dual client cache per loop; tighten Anthropic error logging
 - [ ] Update `schedule_view` auto-draft signal for provider-aware key check
 - [ ] Deprecate direct `settings.LLM_MODEL` reads in `service.py`
