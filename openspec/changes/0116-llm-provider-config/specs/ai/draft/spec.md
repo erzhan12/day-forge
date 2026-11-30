@@ -25,3 +25,5 @@ Tests: backend/tests/test_ai_draft_action_cap.py::test_run_draft_uses_draft_time
 #### Scenario: Anthropic omits temperature
 - **WHEN** the resolved provider is Anthropic
 - **THEN** the Messages request does not include `temperature`
+
+Tests: backend/tests/test_ai_provider_transport.py::TestAnthropicDraftTransport::test_model_max_tokens_and_no_temperature_on_wire, backend/tests/test_ai_provider_transport.py::TestAnthropicDraftTransport::test_output_config_effort_on_wire

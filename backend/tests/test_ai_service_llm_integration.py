@@ -5,13 +5,11 @@ from __future__ import annotations
 import datetime
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from ai.llm_config import get_llm_provider_config
 from ai.models import LlmProviderConfig
 from ai.providers import factory as provider_factory
-from ai.providers.anthropic import AnthropicCompletionClient
 from ai.providers.base import JsonCompletionRequest, JsonCompletionResult
 from ai.service import AIUnavailableError
 from ai.service import run_chat as _async_run_chat
@@ -115,49 +113,6 @@ class TestRunDraftResolvedConfig:
 
         assert captured[0].model == "admin-draft-model"
         assert captured[0].max_tokens == 900
-
-    def test_reasoning_effort_on_openrouter_wire(self, user, openrouter_sdk_fake, settings):
-        settings.LLM_API_KEY = "sk-test"
-        row = get_llm_provider_config()
-        row.reasoning_effort = LlmProviderConfig.ReasoningEffort.HIGH
-        row.save()
-        schedule = Schedule.objects.create(user=user, date=datetime.date(2026, 5, 4))
-        template = Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
-
-        run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
-
-        kwargs = openrouter_sdk_fake.calls[0]
-        assert kwargs["extra_body"] == {"reasoning": {"effort": "high"}}
-
-    def test_anthropic_provider_selected(self, user, monkeypatch, settings):
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-        row = get_llm_provider_config()
-        row.llm_provider = LlmProviderConfig.Provider.ANTHROPIC
-        row.draft_model = "claude-sonnet-4-20250514"
-        row.save()
-
-        mock_client = MagicMock(spec=AnthropicCompletionClient)
-        mock_client.complete_json = AsyncMock(
-            return_value=JsonCompletionResult(
-                content=json.dumps({"actions": [], "explanation": "anthropic"}),
-            )
-        )
-        provided: list[str] = []
-
-        def _factory(provider):
-            provided.append(provider)
-            return mock_client
-
-        monkeypatch.setattr("ai.providers.factory.completion_client_for_provider", _factory)
-        schedule = Schedule.objects.create(user=user, date=datetime.date(2026, 5, 4))
-        template = Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
-
-        run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
-
-        assert provided == [LlmProviderConfig.Provider.ANTHROPIC]
-        mock_client.complete_json.assert_awaited_once()
-        req = mock_client.complete_json.await_args.args[0]
-        assert req.model == "claude-sonnet-4-20250514"
 
     def test_unavailable_without_anthropic_key(self, user, monkeypatch, settings):
         row = get_llm_provider_config()

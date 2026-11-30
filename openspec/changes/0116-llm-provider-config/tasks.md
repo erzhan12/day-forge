@@ -26,9 +26,9 @@ PR 1 (this change) is planning artifacts only. Implementation follows in PRs 2�
 - [x] Deprecate direct `settings.LLM_MODEL` reads in `service.py`
 
 ## PR 6 — Transport-level tests
-- [ ] `test_ai_provider_transport.py` (respx / mocked HTTP) for both providers
-- [ ] `test_llm_provider_config.py` for admin precedence
-- [ ] Refresh or narrow `_get_client` fakes where redundant
+- [x] `test_ai_provider_transport.py` (respx / mocked HTTP) for both providers
+- [x] `test_llm_provider_config.py` for admin precedence
+- [x] Refresh or narrow `_get_client` fakes where redundant
 
 ## PR 7 — Docs and deploy
 - [ ] README, `.env.example`, `deployment/README.md`, optional `ANTHROPIC_API_KEY` in deploy workflow
