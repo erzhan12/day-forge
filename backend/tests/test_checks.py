@@ -52,6 +52,18 @@ class TestLocmemCacheProductionError:
         ):
             assert error_locmem_cache_with_ai_in_production(app_configs=None) == []
 
+    def test_fires_when_only_anthropic_key_set(self, monkeypatch):
+        """Anthropic-only AI must still trip the cache guard."""
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        with override_settings(
+            DEBUG=False,
+            LLM_API_KEY="",
+            CACHES={"default": {"BACKEND": LOCMEM}},
+        ):
+            errors = error_locmem_cache_with_ai_in_production(app_configs=None)
+        assert len(errors) == 1
+        assert errors[0].id == "ai.E001"
+
     def test_silent_on_shared_cache_backend(self):
         """Genuinely-shared, atomic backends (Redis / Memcached) are
         silent; only ineffective backends (LocMem / FileBased / Dummy)

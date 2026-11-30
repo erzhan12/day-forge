@@ -203,7 +203,7 @@ def schedule_view(request, date):
     try:
         api_key_set = provider_api_key_configured(resolve_llm_config("draft"))
     except ValueError:
-        api_key_set = bool(settings.LLM_API_KEY and settings.LLM_API_KEY.strip())
+        api_key_set = False
 
     return inertia_render(
         request,

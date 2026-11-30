@@ -216,6 +216,42 @@ class TestRunChatResolvedConfig:
         assert captured[0].max_tokens == 256
 
 
+class TestConfigResolutionErrors:
+    def test_invalid_env_timeout_raises_unavailable_on_draft(
+        self, user, monkeypatch, settings
+    ):
+        settings.LLM_API_KEY = "sk-test"
+        monkeypatch.setenv("LLM_DRAFT_REQUEST_TIMEOUT", "not-a-number")
+        schedule = Schedule.objects.create(user=user, date=datetime.date(2026, 5, 4))
+        template = Template.objects.create(user=user, name="WD", type="weekday", blocks=[])
+
+        with pytest.raises(AIUnavailableError, match="invalid"):
+            run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
+
+    def test_invalid_reasoning_effort_raises_unavailable_on_chat(
+        self, user, openrouter_sdk_fake, monkeypatch
+    ):
+        row = get_llm_provider_config()
+        row.reasoning_effort = "ultra"
+        row.save()
+        from schedules.window import DEFAULT_WINDOW
+
+        schedule = SimpleNamespace(
+            date=datetime.date(2026, 4, 18),
+            _categories=[],
+            _schedule_window=DEFAULT_WINDOW,
+            _default_block_gap_minutes=10,
+        )
+        with pytest.raises(AIUnavailableError, match="invalid"):
+            run_chat(
+                [{"role": "user", "content": "add Gym"}],
+                schedule,
+                [],
+                [],
+                datetime.datetime(2026, 4, 18, 9, 0),
+            )
+
+
 class TestJsonClientCachePerLoop:
     def test_same_loop_reuses_completion_wrapper(self, monkeypatch):
         from ai import service

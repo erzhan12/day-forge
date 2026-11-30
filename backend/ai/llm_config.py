@@ -122,6 +122,13 @@ def provider_api_key_configured(config: ResolvedLlmConfig) -> bool:
     return _non_blank(getattr(settings, "LLM_API_KEY", ""))
 
 
+def any_llm_provider_key_configured() -> bool:
+    """Return whether any provider API key is present (startup checks; no DB)."""
+    if _non_blank(getattr(settings, "LLM_API_KEY", "")):
+        return True
+    return _non_blank(os.environ.get("ANTHROPIC_API_KEY", ""))
+
+
 def resolve_llm_config(purpose: Purpose) -> ResolvedLlmConfig:
     """Merge admin, env, and code defaults for chat or draft."""
     row = get_llm_provider_config()

@@ -53,7 +53,12 @@ from templates_mgr.preference_defaults import DEFAULT_BLOCK_GAP_MINUTES
 
 from ai.category_resolution import UnresolvedCategory, normalize_action_categories
 from ai.implicit_add import apply_implicit_add, has_explicit_add_command
-from ai.llm_config import Purpose, provider_api_key_configured, resolve_llm_config
+from ai.llm_config import (
+    Purpose,
+    ResolvedLlmConfig,
+    provider_api_key_configured,
+    resolve_llm_config,
+)
 from ai.pending_intents import validate_items
 from ai.prompts import (
     _DEFAULT_CATEGORIES,
@@ -256,18 +261,26 @@ def _get_json_completion_client(provider: str):
     return client
 
 
-def _raise_if_ai_unavailable(config) -> None:
+def _raise_if_ai_unavailable(config: ResolvedLlmConfig) -> None:
     if not provider_api_key_configured(config):
         raise AIUnavailableError(f"{config.required_api_key_env} is not configured")
 
 
+async def _resolve_config_or_fail(purpose: Purpose) -> ResolvedLlmConfig:
+    try:
+        config = await sync_to_async(resolve_llm_config, thread_sensitive=True)(purpose)
+    except ValueError:
+        logger.warning("LLM config resolution failed for purpose=%s", purpose)
+        raise AIUnavailableError("LLM configuration is invalid") from None
+    _raise_if_ai_unavailable(config)
+    return config
+
+
 async def _complete_llm_json(
-    purpose: Purpose,
+    config: ResolvedLlmConfig,
     messages: list[dict[str, str]],
 ) -> str:
-    """Resolve config, gate on API key, and return assistant text from the provider."""
-    config = await sync_to_async(resolve_llm_config, thread_sensitive=True)(purpose)
-    _raise_if_ai_unavailable(config)
+    """Call the provider for one JSON completion using a resolved config."""
     client = _get_json_completion_client(config.provider)
     request = JsonCompletionRequest(
         model=config.model,
@@ -310,6 +323,7 @@ async def run_draft(
     additionally rejects any non-``add`` action.
     """
     categories = categories if categories is not None else getattr(schedule, "_categories", None)
+    config = await _resolve_config_or_fail("draft")
 
     user_message = build_draft_user_message(schedule, template, history_schedules, rules, now)
     # Optional capture for the Phase 6 Test 7 e2e script. Overwrites the
@@ -354,7 +368,7 @@ async def run_draft(
         },
         {"role": "user", "content": user_message},
     ]
-    raw = await _complete_llm_json("draft", draft_messages)
+    raw = await _complete_llm_json(config, draft_messages)
 
     try:
         parsed = json.loads(raw)
@@ -421,6 +435,7 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
     ``assistant`` turn that biases the model into destructive actions.
     """
     categories = categories if categories is not None else getattr(schedule, "_categories", None)
+    config = await _resolve_config_or_fail("chat")
 
     # The view layer is responsible for full validation; treat anything
     # malformed reaching this far as an internal contract violation rather
@@ -496,7 +511,7 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
         {"role": "user", "content": llm_latest_user_turn},
     ]
 
-    raw = await _complete_llm_json("chat", chat_messages)
+    raw = await _complete_llm_json(config, chat_messages)
 
     try:
         parsed = json.loads(raw)

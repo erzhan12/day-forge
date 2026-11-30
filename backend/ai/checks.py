@@ -9,6 +9,8 @@ that would otherwise ship with a trivially bypassable per-user rate limit.
 from django.conf import settings
 from django.core.checks import Error, register
 
+from ai.llm_config import any_llm_provider_key_configured
+
 # Cache backends that cannot back a correct cross-worker rate limiter.
 # LocMemCache and DummyCache are per-process (each worker has its own
 # store, or no store at all); FileBasedCache is shared on disk but its
@@ -50,7 +52,7 @@ def error_locmem_cache_with_ai_in_production(app_configs, **kwargs):
     the system-check id and its ``test_checks.py`` references.
     """
     errors = []
-    if not settings.LLM_API_KEY or not settings.LLM_API_KEY.strip():
+    if not any_llm_provider_key_configured():
         return errors
     backend = settings.CACHES.get("default", {}).get("BACKEND", "")
     if backend in _INEFFECTIVE_CACHE_BACKENDS:
@@ -58,7 +60,7 @@ def error_locmem_cache_with_ai_in_production(app_configs, **kwargs):
             Error(
                 "AI rate limiters (ai_draft_rl / ai_chat_rl) "
                 f"are configured with an ineffective cache backend ({backend}) "
-                "while LLM_API_KEY is set. LocMemCache and DummyCache are "
+                "while an LLM provider API key is set. LocMemCache and DummyCache are "
                 "per-process; FileBasedCache has no atomic cross-worker incr. "
                 "On any of them each bucket's effective limit becomes its "
                 "configured value × worker_count and can be bypassed at will.",
