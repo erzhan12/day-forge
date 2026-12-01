@@ -4,7 +4,7 @@ Guidance for coding agents working in Day Forge. Read `tasks/lessons.md` at the 
 
 ## Current project
 
-Day Forge runs on Django 5 and Python 3.14 with SQLite and `uv`. The frontend uses Vue 3, TypeScript, Inertia.js, and Vite. Production runs the Django ASGI app with uvicorn; see `deployment/README.md` for the deployment runbook.
+Day Forge runs on Django 5 and Python 3.14 with SQLite and `uv`. The frontend uses Vue 3, TypeScript, Inertia.js, and Vite. Production runs the Django ASGI app with uvicorn; see `deployment/README.md` for the deployment runbook. Redis is required whenever AI is enabled, including local development. Preserve the startup checks and provider/privacy guards described in the matching rule file and README.
 
 ## Commands
 
@@ -18,7 +18,7 @@ From the repository root:
 - Run local application checks: `make check`. This runs backend lint and tests, `npm run type-check`, frontend tests, and `make spec-check` (OpenSpec strict validation plus anchor check; needs the `openspec` 2.0.0 CLI).
 - Build production frontend assets: `make frontend-build`.
 
-The reusable PR/deploy workflow in `.github/workflows/ci.yml` also runs `npm audit --omit=dev --audit-level=high`, a production build, and a deployment SSH pinning check. See `README.md` for local equivalents. Playwright smoke scripts may contact external services; read `frontend/scripts/playwright/README.md` before running them.
+The reusable PR/deploy workflow in `.github/workflows/ci.yml` also runs `npm audit --omit=dev --audit-level=high`, a production build, and a deployment SSH pinning check. See `README.md` for local equivalents. Playwright smoke scripts may contact external services; read `frontend/scripts/playwright/README.md` before running them. They share test-user rate limits and run serially.
 
 ## Current architecture
 
@@ -52,4 +52,14 @@ Development rules live in `.claude/rules/`. Codex does not load them by path, so
 | Playwright smoke, seeders, SQLite lock tests | `.claude/rules/testing.md` |
 | Environment variables, legal pages, key-rotation notes | `.claude/rules/project.md` |
 
-Add new pitfalls to the matching rule file; [RULES.md](RULES.md) is only the index.
+Add new pitfalls to the matching rule file; [RULES.md](RULES.md) is only the index. Historical decisions are in [docs/archive/RULES_HISTORY.md](docs/archive/RULES_HISTORY.md). Files with `paths:` load automatically in Claude Code for matching files; `workflow.md` is always loaded.
+
+## Workflow
+
+Define the task, research the code and the matching rule file, then present a plan and get confirmation before changing code. When you learn a pitfall or a non-obvious contract, add it briefly (with file paths) to the matching `.claude/rules/<area>.md` file and remove rules that no longer apply.
+
+## Linear (team YER)
+
+- Before starting work, find the matching Linear issue (Linear MCP); if none exists for non-trivial work, create one in this repository's Linear project.
+- Branch name = the issue's `gitBranchName` (contains `yer-NNN`), or put `YER-NNN` in the branch name; put `YER-NNN` in the PR title. PR body: `Fixes YER-NNN` when the PR finishes it, `Refs YER-NNN` when partial.
+- Review findings deferred instead of fixed (P2/P3, "only in the list", follow-ups): create a Linear issue in the same project (Backlog, short problem + where in code + link to the PR comment) and name its key in the report.
