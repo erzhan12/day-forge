@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils"
 import { reactive, ref, type Ref } from "vue"
 import { makeCategories } from "./helpers/schedule"
+import { getCategoryColor } from "../src/utils/categoryColors"
 
 vi.mock("@inertiajs/vue3", () => ({
   router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn() },
@@ -281,8 +282,9 @@ describe("Schedule.vue focus indicator", () => {
     installFakePip(makeFakeWindow()) // → supported=true, label "Show indicator"
     mountPage([makeBlock()])
     await flushPromises()
-    expect(wrapper!.find(".show-indicator-btn").exists()).toBe(true)
-    expect(wrapper!.text()).toContain("Show indicator")
+    const btn = wrapper!.find(".show-indicator-btn")
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes("aria-label")).toBe("Show indicator (⌥I)")
   })
 
   it("Hide explicitly closes and clears intent, then Show opens again", async () => {
@@ -291,19 +293,25 @@ describe("Schedule.vue focus indicator", () => {
     mountPage([makeBlock()])
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
-    expect(wrapper!.text()).toContain("Hide indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Hide indicator (⌥I)",
+    )
     expect(readFocusIndicatorShouldBeOpen()).toBe(true)
 
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
     expect(win.close).toHaveBeenCalledTimes(1)
     expect(readFocusIndicatorShouldBeOpen()).toBe(false)
-    expect(wrapper!.text()).toContain("Show indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Show indicator (⌥I)",
+    )
 
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
     expect(requestWindow).toHaveBeenCalledTimes(2)
-    expect(wrapper!.text()).toContain("Hide indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Hide indicator (⌥I)",
+    )
   })
 
   it("puts no control inside the PiP document — the chrome and Hide own dismissal", async () => {
@@ -312,7 +320,9 @@ describe("Schedule.vue focus indicator", () => {
     mountPage([makeBlock()])
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
-    expect(wrapper!.text()).toContain("Hide indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Hide indicator (⌥I)",
+    )
 
     // 0079 dropped the in-PiP X: the window's own close button (pagehide, a
     // restorable non-intent close) and the header Hide are the two ways out.
@@ -334,7 +344,9 @@ describe("Schedule.vue focus indicator", () => {
     // Chrome closed the window, but it stays restorable — intent preserved,
     // header back to Show so one click reopens it.
     expect(readFocusIndicatorShouldBeOpen()).toBe(true)
-    expect(wrapper!.text()).toContain("Show indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Show indicator (⌥I)",
+    )
   })
 
   it("surfaces a PiP open failure beside the header control", async () => {
@@ -395,6 +407,27 @@ describe("Schedule.vue focus indicator", () => {
     const style = win.document.querySelector(".fi-rail")?.getAttribute("style")
     expect(style).toContain("#E11D48")
     expect(style).not.toContain("#3B82F6")
+  })
+
+  it("paints the rail with the same getCategoryColor hex the timeline uses", async () => {
+    const win = makeFakeWindow()
+    installFakePip(win)
+    const categories = makeCategories()
+    const expected = getCategoryColor("personal", undefined, categories)
+    expect(expected).toBe("#8B5CF6")
+    mountPage(
+      [makeBlock({ category: "personal", title: "Weekly planning with the team" })],
+      "2026-08-12",
+      categories,
+    )
+    await flushPromises()
+    await vm().focusIndicator.open()
+    await flushPromises()
+    const rail = win.document.querySelector(".fi-rail")?.getAttribute("style") ?? ""
+    const fill = win.document.querySelector(".fi-fill")?.getAttribute("style") ?? ""
+    expect(rail).toContain(expected)
+    expect(fill).toContain(expected)
+    expect(rail).not.toMatch(/#34d399|#10B981|#059669/i)
   })
 
   it("counts the active block down as the clock advances", async () => {
@@ -625,7 +658,7 @@ describe("Schedule.vue focus indicator", () => {
     expect(win.document.body.textContent).not.toContain("Deep work")
   })
 
-  it("switches pause → active at the block boundary, keeping the two-row frame", async () => {
+  it("switches pause → active at the block boundary, keeping the one-line frame", async () => {
     const win = makeFakeWindow()
     installFakePip(win)
     nowMinutes.value = 600
@@ -634,7 +667,7 @@ describe("Schedule.vue focus indicator", () => {
     await vm().focusIndicator.open()
     await flushPromises()
     expect(win.document.body.textContent).toContain("Pause")
-    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(2)
+    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(1)
 
     nowMinutes.value = 660
     await flushPromises()
@@ -644,7 +677,7 @@ describe("Schedule.vue focus indicator", () => {
     expect(win.document.body.textContent).toContain("Deep work")
     expect(win.document.body.textContent).not.toContain("Pause")
     expect(win.document.querySelector(".fi-rail")).not.toBeNull()
-    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(2)
+    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(1)
   })
 
   it("updates an open gap indicator when effective blocks change", async () => {

@@ -199,7 +199,7 @@ Enforced: frontend/src/composables/useFocusIndicator.ts::useFocusIndicator
 - **WHEN** the API is absent
 - **THEN** open is a no-op and the header button is disabled as unsupported
 
-Tests: frontend/tests/useFocusIndicator.test.ts::useFocusIndicator::reports supported=false and open() is a non-throwing no-op when the API is absent, frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::is disabled with a concise explanation when unsupported
+Tests: frontend/tests/useFocusIndicator.test.ts::useFocusIndicator::reports supported=false and open() is a non-throwing no-op when the API is absent, frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::renders nothing when unsupported
 
 #### Scenario: Double click
 - **WHEN** open is called again while the first request is pending

@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { mount } from "@vue/test-utils"
+import { nextTick } from "vue"
 import FocusIndicatorView from "../src/components/FocusIndicatorView.vue"
 
 // Sentinels that must still NEVER appear in the PiP view. The block title is
@@ -40,9 +41,9 @@ describe("FocusIndicatorView — frame", () => {
     },
     { name: "day finished", props: { active: false, dayFinished: true } },
     { name: "neutral", props: { active: false } },
-  ])("renders exactly two rows and one track in the $name state", ({ props }) => {
+  ])("renders one head row and one track in the $name state", ({ props }) => {
     const w = mountView(props)
-    expect(w.findAll(".fi-row")).toHaveLength(2)
+    expect(w.findAll(".fi-row")).toHaveLength(1)
     expect(w.findAll(".fi-track")).toHaveLength(1)
   })
 
@@ -77,14 +78,16 @@ describe("FocusIndicatorView — frame", () => {
 })
 
 describe("FocusIndicatorView — active state", () => {
-  it("renders an accessible progressbar carrying the elapsed percent", () => {
+  it("renders an accessible progressbar carrying the elapsed percent", async () => {
     const w = mountView({ active: true, progressPercent: 42 })
     const bar = w.find('[role="progressbar"]')
     expect(bar.exists()).toBe(true)
     expect(bar.attributes("aria-valuemin")).toBe("0")
     expect(bar.attributes("aria-valuemax")).toBe("100")
     expect(bar.attributes("aria-valuenow")).toBe("42")
-    expect(w.find(".fi-fill").attributes("style")).toContain("width: 42%")
+    await nextTick()
+    expect(w.find(".fi-fill").attributes("style")).toContain("scaleX(0.42)")
+    expect(w.find(".fi-fill").attributes("style") ?? "").not.toMatch(/width:\s*42%/)
   })
 
   it("shows the block title and the timeline's remaining-minutes copy", () => {
@@ -98,17 +101,39 @@ describe("FocusIndicatorView — active state", () => {
     expect(mountView({ active: true, remainingMinutes: 90 }).find(".fi-remaining").text()).toBe("1h 30m left")
   })
 
+  it.each([
+    [30, "30m left"],
+    [60, "1h left"],
+    [65, "1h 5m left"],
+  ])("formats remaining minutes %s as %s", (minutes, expected) => {
+    expect(
+      mountView({ active: true, remainingMinutes: minutes }).find(".fi-remaining").text(),
+    ).toBe(expected)
+  })
+
+  it("keeps remaining copy when the title is long", () => {
+    const w = mountView({
+      active: true,
+      blockTitle: "Weekly planning with the team",
+      remainingMinutes: 30,
+    })
+    expect(w.find(".fi-title").text()).toBe("Weekly planning with the team")
+    expect(w.find(".fi-remaining").text()).toBe("30m left")
+  })
+
   it("paints the rail and the fill in the category colour", () => {
     const w = mountView({ active: true, categoryColor: SENTINEL_CATEGORY_COLOR })
     expect(w.find(".fi-rail").attributes("style")).toContain(SENTINEL_CATEGORY_COLOR)
     expect(w.find(".fi-fill").attributes("style")).toContain(SENTINEL_CATEGORY_COLOR)
+    expect(w.find(".fi-rail").attributes("style") ?? "").not.toMatch(/box-shadow/i)
     // The raw category slug is a colour here, never a label.
     expect(w.text()).not.toContain("work")
   })
 
   it("falls back to the neutral grey when no category colour is supplied", () => {
     const w = mountView({ active: true, categoryColor: null })
-    expect(w.find(".fi-rail").attributes("style")).toContain("#8E9299")
+    expect(w.find(".fi-rail").attributes("style")).toContain("#9CA3AF")
+    expect(w.find(".fi-fill").attributes("style")).toContain("#9CA3AF")
   })
 
   it.each(["", "   "])("renders Untitled for an empty block title", (blockTitle) => {
@@ -170,7 +195,7 @@ describe("FocusIndicatorView — pause state", () => {
     expect(w.find(".fi-next-remaining").text()).toBe("1h 15m left")
   })
 
-  it("renders a dashed track whose fill tracks the elapsed pause", () => {
+  it("renders a dashed track whose fill tracks the elapsed pause", async () => {
     const w = mountPause({ pausePercent: 30 })
     const track = w.find(".fi-track")
     expect(track.classes()).toContain("fi-track--dashed")
@@ -178,7 +203,8 @@ describe("FocusIndicatorView — pause state", () => {
     expect(track.attributes("aria-valuenow")).toBe("30")
     const fill = w.find(".fi-fill")
     expect(fill.classes()).toContain("fi-fill--pause")
-    expect(fill.attributes("style")).toContain("width: 30%")
+    await nextTick()
+    expect(fill.attributes("style")).toContain("scaleX(0.3)")
   })
 
   it("keeps the dashed track decorative when the pause has no measurable origin", () => {
@@ -196,8 +222,8 @@ describe("FocusIndicatorView — pause state", () => {
     const w = mountPause({ categoryColor: SENTINEL_CATEGORY_COLOR })
     expect(w.html()).not.toContain(SENTINEL_CATEGORY_COLOR)
     expect(w.find(".fi-rail").exists()).toBe(false)
-    // #ECEAE6 is the in-block foreground and must not leak into a pause.
-    expect(w.html()).not.toContain("#ECEAE6")
+    // #E5E7EB is the in-block foreground and must not leak into a pause.
+    expect(w.html()).not.toContain("#E5E7EB")
   })
 
   it.each(["", "   "])("renders Untitled for an empty next title", (nextBlockTitle) => {
