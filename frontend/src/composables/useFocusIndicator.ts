@@ -1,8 +1,9 @@
 import { computed, type App, type Component, createApp, getCurrentInstance, h, onUnmounted, ref } from "vue"
 import { clearFocusIndicatorShouldBeOpen, readFocusIndicatorShouldBeOpen, writeFocusIndicatorShouldBeOpen } from "../utils/focusIndicatorStorage"
 
-const PIP_WIDTH = 280
-const PIP_HEIGHT = 60
+// Chromium desktop Document PiP minimum (kMinWindowSize). Feature 0120 / SPEC §12.
+export const PIP_WIDTH = 240
+export const PIP_HEIGHT = 52
 // Generic, block-agnostic — never the block title. 0079 un-privated the title
 // in the PiP *body*; `document.title` stays block-agnostic in every state.
 const PIP_TITLE = "Focus"
@@ -12,18 +13,17 @@ const PIP_OPEN_ERROR_DURATION_MS = 5_000
 // The PiP document is a separate Document with no app stylesheet. Inject the
 // view's layout rules here rather than cloning app.css — Vue scoped CSS never
 // reaches a foreign Document.
-// Feature 0079: a fixed dark frame rather than the system Canvas/CanvasText
-// pair, so the in-block and in-pause states read as one designed object. The
-// two fonts are named with a system fallback — the app ships no webfont, and a
-// PiP document must not reach out to a third-party CDN on open.
+// Feature 0120: a one-line Dark 4a capsule (240x52). Fonts stay named with a
+// system fallback — the app ships no webfont, and a PiP document must not
+// reach out to a third-party CDN on open.
 const PIP_FONT_BODY = `"Public Sans", system-ui, -apple-system, sans-serif`
 const PIP_FONT_MONO = `"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace`
-// No pure white, no pure black anywhere.
-const PIP_INK = "#ECEAE6"
-const PIP_MUTED = "#8E9299"
-const PIP_SURFACE = "#17181A"
-const PIP_BORDER = "#2A2D31"
-const PIP_DASH = "#3A3E44"
+// Dark 4a capsule tokens. No pure white, no pure black anywhere.
+const PIP_INK = "#E5E7EB"
+const PIP_MUTED = "#9CA3AF"
+const PIP_SURFACE = "#232428"
+const PIP_BORDER = "#34363B"
+const PIP_DASH = "#4B4F55"
 
 const PIP_STYLES = `
   :root { color-scheme: dark; }
@@ -31,18 +31,17 @@ const PIP_STYLES = `
   body { color: ${PIP_INK}; }
   .fi-root { width: 100%; height: 100%; flex: 1; min-width: 0; display: flex; align-items: stretch; background: ${PIP_SURFACE}; }
   .focus-indicator {
+    position: relative;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 9px;
     width: 100%;
+    height: 100%;
     box-sizing: border-box;
-    /* The window stays 280x60, tighter than the 320x64 mock, so the padding
-       comes down from 12px/14px to keep both rows and the gap unclipped. */
-    padding: 9px 11px;
+    padding: 0 10px 2px;
     background: ${PIP_SURFACE};
     border: 1px solid ${PIP_BORDER};
-    border-radius: 12px;
+    border-radius: 10px;
     font-family: ${PIP_FONT_BODY};
   }
   .fi-row--head {
@@ -50,6 +49,8 @@ const PIP_STYLES = `
     align-items: center;
     gap: 8px;
     min-width: 0;
+    min-height: 0;
+    flex: 1;
   }
   .fi-spacer { flex: 1; min-width: 0; }
   .fi-rail {
@@ -57,9 +58,9 @@ const PIP_STYLES = `
     width: 3px;
     height: 14px;
     border-radius: 2px;
-    transition: background 200ms ease, box-shadow 200ms ease;
   }
   .fi-title {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -72,7 +73,7 @@ const PIP_STYLES = `
     flex: none;
     font-family: ${PIP_FONT_MONO};
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: ${PIP_INK};
@@ -98,6 +99,7 @@ const PIP_STYLES = `
     color: ${PIP_MUTED};
   }
   .fi-next-title {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -110,16 +112,19 @@ const PIP_STYLES = `
     flex: none;
     font-family: ${PIP_FONT_MONO};
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: ${PIP_MUTED};
   }
-  .fi-row--track { display: block; }
   .fi-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: 100%;
-    height: 5px;
-    border-radius: 3px;
+    height: 2px;
+    border-radius: 0 0 9px 9px;
     background: ${PIP_BORDER};
     overflow: hidden;
   }
@@ -128,7 +133,9 @@ const PIP_STYLES = `
   }
   .fi-fill {
     height: 100%;
-    transition: width 200ms ease, background 200ms ease;
+    width: 100%;
+    transform: scaleX(0);
+    transform-origin: left center;
   }
   .fi-fill--pause { background: ${PIP_MUTED}; }
   .focus-indicator[data-state="error"] {

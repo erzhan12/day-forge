@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { flushPromises } from "@vue/test-utils"
 import { defineComponent, h, nextTick, ref } from "vue"
-import { useFocusIndicator } from "../src/composables/useFocusIndicator"
+import { PIP_HEIGHT, PIP_WIDTH, useFocusIndicator } from "../src/composables/useFocusIndicator"
 import FocusIndicatorView from "../src/components/FocusIndicatorView.vue"
 import {
   clearFocusIndicatorShouldBeOpen,
@@ -113,6 +113,16 @@ describe("useFocusIndicator", () => {
     expect(fi.supported).toBe(false)
     await expect(fi.open()).resolves.toBeUndefined()
     expect(fi.isOpen.value).toBe(false)
+  })
+
+  it("requests a 240x52 window from PIP_WIDTH and PIP_HEIGHT", async () => {
+    const requestWindow = installFakePip()
+    const fi = useFocusIndicator({ component: Probe, props: () => ({ value: 0 }) })
+    await fi.open()
+    expect(PIP_WIDTH).toBe(240)
+    expect(PIP_HEIGHT).toBe(52)
+    expect(requestWindow).toHaveBeenCalledWith({ width: 240, height: 52 })
+    fi.cleanup()
   })
 
   it("open() creates exactly one window; a second call while pending does not re-request", async () => {
@@ -384,13 +394,15 @@ describe("useFocusIndicator", () => {
       .join("\n")
 
     expect(css).toMatch(/\.fi-track/)
-    expect(css).toMatch(/height:\s*5px/)
+    expect(css).toMatch(/height:\s*2px/)
     expect(css).toMatch(/\.fi-fill/)
+    expect(css).toMatch(/transform-origin:\s*left/)
     expect(css).toMatch(/\.fi-remaining/)
     expect(css).toMatch(/tabular-nums/)
-    // 0079: a fixed dark frame, no pure black and no pure white.
-    expect(css).toMatch(/#17181A/i)
-    expect(css).toMatch(/#2A2D31/i)
+    // 0120: Dark 4a capsule, no pure black and no pure white.
+    expect(css).toMatch(/#232428/i)
+    expect(css).toMatch(/#34363B/i)
+    expect(css).toMatch(/#E5E7EB/i)
     // `white-space` is a property name, not a colour — match values only.
     expect(css).not.toMatch(/#fff\b|#ffffff\b|:\s*white\b/i)
     expect(css).not.toMatch(/#000\b|#000000\b|:\s*black\b/i)
@@ -398,8 +410,8 @@ describe("useFocusIndicator", () => {
     expect(css).toMatch(/"Public Sans"/)
     expect(css).toMatch(/"IBM Plex Mono"/)
     expect(css).toMatch(/ui-monospace|monospace/)
-    // 200ms state transition, disabled under reduced motion.
-    expect(css).toMatch(/transition:[^;]*200ms/)
+    expect(css).not.toMatch(/\.fi-fill\s*\{[^}]*transition:[^;}]*width/)
+    expect(css).not.toMatch(/\.fi-fill\s*\{[^}]*transition:[^;}]*200ms/)
     expect(css).toMatch(/prefers-reduced-motion/)
     // 0049: inject a dedicated sheet — do not clone app.css (imports or filename).
     expect(css).not.toMatch(/\.time-block/)
@@ -408,8 +420,9 @@ describe("useFocusIndicator", () => {
 
     expect(win.document.querySelector(".fi-track")).not.toBeNull()
     expect(win.document.querySelector(".fi-complete")).toBeNull()
+    await nextTick()
     expect(win.document.querySelector(".fi-fill")?.getAttribute("style")).toContain(
-      "83%",
+      "scaleX(0.83)",
     )
     fi.cleanup()
   })

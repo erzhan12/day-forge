@@ -48,6 +48,9 @@ function navigate(date: string) {
 
 <style scoped>
 .date-navigator {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -55,6 +58,7 @@ function navigate(date: string) {
   gap: 8px;
   padding: 16px;
   background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
 }
 
 .nav-btn {
@@ -128,5 +132,10 @@ function navigate(date: string) {
 /* Dark 4a text floor (feature 0106): nothing below 13 px. */
 html[data-theme="dark_4a"] .today-btn {
   font-size: 13px;
+}
+
+html[data-theme="dark_4a"] .date-navigator {
+  background: #1b1d20;
+  border-bottom-color: #34363b;
 }
 </style>

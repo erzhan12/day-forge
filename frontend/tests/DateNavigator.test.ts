@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { mount } from "@vue/test-utils"
 
@@ -28,5 +30,17 @@ describe("DateNavigator", () => {
     expect(visit).toHaveBeenLastCalledWith("/schedule/2026-03-09/")
     await wrapper.findAll(".nav-btn")[0].trigger("click")
     expect(visit).toHaveBeenLastCalledWith("/schedule/2026-03-07/")
+  })
+
+  it("sticks to the top of the schedule column", () => {
+    const src = readFileSync(
+      resolve(__dirname, "../src/components/DateNavigator.vue"),
+      "utf8",
+    )
+    expect(src).toMatch(/position:\s*sticky/)
+    expect(src).toMatch(/top:\s*0/)
+    expect(src).toMatch(/z-index:\s*20/)
+    expect(src).toMatch(/#1b1d20/i)
+    expect(src).toMatch(/#34363b/i)
   })
 })

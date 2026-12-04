@@ -110,7 +110,7 @@ const Consumer = defineComponent({
 
 const BLUE = "#3B82F6"
 const ROSE = "#E11D48"
-// jsdom normalises `background` to rgb(); only the rail's box-shadow keeps the hex.
+// jsdom normalises `background` to rgb(); `--fi-accent` keeps the source hex.
 const BLUE_RGB = "rgb(59, 130, 246)"
 const ROSE_RGB = "rgb(225, 29, 72)"
 

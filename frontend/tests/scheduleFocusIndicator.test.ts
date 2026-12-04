@@ -281,8 +281,9 @@ describe("Schedule.vue focus indicator", () => {
     installFakePip(makeFakeWindow()) // → supported=true, label "Show indicator"
     mountPage([makeBlock()])
     await flushPromises()
-    expect(wrapper!.find(".show-indicator-btn").exists()).toBe(true)
-    expect(wrapper!.text()).toContain("Show indicator")
+    const btn = wrapper!.find(".show-indicator-btn")
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes("aria-label")).toBe("Show indicator (⌥I)")
   })
 
   it("Hide explicitly closes and clears intent, then Show opens again", async () => {
@@ -291,19 +292,25 @@ describe("Schedule.vue focus indicator", () => {
     mountPage([makeBlock()])
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
-    expect(wrapper!.text()).toContain("Hide indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Hide indicator (⌥I)",
+    )
     expect(readFocusIndicatorShouldBeOpen()).toBe(true)
 
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
     expect(win.close).toHaveBeenCalledTimes(1)
     expect(readFocusIndicatorShouldBeOpen()).toBe(false)
-    expect(wrapper!.text()).toContain("Show indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Show indicator (⌥I)",
+    )
 
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
     expect(requestWindow).toHaveBeenCalledTimes(2)
-    expect(wrapper!.text()).toContain("Hide indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Hide indicator (⌥I)",
+    )
   })
 
   it("puts no control inside the PiP document — the chrome and Hide own dismissal", async () => {
@@ -312,7 +319,9 @@ describe("Schedule.vue focus indicator", () => {
     mountPage([makeBlock()])
     await wrapper!.get(".show-indicator-btn").trigger("click")
     await flushPromises()
-    expect(wrapper!.text()).toContain("Hide indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Hide indicator (⌥I)",
+    )
 
     // 0079 dropped the in-PiP X: the window's own close button (pagehide, a
     // restorable non-intent close) and the header Hide are the two ways out.
@@ -334,7 +343,9 @@ describe("Schedule.vue focus indicator", () => {
     // Chrome closed the window, but it stays restorable — intent preserved,
     // header back to Show so one click reopens it.
     expect(readFocusIndicatorShouldBeOpen()).toBe(true)
-    expect(wrapper!.text()).toContain("Show indicator")
+    expect(wrapper!.get(".show-indicator-btn").attributes("aria-label")).toBe(
+      "Show indicator (⌥I)",
+    )
   })
 
   it("surfaces a PiP open failure beside the header control", async () => {
@@ -625,7 +636,7 @@ describe("Schedule.vue focus indicator", () => {
     expect(win.document.body.textContent).not.toContain("Deep work")
   })
 
-  it("switches pause → active at the block boundary, keeping the two-row frame", async () => {
+  it("switches pause → active at the block boundary, keeping the one-line frame", async () => {
     const win = makeFakeWindow()
     installFakePip(win)
     nowMinutes.value = 600
@@ -634,7 +645,7 @@ describe("Schedule.vue focus indicator", () => {
     await vm().focusIndicator.open()
     await flushPromises()
     expect(win.document.body.textContent).toContain("Pause")
-    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(2)
+    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(1)
 
     nowMinutes.value = 660
     await flushPromises()
@@ -644,7 +655,7 @@ describe("Schedule.vue focus indicator", () => {
     expect(win.document.body.textContent).toContain("Deep work")
     expect(win.document.body.textContent).not.toContain("Pause")
     expect(win.document.querySelector(".fi-rail")).not.toBeNull()
-    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(2)
+    expect(win.document.querySelectorAll(".fi-row")).toHaveLength(1)
   })
 
   it("updates an open gap indicator when effective blocks change", async () => {
