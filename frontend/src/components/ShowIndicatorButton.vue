@@ -35,7 +35,9 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function handleKeydown(e: KeyboardEvent) {
   if (!props.supported) return
   if (!e.altKey || e.metaKey || e.ctrlKey) return
-  if (e.key !== "i" && e.key !== "I") return
+  // macOS Option+I is a dead key (`e.key` is "Dead" or "ˆ"); match the physical key.
+  const isI = e.code === "KeyI" || e.key === "i" || e.key === "I"
+  if (!isI) return
   if (isTypingTarget(e.target)) return
   e.preventDefault()
   handleClick()

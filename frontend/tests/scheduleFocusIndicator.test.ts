@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils"
 import { reactive, ref, type Ref } from "vue"
 import { makeCategories } from "./helpers/schedule"
+import { getCategoryColor } from "../src/utils/categoryColors"
 
 vi.mock("@inertiajs/vue3", () => ({
   router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn() },
@@ -406,6 +407,27 @@ describe("Schedule.vue focus indicator", () => {
     const style = win.document.querySelector(".fi-rail")?.getAttribute("style")
     expect(style).toContain("#E11D48")
     expect(style).not.toContain("#3B82F6")
+  })
+
+  it("paints the rail with the same getCategoryColor hex the timeline uses", async () => {
+    const win = makeFakeWindow()
+    installFakePip(win)
+    const categories = makeCategories()
+    const expected = getCategoryColor("personal", undefined, categories)
+    expect(expected).toBe("#8B5CF6")
+    mountPage(
+      [makeBlock({ category: "personal", title: "Weekly planning with the team" })],
+      "2026-08-12",
+      categories,
+    )
+    await flushPromises()
+    await vm().focusIndicator.open()
+    await flushPromises()
+    const rail = win.document.querySelector(".fi-rail")?.getAttribute("style") ?? ""
+    const fill = win.document.querySelector(".fi-fill")?.getAttribute("style") ?? ""
+    expect(rail).toContain(expected)
+    expect(fill).toContain(expected)
+    expect(rail).not.toMatch(/#34d399|#10B981|#059669/i)
   })
 
   it("counts the active block down as the clock advances", async () => {

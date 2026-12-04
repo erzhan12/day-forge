@@ -63,8 +63,10 @@ describe("getCategoryColor (theme overrides)", () => {
 describe("components route through getCategoryColor()", () => {
   const PAGES = [
     "src/components/TimeBlock.vue",
+    "src/components/TimeBlock4a.vue",
     "src/components/CategoryBreakdown.vue",
     "src/components/SkippedTasks.vue",
+    "src/composables/useFocusIndicatorController.ts",
   ]
 
   it.each(PAGES)("%s imports getCategoryColor and not the raw map", (path) => {
@@ -75,6 +77,23 @@ describe("components route through getCategoryColor()", () => {
     // line specifically.
     expect(source).not.toMatch(
       /import\s*\{[^}]*\bcategoryColors\b[^}]*\}\s*from\s*["']\.\.\/utils\/categoryColors["']/,
+    )
+  })
+
+  it("PiP and TimeBlock4a resolve colour from the block category and user catalogue", () => {
+    const controller = readFileSync(
+      resolve(__dirname, "../src/composables/useFocusIndicatorController.ts"),
+      "utf-8",
+    )
+    const timeline = readFileSync(
+      resolve(__dirname, "../src/components/TimeBlock4a.vue"),
+      "utf-8",
+    )
+    expect(controller).toContain(
+      "getCategoryColor(activeBlock.value.category, undefined, retainedCategories.value)",
+    )
+    expect(timeline).toContain(
+      "getCategoryColor(block.category, undefined, props.categories)",
     )
   })
 })

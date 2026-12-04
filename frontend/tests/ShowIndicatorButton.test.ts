@@ -88,15 +88,23 @@ describe("ShowIndicatorButton", () => {
   it("toggles on Alt+I when focus is not in a field", async () => {
     const closed = mountBtn({ isOpen: false })
     document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "i", altKey: true, bubbles: true }),
+      new KeyboardEvent("keydown", { key: "i", code: "KeyI", altKey: true, bubbles: true }),
     )
     expect(closed.emitted("open")).toHaveLength(1)
 
     const open = mountBtn({ isOpen: true })
     document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "I", altKey: true, bubbles: true }),
+      new KeyboardEvent("keydown", { key: "I", code: "KeyI", altKey: true, bubbles: true }),
     )
     expect(open.emitted("close")).toHaveLength(1)
+  })
+
+  it("toggles on macOS Option+I when e.key is Dead", () => {
+    const w = mountBtn({ isOpen: false })
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Dead", code: "KeyI", altKey: true, bubbles: true }),
+    )
+    expect(w.emitted("open")).toHaveLength(1)
   })
 
   it("ignores Alt+I while focus is in a text field", () => {
