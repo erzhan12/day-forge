@@ -34,6 +34,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 function handleKeydown(e: KeyboardEvent) {
   if (!props.supported) return
+  if (e.repeat || e.defaultPrevented) return
   if (!e.altKey || e.metaKey || e.ctrlKey) return
   // macOS Option+I is a dead key (`e.key` is "Dead" or "ˆ"); match the physical key.
   const isI = e.code === "KeyI" || e.key === "i" || e.key === "I"
@@ -53,7 +54,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="supported" class="show-indicator-control" :data-tooltip="label">
+  <div
+    v-if="supported"
+    class="show-indicator-control"
+    :class="{ 'has-error': Boolean(error) }"
+    :data-tooltip="error ? undefined : label"
+  >
     <button
       type="button"
       class="show-indicator-btn df-btn df-btn--secondary"
@@ -125,7 +131,7 @@ onUnmounted(() => {
 
 .show-indicator-error {
   position: absolute;
-  z-index: 25;
+  z-index: 27;
   top: calc(100% + 6px);
   right: 0;
   width: max-content;
@@ -165,6 +171,12 @@ onUnmounted(() => {
 .show-indicator-control:hover::after,
 .show-indicator-control:focus-within::after {
   opacity: 1;
+}
+
+.show-indicator-control.has-error::after,
+.show-indicator-control.has-error:hover::after,
+.show-indicator-control.has-error:focus-within::after {
+  opacity: 0;
 }
 
 /* Dark 4a text floor (feature 0106): nothing below 13 px. */

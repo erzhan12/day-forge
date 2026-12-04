@@ -71,6 +71,8 @@ describe("ShowIndicatorButton", () => {
     const alert = w.get('[role="alert"]')
     expect(alert.text()).toBe("Could not open indicator. Please try again.")
     expect(w.get("button").attributes("disabled")).toBeUndefined()
+    expect(w.get(".show-indicator-control").classes()).toContain("has-error")
+    expect(w.get(".show-indicator-control").attributes("data-tooltip")).toBeUndefined()
 
     await w.get("button").trigger("click")
     expect(w.emitted("open")).toHaveLength(1)
@@ -105,6 +107,20 @@ describe("ShowIndicatorButton", () => {
       new KeyboardEvent("keydown", { key: "Dead", code: "KeyI", altKey: true, bubbles: true }),
     )
     expect(w.emitted("open")).toHaveLength(1)
+  })
+
+  it("ignores repeating Alt+I keydown", () => {
+    const w = mountBtn({ isOpen: false })
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "i",
+        code: "KeyI",
+        altKey: true,
+        repeat: true,
+        bubbles: true,
+      }),
+    )
+    expect(w.emitted("open")).toBeUndefined()
   })
 
   it("ignores Alt+I while focus is in a text field", () => {
