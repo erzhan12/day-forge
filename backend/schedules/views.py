@@ -1,4 +1,5 @@
 import datetime
+import functools
 import uuid
 
 from ai.llm_config import peek_draft_provider_api_key_configured
@@ -172,8 +173,24 @@ def _schedule_unavailable_response():
     return response
 
 
+def _private_no_store(view):
+    """Mark every response the view itself returns as private, never stored.
+
+    The login redirect from ``login_required`` sits outside this wrapper and
+    keeps Django's default headers.
+    """
+    @functools.wraps(view)
+    def wrapper(request, *args, **kwargs):
+        response = view(request, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    return wrapper
+
+
 @ensure_csrf_cookie
 @login_required
+@_private_no_store
 def schedule_view(request, date):
     try:
         parsed_date = datetime.date.fromisoformat(date)
