@@ -18,18 +18,20 @@ import {
   ELEMENT_TIMEOUT_MS,
   WAIT_FOR_INERTIA_SETTLE_MS,
   cleanupSchedules,
+  djangoToday,
   login,
   preflight,
   preflightUser,
   seed,
 } from "./test-utils.mjs"
 
-const SCHEDULE_DATE = "2026-11-29"
 const BLOCK_TITLE = "[DayForge E2E] cross-device freshness"
 const POLL_WAIT_MS = Number(process.env.PLAYWRIGHT_SCHEDULE_POLL_WAIT_MS ?? "0") || 0
 
 await preflight()
 preflightUser()
+// Server-local date of the playwright user, so the script never goes stale.
+const SCHEDULE_DATE = djangoToday()
 
 let browser
 try {

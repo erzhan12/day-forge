@@ -222,6 +222,44 @@ class TestScheduleView:
         resp = auth_client.get("/schedule/not-a-date/")
         assert resp.status_code == 400
 
+    @pytest.mark.django_db
+    def test_html_page_is_private_no_store(self, auth_client):
+        resp = auth_client.get("/schedule/2026-04-07/")
+        assert resp.status_code == 200
+        assert resp["Cache-Control"] == "private, no-store"
+
+    @pytest.mark.django_db
+    def test_inertia_partial_reload_is_private_no_store(self, auth_client):
+        resp = auth_client.get(
+            "/schedule/2026-04-07/",
+            HTTP_X_INERTIA="true",
+            HTTP_X_INERTIA_PARTIAL_COMPONENT="Schedule",
+            HTTP_X_INERTIA_PARTIAL_DATA="schedule,blocks",
+        )
+        assert resp.status_code == 200
+        assert "blocks" in resp.json()["props"]
+        assert resp["Cache-Control"] == "private, no-store"
+
+    @pytest.mark.django_db
+    def test_invalid_date_is_private_no_store(self, auth_client):
+        resp = auth_client.get("/schedule/not-a-date/")
+        assert resp.status_code == 400
+        assert resp["Cache-Control"] == "private, no-store"
+
+    @pytest.mark.django_db
+    def test_unavailable_503_is_private_no_store(self, auth_client, monkeypatch):
+        from schedules import views
+        from schedules.mutations import ScheduleChanged
+
+        def raise_changed(*args, **kwargs):
+            raise ScheduleChanged()
+
+        monkeypatch.setattr(views, "_read_schedule_page", raise_changed)
+        resp = auth_client.get("/schedule/2026-04-07/")
+        assert resp.status_code == 503
+        assert resp["Retry-After"] == "1"
+        assert resp["Cache-Control"] == "private, no-store"
+
 
 class TestCreateBlock:
     @pytest.mark.django_db
