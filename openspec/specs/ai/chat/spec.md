@@ -336,7 +336,7 @@ Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_rejects_reply_lo
 Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_chat_action_cap_stays_at_twenty
 
 ### Requirement: Question recovery for add turns
-The system SHALL promote a reply's `explanation` to `ask` only when the latest provider-bound turn starts with an add command, `actions` is empty, `ask` is null, and the explanation is one standalone question that is not a conversational closer.
+The system SHALL promote a reply's `explanation` to `ask` only when the latest provider-bound turn starts with an add command, `actions` is empty, `ask` is null, and the explanation is one line ending in one question, alone or after one statement, that is not a conversational closer.
 Enforced: backend/ai/service.py::run_chat, backend/ai/service.py::_is_recoverable_chat_question
 
 #### Scenario: Question in explanation on an add turn
@@ -344,6 +344,12 @@ Enforced: backend/ai/service.py::run_chat, backend/ai/service.py::_is_recoverabl
 - **THEN** the question becomes `ask`
 
 Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_no_action_question_in_explanation_becomes_ask, backend/tests/test_ai_service_chat.py::TestParsing::test_polite_and_russian_adds_recover_questions
+
+#### Scenario: Statement before the question
+- **WHEN** the explanation is one statement followed by one question, such as "20:05 has passed. Should I add English[4] anyway?"
+- **THEN** the whole explanation becomes `ask`; three sentences, two questions or a line break are not recovered
+
+Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_two_sentence_question_in_explanation_becomes_ask, backend/tests/test_ai_service_chat.py::TestParsing::test_other_explanations_are_not_recovered
 
 #### Scenario: Closers and other turns are not recovered
 - **WHEN** the explanation is a status plus a polite closer such as "anything else?", or the latest turn is not an add command
@@ -358,7 +364,7 @@ Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_conversational_q
 Tests: backend/tests/test_ai_service_chat.py::TestParsing::test_recovered_question_still_obeys_ask_length_limit
 
 ### Requirement: Intent decision field
-The system SHALL accept an optional `intent_decision` of `new`, `continue`, `cancel` or `read` and reject any other value with a parse error. A `cancel` or `read` decision SHALL discard the reply's actions and ask.
+The system SHALL accept an optional `intent_decision` of `new`, `continue`, `cancel` or `read` and reject any other value with a parse error. A `cancel` or `read` decision SHALL discard the reply's actions and ask, except that a `read` reply whose ask carries pending actions SHALL keep that ask as a mutation question.
 Enforced: backend/ai/service.py::run_chat, backend/ai/views.py::ai_chat
 
 #### Scenario: Unknown decision
@@ -372,6 +378,12 @@ Tests: backend/tests/test_ai_service_chat.py::TestServerOwnedPendingContext::tes
 - **THEN** no actions are applied
 
 Tests: backend/tests/test_ai_service_chat.py::TestServerOwnedPendingContext::test_nonmutating_decisions_cannot_smuggle_actions, backend/tests/test_ai_pending_intents.py::test_read_classification_discards_actions_but_retains_unresolved_work
+
+#### Scenario: Mutation question labelled read
+- **WHEN** the reply says `read` but has a non-empty `ask` and `pending_actions`
+- **THEN** the ask is kept with no actions and the decision becomes `new`, or `continue` during a pending question; a `read` without pending actions still drops its ask
+
+Tests: backend/tests/test_ai_service_chat.py::TestServerOwnedPendingContext::test_read_keeps_a_mutation_question_with_pending_actions, backend/tests/test_ai_service_chat.py::TestServerOwnedPendingContext::test_read_without_pending_actions_still_drops_ask
 
 ### Requirement: Success response envelope
 The system SHALL return every 200 chat turn with the schedule snapshot plus `explanation`, `ask`, `applied`, `partial`, `outcomes` and `pending_intent`. Turns that write nothing (ask, chit-chat, guard) return `blocks: null`, `applied: false`, and empty `outcomes` except for the replay guard.
