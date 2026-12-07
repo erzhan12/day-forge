@@ -399,7 +399,7 @@ Tests: backend/tests/test_ai_views_chat.py::TestReplayGuard::test_pending_ask_wi
 - **WHEN** after "Should I add English[4] at 20:05 anyway?" the user replies "add anyway", "yes" or "add anywhay" and English[3] already exists
 - **THEN** English[4] may apply, with or without `applied_add_block_ids`; a non-confirmation answer cannot use the ask, and a guard ask in the chain disables it
 
-Tests: backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_applies_the_asked_numbered_title, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_fail_closed_does_not_count_english3_as_applied_english4, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_ask_text_is_only_evidence_for_a_confirmation, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_guard_ask_in_chain_is_never_confirmed
+Tests: backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_applies_the_asked_numbered_title, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_fail_closed_does_not_count_english3_as_applied_english4, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_ask_text_is_only_evidence_for_a_confirmation, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_guard_ask_in_chain_is_never_confirmed, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_after_confirmation_title_ask_uses_the_earlier_ask
 
 #### Scenario: Confirmation word as a title
 - **WHEN** the latest turn is a confirmation and an add is titled only with confirmation words, such as "anyway"

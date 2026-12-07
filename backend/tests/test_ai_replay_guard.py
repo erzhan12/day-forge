@@ -6,6 +6,7 @@ Pure module — stdlib only, no Django, no DB. See
 
 import pytest
 from ai.replay_guard import (
+    CONFIRMATION_TITLE_ASK,
     GUARD_ASK_PREFIX,
     REPLAY_GUARD_REASON_CODE,
     build_guard_ask,
@@ -644,3 +645,31 @@ class TestConfirmationAfterAsk:
 
     def test_confirmation_word_title_is_flagged_without_an_ask(self):
         assert find_replayed_actions([_add("anyway")], [_u("add anywhay")]) == (0,)
+
+    @pytest.mark.parametrize("applied", [{"applied_add_block_ids": []}, {}])
+    def test_confirmation_after_confirmation_title_ask_uses_the_earlier_ask(self, applied):
+        # PR 370 review: the "anyway" rejection must not hide the real question.
+        messages = [
+            _u("English"),
+            _a("Added English[3]."),
+            _u("English at 2005"),
+            _a("Should I add English[4] at 20:05 anyway?", is_ask=True, **applied),
+            _u("add anywhay"),
+            _a(CONFIRMATION_TITLE_ASK, is_ask=True, **applied),
+            _u("yes"),
+        ]
+        assert (
+            find_replayed_actions([_add("English[4]")], messages, existing_blocks=_ENGLISH_BLOCKS)
+            == ()
+        )
+        assert find_replayed_actions([_add("anyway")], messages) == (0,)
+
+    def test_only_confirmation_title_asks_give_no_evidence(self):
+        messages = [
+            _u("add Momentum"),
+            _a("Added Momentum."),
+            _u("anyway"),
+            _a(CONFIRMATION_TITLE_ASK, is_ask=True, applied_add_block_ids=[]),
+            _u("yes"),
+        ]
+        assert find_replayed_actions([_add("Momentum[2]")], messages) == (0,)

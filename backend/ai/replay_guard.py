@@ -325,11 +325,20 @@ def find_replayed_actions(
         # the last ask was a mistaken conversational question.
         prior_end = _collect_ask_chain_start(messages)
         ask_chain_end = len(messages) - 1
+        chain_asks = messages[prior_end + 1 : ask_chain_end + 1 : 2]
         if confirming and not any(
-            turn["content"].startswith(GUARD_ASK_PREFIX)
-            for turn in messages[prior_end + 1 : ask_chain_end + 1 : 2]
+            turn["content"].startswith(GUARD_ASK_PREFIX) for turn in chain_asks
         ):
-            ask_text = previous_turn["content"]
+            # The confirmation-title question names no block, so a later
+            # confirmation answers the newest ask before it that does.
+            ask_text = next(
+                (
+                    turn["content"]
+                    for turn in reversed(chain_asks)
+                    if turn["content"] != CONFIRMATION_TITLE_ASK
+                ),
+                None,
+            )
     elif is_previous_assistant and previous_turn.get("is_error") is True:
         prior_end, ask_text, ask_chain_end = _collect_failure_chain_start(messages)
 
