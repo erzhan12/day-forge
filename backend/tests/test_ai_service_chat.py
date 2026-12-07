@@ -482,6 +482,42 @@ class TestParsing:
         assert result.raw_response_text == raw
 
     @pytest.mark.parametrize(
+        ("latest_turn", "explanation"),
+        [
+            (
+                "add English at 2005 - 2030",
+                "20:05 has passed and would leave no gap before Music. "
+                "Should I add English[4] at 20:05–20:30 anyway?",
+            ),
+            ("English at 2005", "20:05 has already started! Add English[4] anyway?"),
+            ("добавь английский в 2005", "20:05 уже прошло. Всё равно добавить?"),
+        ],
+    )
+    def test_two_sentence_question_in_explanation_becomes_ask(
+        self, patch_client, fake_schedule, now, latest_turn, explanation
+    ):
+        patch_client(_ok_response(explanation=explanation))
+        result = run_chat([{"role": "user", "content": latest_turn}], fake_schedule, [], [], now)
+        assert result.ask == explanation
+
+    @pytest.mark.parametrize(
+        "explanation",
+        [
+            "Added Gym. Anything else?",
+            "One. Two. Should I add it?",
+            "Should I add it? Or later?",
+            "Gym is full.\nShould I add it anyway?",
+            "Gym is at 10:00.",
+        ],
+    )
+    def test_other_explanations_are_not_recovered(
+        self, patch_client, fake_schedule, now, explanation
+    ):
+        patch_client(_ok_response(explanation=explanation))
+        result = run_chat([{"role": "user", "content": "add Gym"}], fake_schedule, [], [], now)
+        assert result.ask is None
+
+    @pytest.mark.parametrize(
         "latest_turn",
         [
             "thanks",
@@ -1252,6 +1288,41 @@ class TestServerOwnedPendingContext:
             now,
         )
         assert result.parsed_actions == [] and result.ask is None
+
+    def test_read_keeps_a_mutation_question_with_pending_actions(
+        self, patch_client, fake_schedule, now
+    ):
+        # YER-230: a model that labels its own add question "read" must not
+        # erase it; the question becomes a new mutation question.
+        payload = json.loads(_ok_response(ask="Should I add English[4] at 20:05 anyway?"))
+        payload["intent_decision"] = "read"
+        payload["pending_actions"] = [
+            {
+                "type": "add",
+                "task_id": None,
+                "target_ids": [],
+                "known_fields": {
+                    "title": "English[4]",
+                    "category": "health",
+                    "start_time": "20:05",
+                    "end_time": "20:30",
+                },
+                "missing_fields": ["confirmation"],
+            }
+        ]
+        patch_client(json.dumps(payload))
+        result = run_chat(
+            [{"role": "user", "content": "English at 2005"}], fake_schedule, [], [], now
+        )
+        assert result.ask == "Should I add English[4] at 20:05 anyway?"
+        assert result.intent_decision == "new" and result.parsed_actions == []
+
+    def test_read_without_pending_actions_still_drops_ask(self, patch_client, fake_schedule, now):
+        payload = json.loads(_ok_response(ask="Anything else?"))
+        payload["intent_decision"] = "read"
+        patch_client(json.dumps(payload))
+        result = run_chat([{"role": "user", "content": "thanks"}], fake_schedule, [], [], now)
+        assert result.ask is None and result.intent_decision == "read"
 
     def test_pending_targets_are_owned(self, patch_client, fake_schedule, now):
         payload = json.loads(_ok_response(ask="Which time?"))

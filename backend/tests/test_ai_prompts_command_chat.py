@@ -19,7 +19,9 @@ from ai.prompts import (
     CHAT_TRANSCRIPT_HEADER,
     _format_rules_section,
     build_chat_user_message,
+    build_system_prompt_chat,
 )
+from schedules.window import DEFAULT_WINDOW
 
 
 def _rule(text: str):
@@ -509,3 +511,14 @@ class TestChatCategorySlugRules:
         # edits for feature 0084 must not add or remove an occurrence.
         prompt = self._prompt()
         assert prompt.count("(other than asking what to add)") == 2
+
+
+class TestExplicitTimeAndConfirmationRule:
+    """YER-230: past start and missing gap are soft; confirmations continue."""
+
+    def test_rule_13_is_rendered_with_the_user_gap(self):
+        prompt = build_system_prompt_chat(DEFAULT_WINDOW, default_block_gap_minutes=15)
+        assert "13. An explicit time or range is an instruction" in prompt
+        assert "closer than the usual 15-minute gap are NOT reasons to ask" in prompt
+        assert '"add anyway" (including typos like "anywhay")' in prompt
+        assert "never ask the user\n    to confirm something they stated" in prompt

@@ -42,6 +42,8 @@ from __future__ import annotations
 
 import re
 
+from ai.confirmation import is_confirmation, is_confirmation_title
+
 REPLAY_GUARD_REASON_CODE = "replay_guard"
 GUARD_ASK_PREFIX = "I did not change the schedule:"
 GUARD_EXPLANATION = "Nothing was changed."
@@ -116,6 +118,35 @@ def build_guard_ask(title: str) -> str:
         f'{GUARD_ASK_PREFIX} "{truncated}" is not something you asked for in '
         "your last message. What would you like to add?"
     )
+
+
+CONFIRMATION_TITLE_ASK = (
+    "Nothing was added: that reply reads as a confirmation, not a block name. "
+    "Which block should I add, and when?"
+)
+
+
+def build_replay_ask(title: str, latest_text: str) -> str:
+    """The guard's question for ``title``.
+
+    A confirmation word turned into a title ("anyway") gets a question that
+    neither quotes it nor starts with ``GUARD_ASK_PREFIX``: it rejected no
+    earlier request, so it must not stop the next confirmation from using the
+    preceding ask (YER-230).
+    """
+    if is_confirmation(latest_text) and is_confirmation_title(title):
+        return CONFIRMATION_TITLE_ASK
+    return build_guard_ask(title)
+
+
+def _exact(text: str) -> str:
+    """Case- and whitespace-normalised title that keeps a ``[N]`` counter."""
+    return _WHITESPACE_RE.sub(" ", text.casefold()).strip()
+
+
+def _names_exact_title(text: str, title: str) -> bool:
+    pattern = re.compile(r"(?<!\w)" + re.escape(_exact(title)) + r"(?!\w)")
+    return bool(pattern.search(_exact(text)))
 
 
 def _normalise(text: str) -> str:
@@ -274,9 +305,17 @@ def find_replayed_actions(
 ) -> tuple[int, ...]:
     """Return the indices of ``add`` actions in ``parsed_actions`` that
     replay an earlier, already-handled request rather than the latest user
-    turn. An empty tuple means: apply as usual (no violation)."""
+    turn. An empty tuple means: apply as usual (no violation).
+
+    A confirmation ("yes", "add anyway", "add anywhay") after a real ask may
+    use that ask as evidence, exactly like a retry after an error, unless a
+    replay-guard ask sits in the pending chain. An add titled only with
+    confirmation words is always flagged (YER-230).
+    """
     previous_turn = messages[-2] if len(messages) >= 2 else None
     is_previous_assistant = previous_turn is not None and previous_turn.get("role") == "assistant"
+    latest_text = messages[-1]["content"]
+    confirming = is_confirmation(latest_text)
     prior_end = len(messages) - 1
     ask_text: str | None = None
     ask_chain_end: int | None = None
@@ -286,13 +325,18 @@ def find_replayed_actions(
         # the last ask was a mistaken conversational question.
         prior_end = _collect_ask_chain_start(messages)
         ask_chain_end = len(messages) - 1
+        if confirming and not any(
+            turn["content"].startswith(GUARD_ASK_PREFIX)
+            for turn in messages[prior_end + 1 : ask_chain_end + 1 : 2]
+        ):
+            ask_text = previous_turn["content"]
     elif is_previous_assistant and previous_turn.get("is_error") is True:
         prior_end, ask_text, ask_chain_end = _collect_failure_chain_start(messages)
 
-    latest_text = messages[-1]["content"]
     prior_text = "\n".join(m["content"] for m in messages[:prior_end])
     existing_blocks = existing_blocks or {}
     already_applied_titles: set[str] = set()
+    fail_closed = False
     if ask_chain_end is not None:
         ask_turns = messages[prior_end + 1 : ask_chain_end : 2]
         if all(isinstance(turn.get("applied_add_block_ids"), list) for turn in ask_turns):
@@ -310,18 +354,35 @@ def find_replayed_actions(
             # Older clients cannot identify a partial apply. Fail closed
             # for same-title blocks while a clarification remains pending.
             already_applied_titles = {_normalise(title) for title in existing_blocks.values()}
+            fail_closed = True
+    existing_exact = {_exact(title) for title in existing_blocks.values()}
 
     offending = []
     for idx, action in enumerate(parsed_actions):
         if action.get("type") != "add":
             continue
         title = action.get("title", "")
+        if confirming and is_confirmation_title(title):
+            offending.append(idx)
+            continue
+        already_present = _normalise(title) in already_applied_titles
+        if (
+            already_present
+            and fail_closed
+            and ask_text is not None
+            and confirming
+            and _exact(title) not in existing_exact
+            and _names_exact_title(ask_text, title)
+        ):
+            # The confirmed ask named this exact new title ("English[4]");
+            # a block with another counter ("English[3]") is not its apply.
+            already_present = False
         if _is_replay(
             title,
             latest_text,
             prior_text,
             ask_text,
-            already_present=_normalise(title) in already_applied_titles,
+            already_present=already_present,
         ):
             offending.append(idx)
     return tuple(offending)
