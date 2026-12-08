@@ -4,7 +4,9 @@ Pure module — stdlib only, no Django, no DB. See
 ``docs/features/0083_PLAN.md`` §B2 for the algorithm this pins.
 """
 
+import pytest
 from ai.replay_guard import (
+    CONFIRMATION_TITLE_ASK,
     GUARD_ASK_PREFIX,
     REPLAY_GUARD_REASON_CODE,
     build_guard_ask,
@@ -535,3 +537,139 @@ class TestGuardAskCopy:
         ask = build_guard_ask("x" * 80)
         assert '"' + "x" * 60 + '..."' in ask
         assert "x" * 61 not in ask
+
+
+def _english_dialogue(**ask_flags):
+    """YER-230: the 07.12 ~20:07 conversation, English[3] already in the day."""
+    flags = {"is_ask": True, **ask_flags}
+    return [
+        _u("English"),
+        _a("Added English[3]."),
+        _u("English at 2005"),
+        _a(
+            "Should I add English[4] at 20:05 anyway, or pick another time such as 20:35?",
+            **flags,
+        ),
+        _u("add anywhay"),
+        _a("No free slot fits anyway in your day window. Try a shorter duration.", **flags),
+        _u("add English at 2005 - 2030"),
+        _a(
+            "20:05 has passed and would leave no gap before Music. "
+            "Should I add English[4] at 20:05–20:30 anyway?",
+            **flags,
+        ),
+    ]
+
+
+_ENGLISH_BLOCKS = {1: "English[3]", 2: "Music"}
+
+
+class TestConfirmationAfterAsk:
+    """YER-230: a confirmation answers the question the assistant just asked."""
+
+    @pytest.mark.parametrize("reply", ["add anyway", "yes", "add anywhay", "ok", "sure"])
+    def test_confirmation_applies_the_asked_numbered_title(self, reply):
+        messages = [*_english_dialogue(applied_add_block_ids=[]), _u(reply)]
+        assert (
+            find_replayed_actions([_add("English[4]")], messages, existing_blocks=_ENGLISH_BLOCKS)
+            == ()
+        )
+
+    def test_fail_closed_does_not_count_english3_as_applied_english4(self):
+        messages = [*_english_dialogue(), _u("add anyway")]
+        assert (
+            find_replayed_actions([_add("English[4]")], messages, existing_blocks=_ENGLISH_BLOCKS)
+            == ()
+        )
+
+    def test_fail_closed_still_blocks_the_same_existing_title(self):
+        messages = [
+            _u("add Gym and Walk"),
+            _a("Added Gym. Should I add Walk at 06:00 anyway?", is_ask=True),
+            _u("yes"),
+        ]
+        assert find_replayed_actions([_add("Gym")], messages, existing_blocks={1: "Gym"}) == (0,)
+
+    def test_fail_closed_needs_the_exact_numbered_title_in_the_ask(self):
+        messages = [
+            _u("add English"),
+            _a("Should I add it at 20:05 anyway?", is_ask=True),
+            _u("yes"),
+        ]
+        assert find_replayed_actions(
+            [_add("English[4]")], messages, existing_blocks=_ENGLISH_BLOCKS
+        ) == (0,)
+
+    def test_ask_text_is_only_evidence_for_a_confirmation(self):
+        # Issue #219 control: a non-confirmation answer cannot borrow the ask.
+        messages = [
+            _u("add Momentum"),
+            _a("Added Momentum."),
+            _u("Notes later"),
+            _a("When should Notes start? Momentum ends at 10:00.", is_ask=True),
+            _u("at 11"),
+        ]
+        assert find_replayed_actions([_add("Momentum[2]")], messages) == (0,)
+
+    def test_bare_title_after_ask_still_flags_older_add(self):
+        messages = [
+            _u("add Momentum"),
+            _a("Added Momentum."),
+            _u("add Notes"),
+            _a("Should I add Notes at 06:00 anyway?", is_ask=True, applied_add_block_ids=[]),
+            _u("Notes"),
+        ]
+        assert find_replayed_actions([_add("Momentum[2]")], messages) == (0,)
+
+    def test_guard_ask_in_chain_is_never_confirmed(self):
+        messages = [
+            _u("add Momentum"),
+            _a("Added Momentum."),
+            _u("Notes"),
+            _a(build_guard_ask("Momentum[2]"), is_ask=True, applied_add_block_ids=[]),
+            _u("yes"),
+        ]
+        assert find_replayed_actions([_add("Momentum[2]")], messages) == (0,)
+
+    @pytest.mark.parametrize(
+        ("reply", "title"),
+        [("add anywhay", "anyway"), ("add anyway", "Anyway"), ("yes", "Yes")],
+    )
+    def test_confirmation_word_is_never_a_title(self, reply, title):
+        messages = [
+            _u("English at 2005"),
+            _a("Should I add English[4] at 20:05 anyway?", is_ask=True, applied_add_block_ids=[]),
+            _u(reply),
+        ]
+        assert find_replayed_actions([_add(title)], messages) == (0,)
+
+    def test_confirmation_word_title_is_flagged_without_an_ask(self):
+        assert find_replayed_actions([_add("anyway")], [_u("add anywhay")]) == (0,)
+
+    @pytest.mark.parametrize("applied", [{"applied_add_block_ids": []}, {}])
+    def test_confirmation_after_confirmation_title_ask_uses_the_earlier_ask(self, applied):
+        # PR 370 review: the "anyway" rejection must not hide the real question.
+        messages = [
+            _u("English"),
+            _a("Added English[3]."),
+            _u("English at 2005"),
+            _a("Should I add English[4] at 20:05 anyway?", is_ask=True, **applied),
+            _u("add anywhay"),
+            _a(CONFIRMATION_TITLE_ASK, is_ask=True, **applied),
+            _u("yes"),
+        ]
+        assert (
+            find_replayed_actions([_add("English[4]")], messages, existing_blocks=_ENGLISH_BLOCKS)
+            == ()
+        )
+        assert find_replayed_actions([_add("anyway")], messages) == (0,)
+
+    def test_only_confirmation_title_asks_give_no_evidence(self):
+        messages = [
+            _u("add Momentum"),
+            _a("Added Momentum."),
+            _u("anyway"),
+            _a(CONFIRMATION_TITLE_ASK, is_ask=True, applied_add_block_ids=[]),
+            _u("yes"),
+        ]
+        assert find_replayed_actions([_add("Momentum[2]")], messages) == (0,)

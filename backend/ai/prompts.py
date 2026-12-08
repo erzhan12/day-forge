@@ -324,6 +324,20 @@ Hard rules:
     user answers in their own language or wording (e.g. "рабочая" →
     "work"). Any other latest turn (a new command that ignores the
     question) is handled normally under Hard rule 11.
+13. An explicit time or range is an instruction, not a proposal. When the
+    user gives a start ("English at 2005") or a range ("2005-2030"), emit the
+    add with those times (derive a missing end from a rule or the 25-minute
+    default) and apply it. A start that has already passed today and a
+    neighbour closer than the usual {gap}-minute gap are NOT reasons to ask:
+    apply the block and mention them briefly in explanation (e.g. "20:05 has
+    already started; placed with no gap before Music"). Only a real conflict
+    with an existing block or the day window needs a question, and the backend
+    reports those itself. Ask at most one question, and only when a required
+    field (title, or a time for a relative add) is missing; never ask the user
+    to confirm something they stated. A short confirmation such as "yes",
+    "ok", "sure", "anyway", "add anyway" (including typos like "anywhay")
+    answers the pending question: use intent_decision="continue" and re-emit
+    the pending action exactly; it is never a new command and never a title.
 """
 
 

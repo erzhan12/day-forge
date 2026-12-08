@@ -104,10 +104,11 @@ def test_recorded_ai_dialogue_corpus(monkeypatch, settings):
             (Path(__file__).parent / source).is_file() for source in case["source_tests"]
         )
         user = User.objects.create_user(username=f"corpus_{case['id']}", password="testpass123")
+        today = datetime.datetime.fromisoformat(case["now"])
+        # Set the clock first: the session expiry is computed at login.
+        monkeypatch.setattr(timezone, "now", lambda fixed=today: fixed)
         client = RevisionClient()
         client.force_login(user)
-        today = datetime.datetime.fromisoformat(case["now"])
-        monkeypatch.setattr(timezone, "now", lambda fixed=today: fixed)
         schedules = {case["date"]: Schedule.objects.create(user=user, date=case["date"])}
         refs = {}
         for row in case["schedule"]:
@@ -142,6 +143,7 @@ def test_recorded_ai_dialogue_corpus(monkeypatch, settings):
             Category.objects.filter(user=user, slug=slug).update(label=label)
 
         transcript = []
+        pending_intent = None
         case_result = {"id": case["id"], "turns": []}
         for index, turn in enumerate(case["turns"]):
             if turn.get("reset_transcript"):
@@ -184,6 +186,10 @@ def test_recorded_ai_dialogue_corpus(monkeypatch, settings):
             )
             transcript.append({"role": "user", "content": turn["user"]})
             body = {"messages": transcript}
+            if case.get("pending_intents") and pending_intent is not None:
+                # Like the browser: answer the server-owned question by reference.
+                body["pending_intent_id"] = pending_intent["id"]
+                body["pending_intent_version"] = pending_intent["version"]
             if "expected_revision" in turn:
                 body["expected_revision"] = turn["expected_revision"]
             response = client.post(
@@ -192,6 +198,7 @@ def test_recorded_ai_dialogue_corpus(monkeypatch, settings):
                 content_type="application/json",
             )
             payload = response.json()
+            pending_intent = payload.get("pending_intent")
             blocks = _block_snapshot(schedule)
             expected = turn["expect"]
             metrics = _observed_metrics(turn, payload, blocks, before_blocks)
@@ -224,7 +231,7 @@ def test_recorded_ai_dialogue_corpus(monkeypatch, settings):
                     context = sent[1]["content"]
                     if (
                         f"Schedule date: {day}" not in context
-                        or "Current local time: 08:00" not in context
+                        or f"Current local time: {today:%H:%M}" not in context
                     ):
                         failures.append(f"{label}: date or current time absent from SDK context")
                     if any(rule not in context for rule in case["rules"]):

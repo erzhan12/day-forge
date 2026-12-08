@@ -29,6 +29,10 @@ TIME_FIELDS = {
 }
 
 
+# Missing fields of a saved add that is complete except for a confirmation.
+CONFIRMATION_ONLY = {"confirmation", "duration_minutes"}
+
+
 class IntentScopeError(ValueError):
     """A pending proposal violates its shape or continuation permission."""
 
@@ -329,10 +333,19 @@ def refine_question(item, originals, *, derived=False):
         if not derived and not missing <= set(original["missing_fields"]):
             continue
         originals.pop(index)
+        allowed_missing = set(original["missing_fields"])
+        merged = {**known, **item["known_fields"]}
+        if derived and item["type"] == "add" and allowed_missing <= CONFIRMATION_ONLY:
+            # YER-230: the planner rejected a fully timed add the user only had
+            # to confirm. Its identity stays locked; its placement reopens, as
+            # for a rejected add on a fresh turn (see unresolved_items).
+            allowed_missing |= {"start_time", "end_time"}
+            for key in missing & {"start_time", "end_time"}:
+                merged.pop(key, None)
         return {
             **item,
-            "known_fields": {**known, **item["known_fields"]},
-            "missing_fields": sorted(missing & set(original["missing_fields"])),
+            "known_fields": merged,
+            "missing_fields": sorted(missing & allowed_missing),
         }
     raise IntentScopeError("Pending question expanded its scope.")
 
@@ -617,7 +630,11 @@ def finish(context, schedule, result, build_response, reload_context, probe=None
         next_items.extend(model_items)
     if next_items and not payload.get("ask"):
         payload["ask"] = (
-            "Some requested changes are still pending. Please clarify the remaining request."
+            # A read-only reply answers a side question; the saved question
+            # still stands, so repeat it rather than a generic one (YER-230).
+            active.question
+            if continuing and decision == "read" and active is not None and active.question
+            else "Some requested changes are still pending. Please clarify the remaining request."
         )
     if next_items:
         payload["partial"] = bool(payload.get("applied"))

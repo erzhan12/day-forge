@@ -847,3 +847,244 @@ def test_gap_change_invalidates_pending_intent(auth_client, user, monkeypatch):
     assert response.status_code == 409
     assert response.json()["code"] == "pending_intent_stale"
     assert not calls and not TimeBlock.objects.exists()
+
+
+# --- YER-230: confirmations and explicit times at 20:07 ----------------------
+
+AT_2007 = datetime.datetime(2027, 1, 15, 20, 7, tzinfo=datetime.UTC)
+
+
+def confirm_item(title="English[4]", start="20:05", end="20:30"):
+    return {
+        "type": "add",
+        "task_id": None,
+        "target_ids": [],
+        "known_fields": {
+            "title": title,
+            "category": "health",
+            "start_time": start,
+            "end_time": end,
+        },
+        "missing_fields": ["confirmation"],
+    }
+
+
+def evening(user, monkeypatch):
+    """07.12 ~20:07: free 19:10–20:30, Music 20:30–21:00, English[3] done."""
+    # Only the chat view's clock: sessions and intent expiry keep real time.
+    monkeypatch.setattr(
+        "ai.views.timezone",
+        SimpleNamespace(now=lambda: AT_2007, localtime=timezone.localtime),
+    )
+    schedule = Schedule.objects.create(user=user, date=DAY)
+    for title, start, end in [
+        ("English[3]", "18:00", "18:25"),
+        ("Dinner", "18:30", "19:00"),
+        ("Music", "20:30", "21:00"),
+        ("Sleep prep", "21:00", "23:00"),
+    ]:
+        TimeBlock.objects.create(
+            schedule=schedule, title=title, start_time=start, end_time=end, category="personal"
+        )
+    return schedule
+
+
+def no_provider(monkeypatch):
+    calls = []
+
+    async def run(*args):
+        calls.append(args)
+        raise AssertionError("A complete confirmed proposal must not call the provider")
+
+    monkeypatch.setattr("ai.views.run_chat", run)
+    return calls
+
+
+@pytest.mark.parametrize("reply", ["add anyway", "add anywhay", "yes", "ok", "Sure!"])
+def test_confirmation_applies_complete_pending_add_without_provider(
+    auth_client, user, monkeypatch, reply
+):
+    evening(user, monkeypatch)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item()])
+    calls = no_provider(monkeypatch)
+    response, body = send(auth_client, user, reply, ref)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert calls == []
+    assert data["applied"] is True and data["ask"] is None and data["pending_intent"] is None
+    block = TimeBlock.objects.get(title="English[4]")
+    assert (block.start_time, block.end_time) == (datetime.time(20, 5), datetime.time(20, 30))
+    assert not TimeBlock.objects.filter(title__iexact="anyway").exists()
+    assert "20:05 has already started" in data["explanation"]
+    assert "Music" in data["explanation"]
+    assert PendingIntent.objects.get().state == "resolved"
+    # No provider attempt, so no second rate-limit token.
+    assert cache.get(f"ai_chat_rl:{user.pk}") == 1
+    assert (
+        auth_client.post(URL, json.dumps(body), content_type="application/json").content
+        == response.content
+    )
+    assert TimeBlock.objects.filter(title="English[4]").count() == 1
+
+
+def test_confirmation_of_conflicting_pending_add_writes_nothing(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    items = [confirm_item(start="20:15", end="20:40")]
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=items)
+    no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["applied"] is False and data["ask"]
+    assert data["explanation"] == "Nothing was changed."
+    assert not TimeBlock.objects.filter(title="English[4]").exists()
+    # Identity stays locked; only the rejected placement reopens.
+    assert PendingIntent.objects.get().items == [
+        {
+            "type": "add",
+            "task_id": None,
+            "target_ids": [],
+            "known_fields": {"title": "English[4]", "category": "health", "duration_minutes": 25},
+            "missing_fields": ["end_time", "start_time"],
+        }
+    ]
+
+
+def test_confirmation_is_never_restarted_as_a_new_command(auth_client, user, monkeypatch):
+    ref, _, _ = ask(auth_client, user, monkeypatch)
+    calls = provider(
+        monkeypatch, AIChatResult("{}", [add()], "Added Gym.", None, intent_decision="new")
+    )
+    response, _ = send(auth_client, user, "add anywhay", ref)
+    assert response.status_code == 200, response.content
+    assert len(calls) == 1
+    assert calls[0][1]._pending_intent_summary is not None
+    assert TimeBlock.objects.get().title == "Gym"
+    assert PendingIntent.objects.get().state == "resolved"
+
+
+def test_confirmation_of_old_format_question_is_a_fresh_turn_with_context(
+    auth_client, user, monkeypatch
+):
+    evening(user, monkeypatch)
+    provider(monkeypatch, AIChatResult("{}", [], "Need a decision.", "Add it anyway?"))
+    first, _ = send(auth_client, user, "English at 2005")
+    ref = first.json()["pending_intent"]
+    assert PendingIntent.objects.get().items == []
+    calls = provider(
+        monkeypatch,
+        AIChatResult(
+            "{}", [add("English[4]", "20:05", "20:30")], "Added.", None, intent_decision="continue"
+        ),
+    )
+    response, _ = send(auth_client, user, "add anyway", ref)
+    assert response.status_code == 200, response.content
+    assert len(calls) == 1 and calls[0][1]._pending_intent_summary is not None
+    assert TimeBlock.objects.filter(title="English[4]").count() == 1
+    assert PendingIntent.objects.get().state == "cancelled"
+
+
+def test_new_command_during_confirmation_question_is_still_new(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item()])
+    calls = []
+
+    async def run(messages, schedule, *args):
+        calls.append((messages, getattr(schedule, "_pending_intent_summary", None)))
+        return AIChatResult(
+            "{}", [add("Walk", "19:15", "19:40")], "Added Walk.", None, intent_decision="new"
+        )
+
+    monkeypatch.setattr("ai.views.run_chat", run)
+    response, _ = send(auth_client, user, "Add Walk at 19:15", ref)
+    assert response.status_code == 200, response.content
+    assert len(calls) == 2 and calls[0][1] and calls[1][1] is None
+    assert TimeBlock.objects.filter(title="Walk").exists()
+    assert not TimeBlock.objects.filter(title="English[4]").exists()
+    assert PendingIntent.objects.get().state == "cancelled"
+
+
+def test_read_keeps_the_original_pending_question(auth_client, user, monkeypatch):
+    ref, _, _ = ask(auth_client, user, monkeypatch)
+    provider(
+        monkeypatch, AIChatResult("{}", [], "Music is at 20:30.", None, intent_decision="read")
+    )
+    response, _ = send(auth_client, user, "When is Music?", ref)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["explanation"] == "Music is at 20:30." and data["ask"] == "When?"
+    assert PendingIntent.objects.get().state == "open"
+
+
+def test_explicit_interval_at_2007_next_to_music_applies_without_question(
+    auth_client, user, monkeypatch
+):
+    evening(user, monkeypatch)
+    provider(
+        monkeypatch,
+        AIChatResult(
+            "{}",
+            [add("English[4]", "20:05", "20:30")],
+            "Added English[4]; 20:05 has already started and it touches Music.",
+            None,
+            intent_decision="new",
+        ),
+    )
+    response, _ = send(auth_client, user, "add English at 2005 - 2030")
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["applied"] is True and data["ask"] is None
+    assert TimeBlock.objects.filter(title="English[4]", start_time="20:05").exists()
+
+
+def test_untimed_add_at_2007_is_still_no_slot(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    provider(
+        monkeypatch,
+        AIChatResult(
+            "{}",
+            [{"type": "add", "title": "English[4]", "category": "health"}],
+            "Added.",
+            None,
+            intent_decision="new",
+        ),
+    )
+    response, _ = send(auth_client, user, "add English")
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["applied"] is False and data["outcomes"][0]["reason_code"] == "no_slot"
+    assert not TimeBlock.objects.filter(title="English[4]").exists()
+
+
+def test_confirmation_typo_does_not_become_an_anyway_block(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    provider(
+        monkeypatch,
+        AIChatResult(
+            "{}",
+            [{"type": "add", "title": "anyway", "category": "other"}],
+            "Added.",
+            None,
+            intent_decision="new",
+        ),
+    )
+    body = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "messages": [
+            {"role": "user", "content": "English at 2005"},
+            {
+                "role": "assistant",
+                "content": "Should I add English[4] at 20:05 anyway?",
+                "is_ask": True,
+                "applied_add_block_ids": [],
+            },
+            {"role": "user", "content": "add anywhay"},
+        ],
+    }
+    response = auth_client.post(URL, json.dumps(body), content_type="application/json")
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["applied"] is False
+    assert data["outcomes"][0]["reason_code"] == "replay_guard"
+    assert not TimeBlock.objects.filter(title__iexact="anyway").exists()

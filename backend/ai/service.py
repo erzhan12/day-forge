@@ -42,6 +42,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import weakref
 from dataclasses import dataclass, field
 
@@ -91,13 +92,26 @@ _CONVERSATIONAL_CLOSERS = (
 )
 
 
+_SENTENCE_BREAK_RE = re.compile(r"(?<=[.!])\s+")
+
+
 def _is_recoverable_chat_question(explanation: str) -> bool:
-    """Only recover a standalone question, never a status plus polite closer."""
+    """Recover a question, alone or after one short statement on one line.
+
+    "20:05 has passed. Should I add English[4] anyway?" is recovered
+    (YER-230); a status plus a polite closer ("Added Gym. Anything else?"),
+    two questions, or longer text never is.
+    """
     question = explanation.strip()
-    if not question.endswith(("?", "？")):
+    if not question.endswith(("?", "？")) or "\n" in question:
         return False
-    body = question[:-1].casefold().strip()
-    if any(mark in body for mark in (".", "!", "?", "？", "\n")):
+    sentences = _SENTENCE_BREAK_RE.split(question)
+    if len(sentences) > 2:
+        return False
+    body = sentences[-1][:-1].casefold().strip()
+    if any(mark in body for mark in ("?", "？")):
+        return False
+    if len(sentences) == 1 and any(mark in body for mark in (".", "!")):
         return False
     return not body.endswith(_CONVERSATIONAL_CLOSERS)
 
@@ -163,6 +177,9 @@ class AIChatResult:
     pending_actions: list[dict] | None = None
     source_message: str = ""
     accepted_changes: list[dict] = field(default_factory=list)
+    # YER-230: actions came from a saved pending scope after a confirmation,
+    # not from the provider. Set only by the view, never from model output.
+    server_confirmed: bool = False
 
 
 @dataclass
@@ -550,6 +567,18 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
         not isinstance(decision, str) or decision not in {"new", "continue", "cancel", "read"}
     ):
         raise AIParseError("Invalid intent_decision", raw_response_text=raw)
+    if (
+        decision == "read"
+        and isinstance(parsed.get("ask"), str)
+        and parsed["ask"].strip()
+        and isinstance(parsed.get("pending_actions"), list)
+        and parsed["pending_actions"]
+    ):
+        # YER-230: a question that carries pending work is a mutation question
+        # mislabelled "read"; keep it (still without actions) instead of
+        # erasing it. The saved scope still bounds any later answer.
+        decision = parsed["intent_decision"] = "continue" if pending_context else "new"
+        parsed["actions"] = []
     if decision in {"cancel", "read"}:
         # A cancellation/read classification cannot smuggle model mutations.
         parsed["actions"] = []

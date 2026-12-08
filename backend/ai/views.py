@@ -46,6 +46,12 @@ from ai.chat_requests import (
     request_identity,
     unexpected_error_response,
 )
+from ai.confirmation import (
+    confirmed_explanation,
+    confirmed_pending_adds,
+    explicit_time_notes,
+    is_confirmation,
+)
 from ai.free_slot import GRID_MINUTES
 from ai.models import AIInteraction
 from ai.mutation_planner import (
@@ -59,7 +65,7 @@ from ai.relative_add_guard import relative_add_guard_ask
 from ai.replay_guard import (
     GUARD_EXPLANATION,
     REPLAY_GUARD_REASON_CODE,
-    build_guard_ask,
+    build_replay_ask,
     find_replayed_actions,
     truncate_title,
 )
@@ -78,6 +84,9 @@ from ai.service import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Audit ``raw`` for a confirmation the server applied without a provider call.
+SERVER_CONFIRMED_AUDIT = "[server-confirmed pending proposal; no provider call]"
 
 
 def _safe_block_title(block) -> str:
@@ -310,6 +319,7 @@ def _replay_guard_response(
     user_id: int,
     schedule_id: int,
     snapshot: dict,
+    latest_text: str,
 ) -> JsonResponse:
     """Build the 200 response for a tripped replay guard (feature 0083).
 
@@ -344,7 +354,7 @@ def _replay_guard_response(
             **snapshot,
             "blocks": None,
             "explanation": GUARD_EXPLANATION,
-            "ask": build_guard_ask(first_title),
+            "ask": build_replay_ask(first_title, latest_text),
             "applied": False,
             "partial": False,
             "outcomes": outcome_payload,
@@ -1158,15 +1168,58 @@ async def ai_chat(request, date):
     if intent_reference.action == "cancel":
         return await terminal(lambda: complete(AIChatResult("", [], "Cancelled.", None)))
 
+    last_user_msg = messages[-1]["content"]
+    # YER-230: "yes", "add anyway" or "add anywhay" answers the open question.
+    confirming = intent_reference.action == "continue" and is_confirmation(last_user_msg)
+    try:
+        now = timezone.localtime(timezone.now(), resolve_time_zone(schedule_settings.time_zone))
+        confirmed_actions = (
+            confirmed_pending_adds(intent_context.row.items) if confirming else None
+        )
+        if confirmed_actions is not None:
+            # Every saved item is a complete add that only awaited this yes.
+            # Apply it from the server-owned scope: no provider call and no
+            # rate-limit token. pending_intents.finish still checks the scope.
+            notes = explicit_time_notes(
+                confirmed_actions,
+                current_blocks,
+                schedule_date=schedule.date,
+                now_local=now,
+                gap=schedule._default_block_gap_minutes,
+            )
+            result = AIChatResult(
+                raw_response_text=SERVER_CONFIRMED_AUDIT,
+                parsed_actions=confirmed_actions,
+                explanation=confirmed_explanation(confirmed_actions, notes),
+                ask=None,
+                intent_decision="continue",
+                server_confirmed=True,
+            )
+    except Exception:
+        # Admitted request: store a terminal receipt rather than an open lease.
+        logger.exception("Unexpected error preparing AI chat turn")
+        return await terminal(unexpected_error_response())
+    if confirmed_actions is not None:
+        return await _finish_chat_turn(
+            claim, schedule, messages, result, lambda interaction: complete(result, interaction)
+        )
+
     if not await _consume_rate_limit(user.id, "ai_chat_rl", settings.LLM_CHAT_RATE_LIMIT_PER_HOUR):
         return await terminal(rate_limited_response())
 
-    last_user_msg = messages[-1]["content"]
-
     try:
-        now = timezone.localtime(timezone.now(), resolve_time_zone(schedule_settings.time_zone))
         result = await run_chat(messages, schedule, current_blocks, rules, now)
-        if (
+        if confirming and result.intent_decision in {"new", "continue"}:
+            # A confirmation is never a new command: re-running it alone would
+            # turn "anyway" into a title. With no structured scope (an old-format
+            # question) it is judged as a fresh turn that kept the saved context;
+            # otherwise the saved scope decides what it may apply.
+            if intent_context.row.items:
+                result = replace(result, intent_decision="continue")
+            else:
+                result = replace(result, intent_decision="new")
+                intent_context.reference = replace(intent_reference, action="new")
+        elif (
             intent_reference.id is not None
             and intent_reference.action == "continue"
             and result.intent_decision == "new"
@@ -1199,6 +1252,13 @@ async def ai_chat(request, date):
         logger.exception("Unexpected error in AI chat view")
         return await terminal(unexpected_error_response())
 
+    return await _finish_chat_turn(
+        claim, schedule, messages, result, lambda interaction: complete(result, interaction)
+    )
+
+
+async def _finish_chat_turn(claim, schedule, messages, result, complete):
+    """Audit one chat result, then commit it with the request's receipt."""
     audit_response = _build_chat_audit_response(
         messages,
         result.raw_response_text,
@@ -1210,7 +1270,7 @@ async def ai_chat(request, date):
     )
     interaction = await _log_interaction(
         schedule,
-        last_user_msg,
+        messages[-1]["content"],
         audit_response,
         result.parsed_actions,
         kind=AIInteraction.Kind.CHAT,
@@ -1218,7 +1278,7 @@ async def ai_chat(request, date):
 
     response = await sync_to_async(finish_request, thread_sensitive=True)(
         claim,
-        lambda: complete(result, interaction),
+        lambda: complete(interaction),
     )
     if response.status_code == 200 and not getattr(response, "chat_request_replayed", False):
         outcomes = json.loads(response.content).get("outcomes")
@@ -1373,7 +1433,9 @@ def _finish_chat_sync(
     # The replay guard skips the whole turn when an add was copied from a
     # previous message. Its response still checks revision and prompt context
     # under the write lock before returning schedule metadata.
-    offending = find_replayed_actions(
+    # A server-confirmed proposal (YER-230) carries no model output: its adds
+    # come from the saved pending scope, which pending_intents.finish checks.
+    offending = () if result.server_confirmed else find_replayed_actions(
         result.parsed_actions,
         messages,
         existing_blocks={block.id: block.title for block in current_blocks},
@@ -1390,12 +1452,17 @@ def _finish_chat_sync(
             user_id=user.id,
             schedule_id=schedule.id,
             snapshot=snapshot,
+            latest_text=messages[-1]["content"],
         )
 
     # A relative add must not fall through to ordinary automatic placement.
     # The provider can omit times from "add Vocal after Gym", which would
     # otherwise put Vocal in the first free slot, possibly before Gym.
-    relative_ask = relative_add_guard_ask(messages, result.parsed_actions, current_blocks)
+    relative_ask = (
+        None
+        if result.server_confirmed
+        else relative_add_guard_ask(messages, result.parsed_actions, current_blocks)
+    )
     if relative_ask is not None:
         try:
             snapshot = unchanged_snapshot()
@@ -1448,6 +1515,10 @@ def _finish_chat_sync(
         result.unresolved_categories, block_titles, schedule._categories
     )
     applied = bool(plan.diff.deletes or plan.diff.updates or plan.diff.creates)
+    explanation = result.explanation
+    if result.server_confirmed and not applied:
+        # The server-written "Added ..." text must not survive a rejected plan.
+        explanation = GUARD_EXPLANATION
     logger.info(
         "AI chat applied (user=%s, schedule=%s, actions=%s)",
         user.id,
@@ -1457,7 +1528,7 @@ def _finish_chat_sync(
     return JsonResponse(
         {
             **applied_result.snapshot,
-            "explanation": result.explanation,
+            "explanation": explanation,
             "ask": ask,
             "applied": applied,
             "partial": plan.overall_status == "partial",

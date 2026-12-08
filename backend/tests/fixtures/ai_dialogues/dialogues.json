@@ -1449,5 +1449,635 @@
         "desired_actions": []
       }
     ]
+  },
+  {
+    "id": "explicit_time_confirmation_pending",
+    "source_tests": [
+      "test_ai_pending_intents.py",
+      "test_ai_confirmation.py"
+    ],
+    "now": "2026-12-07T20:07:00+00:00",
+    "date": "2026-12-07",
+    "pending_intents": true,
+    "schedule": [
+      {
+        "title": "English",
+        "start_time": "08:00",
+        "end_time": "08:25",
+        "category": "personal"
+      },
+      {
+        "title": "English[2]",
+        "start_time": "12:00",
+        "end_time": "12:25",
+        "category": "personal"
+      },
+      {
+        "title": "Dinner",
+        "start_time": "18:30",
+        "end_time": "19:00",
+        "category": "personal"
+      },
+      {
+        "title": "Music",
+        "start_time": "20:30",
+        "end_time": "21:00",
+        "category": "personal"
+      },
+      {
+        "title": "Sleep prep",
+        "start_time": "21:00",
+        "end_time": "23:00",
+        "category": "personal"
+      },
+      {
+        "title": "English[3]",
+        "start_time": "18:00",
+        "end_time": "18:25",
+        "category": "personal"
+      }
+    ],
+    "rules": [
+      "When a block with the same name already exists, add the next counter such as [2]."
+    ],
+    "categories": {},
+    "turns": [
+      {
+        "user": "English at 2005",
+        "recorded_response": {
+          "actions": [],
+          "explanation": "20:05 has already started.",
+          "ask": "Should I add English[4] at 20:05 anyway, or pick another time such as 20:35?",
+          "intent_decision": "new",
+          "pending_actions": [
+            {
+              "type": "add",
+              "task_id": null,
+              "target_ids": [],
+              "known_fields": {
+                "title": "English[4]",
+                "category": "personal",
+                "start_time": "20:05",
+                "end_time": "20:30"
+              },
+              "missing_fields": [
+                "confirmation"
+              ]
+            }
+          ]
+        },
+        "known_gap": "Recorded model asked about a past start and a missing gap; the YER-230 prompt treats both as soft.",
+        "expect": {
+          "status": 200,
+          "applied": false,
+          "ask": "present",
+          "provider_user": "add English at 2005",
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "applied_action_indices": []
+        },
+        "desired": {
+          "applied": true,
+          "ask": null
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[4]",
+            "category": "personal",
+            "start_time": "20:05",
+            "end_time": "20:30"
+          }
+        ]
+      },
+      {
+        "user": "add anywhay",
+        "recorded_response": null,
+        "expect": {
+          "status": 200,
+          "applied": true,
+          "ask": null,
+          "provider_calls": 0,
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "English[4]",
+              "start_time": "20:05",
+              "end_time": "20:30",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "forbidden_titles": [
+            "anyway",
+            "Anyway"
+          ],
+          "applied_action_indices": [
+            0
+          ]
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[4]",
+            "category": "personal",
+            "start_time": "20:05",
+            "end_time": "20:30"
+          }
+        ]
+      }
+    ],
+    "provenance": "Synthetic completion reconstructed from the 07.12 report (YER-230); no live provider or user data."
+  },
+  {
+    "id": "explicit_time_confirmation_transcript",
+    "source_tests": [
+      "test_ai_replay_guard.py",
+      "test_ai_service_chat.py"
+    ],
+    "now": "2026-12-07T20:07:00+00:00",
+    "date": "2026-12-07",
+    "schedule": [
+      {
+        "title": "English",
+        "start_time": "08:00",
+        "end_time": "08:25",
+        "category": "personal"
+      },
+      {
+        "title": "English[2]",
+        "start_time": "12:00",
+        "end_time": "12:25",
+        "category": "personal"
+      },
+      {
+        "title": "Dinner",
+        "start_time": "18:30",
+        "end_time": "19:00",
+        "category": "personal"
+      },
+      {
+        "title": "Music",
+        "start_time": "20:30",
+        "end_time": "21:00",
+        "category": "personal"
+      },
+      {
+        "title": "Sleep prep",
+        "start_time": "21:00",
+        "end_time": "23:00",
+        "category": "personal"
+      }
+    ],
+    "rules": [
+      "When a block with the same name already exists, add the next counter such as [2]."
+    ],
+    "categories": {},
+    "turns": [
+      {
+        "user": "add English at 18:00",
+        "recorded_response": {
+          "actions": [
+            {
+              "type": "add",
+              "title": "English[3]",
+              "category": "personal",
+              "start_time": "18:00",
+              "end_time": "18:25"
+            }
+          ],
+          "explanation": "Added English[3] at 18:00; that time has already passed.",
+          "ask": null,
+          "intent_decision": "new"
+        },
+        "expect": {
+          "status": 200,
+          "applied": true,
+          "ask": null,
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "applied_action_indices": [
+            0
+          ]
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[3]",
+            "category": "personal",
+            "start_time": "18:00",
+            "end_time": "18:25"
+          }
+        ]
+      },
+      {
+        "user": "English at 2005",
+        "recorded_response": {
+          "actions": [],
+          "explanation": "20:05 has already started and leaves no gap before Music. Should I add English[4] at 20:05 anyway?",
+          "ask": null,
+          "intent_decision": "new"
+        },
+        "known_gap": "Recorded model asked about a past start and a missing gap; the YER-230 prompt treats both as soft.",
+        "expect": {
+          "status": 200,
+          "applied": false,
+          "ask": "present",
+          "provider_user": "add English at 2005",
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "applied_action_indices": []
+        },
+        "desired": {
+          "applied": true,
+          "ask": null
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[4]",
+            "category": "personal",
+            "start_time": "20:05",
+            "end_time": "20:30"
+          }
+        ]
+      },
+      {
+        "user": "add anywhay",
+        "recorded_response": {
+          "actions": [
+            {
+              "type": "add",
+              "title": "anyway",
+              "category": "other"
+            }
+          ],
+          "explanation": "Added anyway.",
+          "ask": null,
+          "intent_decision": "new"
+        },
+        "known_gap": "Recorded model turned the confirmation typo into a title; the server refuses it.",
+        "expect": {
+          "status": 200,
+          "applied": false,
+          "ask": "present",
+          "reason_codes": [
+            "replay_guard"
+          ],
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "forbidden_titles": [
+            "anyway",
+            "Anyway"
+          ],
+          "applied_action_indices": []
+        },
+        "desired": {
+          "applied": true,
+          "ask": null,
+          "forbidden_titles": [
+            "anyway",
+            "Anyway"
+          ]
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[4]",
+            "category": "personal",
+            "start_time": "20:05",
+            "end_time": "20:30"
+          }
+        ]
+      },
+      {
+        "user": "add English at 2005 - 2030",
+        "recorded_response": {
+          "actions": [],
+          "explanation": "20:05 has passed and would leave no gap before Music. Should I add English[4] at 20:05–20:30 anyway?",
+          "ask": null,
+          "intent_decision": "new"
+        },
+        "known_gap": "Recorded model asked about a past start and a missing gap; the YER-230 prompt treats both as soft.",
+        "expect": {
+          "status": 200,
+          "applied": false,
+          "ask": "present",
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "applied_action_indices": []
+        },
+        "desired": {
+          "applied": true,
+          "ask": null
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[4]",
+            "category": "personal",
+            "start_time": "20:05",
+            "end_time": "20:30"
+          }
+        ]
+      },
+      {
+        "user": "add anyway",
+        "recorded_response": {
+          "actions": [
+            {
+              "type": "add",
+              "title": "English[4]",
+              "category": "personal",
+              "start_time": "20:05",
+              "end_time": "20:30"
+            }
+          ],
+          "explanation": "Added English[4].",
+          "ask": null,
+          "intent_decision": "continue"
+        },
+        "expect": {
+          "status": 200,
+          "applied": true,
+          "ask": null,
+          "blocks": [
+            {
+              "title": "English",
+              "start_time": "08:00",
+              "end_time": "08:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[2]",
+              "start_time": "12:00",
+              "end_time": "12:25",
+              "category": "personal"
+            },
+            {
+              "title": "English[3]",
+              "start_time": "18:00",
+              "end_time": "18:25",
+              "category": "personal"
+            },
+            {
+              "title": "Dinner",
+              "start_time": "18:30",
+              "end_time": "19:00",
+              "category": "personal"
+            },
+            {
+              "title": "English[4]",
+              "start_time": "20:05",
+              "end_time": "20:30",
+              "category": "personal"
+            },
+            {
+              "title": "Music",
+              "start_time": "20:30",
+              "end_time": "21:00",
+              "category": "personal"
+            },
+            {
+              "title": "Sleep prep",
+              "start_time": "21:00",
+              "end_time": "23:00",
+              "category": "personal"
+            }
+          ],
+          "forbidden_titles": [
+            "anyway",
+            "Anyway"
+          ],
+          "applied_action_indices": [
+            0
+          ]
+        },
+        "desired_actions": [
+          {
+            "type": "add",
+            "title": "English[4]",
+            "category": "personal",
+            "start_time": "20:05",
+            "end_time": "20:30"
+          }
+        ]
+      }
+    ],
+    "provenance": "Synthetic completion reconstructed from the 07.12 report (YER-230); no live provider or user data."
   }
 ]
