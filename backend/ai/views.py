@@ -1180,12 +1180,17 @@ async def ai_chat(request, date):
             # Every saved item is a complete add that only awaited this yes.
             # Apply it from the server-owned scope: no provider call and no
             # rate-limit token. pending_intents.finish still checks the scope.
-            notes = explicit_time_notes(
-                confirmed_actions,
-                current_blocks,
-                schedule_date=schedule.date,
-                now_local=now,
-                gap=schedule._default_block_gap_minutes,
+            notes = tuple(
+                tuple(
+                    explicit_time_notes(
+                        [action],
+                        current_blocks,
+                        schedule_date=schedule.date,
+                        now_local=now,
+                        gap=schedule._default_block_gap_minutes,
+                    )
+                )
+                for action in confirmed_actions
             )
             result = AIChatResult(
                 raw_response_text=SERVER_CONFIRMED_AUDIT,
@@ -1194,6 +1199,7 @@ async def ai_chat(request, date):
                 ask=None,
                 intent_decision="continue",
                 server_confirmed=True,
+                confirmed_notes=notes,
             )
     except Exception:
         # Admitted request: store a terminal receipt rather than an open lease.
@@ -1458,11 +1464,9 @@ def _finish_chat_sync(
     # A relative add must not fall through to ordinary automatic placement.
     # The provider can omit times from "add Vocal after Gym", which would
     # otherwise put Vocal in the first free slot, possibly before Gym.
-    relative_ask = (
-        None
-        if result.server_confirmed
-        else relative_add_guard_ask(messages, result.parsed_actions, current_blocks)
-    )
+    # A server-confirmed proposal (YER-231) is checked too: its times came
+    # from the model's pending proposal and can still break the relation.
+    relative_ask = relative_add_guard_ask(messages, result.parsed_actions, current_blocks)
     if relative_ask is not None:
         try:
             snapshot = unchanged_snapshot()
@@ -1516,9 +1520,25 @@ def _finish_chat_sync(
     )
     applied = bool(plan.diff.deletes or plan.diff.updates or plan.diff.creates)
     explanation = result.explanation
-    if result.server_confirmed and not applied:
-        # The server-written "Added ..." text must not survive a rejected plan.
-        explanation = GUARD_EXPLANATION
+    if result.server_confirmed:
+        # The server-written "Added ..." text names only the adds the planner
+        # applied; a rejected add stays pending and is covered by the ask.
+        created = [
+            outcome.action_index
+            for outcome in plan.outcomes
+            if outcome.status in {"applied", "partial"}
+            and result.parsed_actions[outcome.action_index].get("type") == "add"
+        ]
+        explanation = (
+            confirmed_explanation(
+                [result.parsed_actions[index] for index in created],
+                [result.confirmed_notes[index] for index in created]
+                if result.confirmed_notes
+                else (),
+            )
+            if applied and created
+            else GUARD_EXPLANATION
+        )
     logger.info(
         "AI chat applied (user=%s, schedule=%s, actions=%s)",
         user.id,

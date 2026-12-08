@@ -455,6 +455,23 @@ def relative_guard_add_items(actions):
     return items
 
 
+def reopen_placement(item):
+    """A saved complete add awaiting confirmation, with its times reopened.
+
+    Title and category stay known; the rejected interval keeps only its
+    duration. Any other item is returned unchanged.
+    """
+    known = item["known_fields"]
+    if (
+        item["type"] != "add"
+        or not set(item["missing_fields"]) <= CONFIRMATION_ONLY
+        or not {"start_time", "end_time"} <= set(known)
+    ):
+        return item
+    reopened = relative_guard_add_items([{"type": "add", **known}])[0]
+    return {**item, **reopened}
+
+
 def _duplicates(derived, model_item):
     """A model pending add that repeats an interrupted add rather than a sibling."""
     if model_item.get("type") != "add":
@@ -622,6 +639,11 @@ def finish(context, schedule, result, build_response, reload_context, probe=None
         model_items = (
             [] if guard_blocked_turn else [refine_question(item, remaining) for item in model_items]
         )
+        if guard_blocked_turn and result.server_confirmed:
+            # YER-231: the guard rejected the saved times of a confirmed
+            # proposal. Identity stays locked; the placement reopens, so the
+            # next "yes" cannot apply the same times and a clock answer fits.
+            remaining = [reopen_placement(item) for item in remaining]
         next_items = [*next_items, *model_items, *remaining, *leftovers]
     elif guard_blocked_turn and not cancelled:
         derived = relative_guard_add_items(result.parsed_actions)

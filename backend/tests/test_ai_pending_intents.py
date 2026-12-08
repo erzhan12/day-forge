@@ -1088,3 +1088,131 @@ def test_confirmation_typo_does_not_become_an_anyway_block(auth_client, user, mo
     assert data["applied"] is False
     assert data["outcomes"][0]["reason_code"] == "replay_guard"
     assert not TimeBlock.objects.filter(title__iexact="anyway").exists()
+
+
+# --- YER-231 / YER-233: server-confirmed adds --------------------------------
+
+
+def relative_transcript(reply, *later):
+    """'add Vocal after Gym', the model's confirmation question, then replies."""
+    messages = [
+        {"role": "user", "content": "add Vocal after Gym"},
+        {
+            "role": "assistant",
+            "content": "Should I add Vocal at 09:00?",
+            "is_ask": True,
+            "applied_add_block_ids": [],
+        },
+        {"role": "user", "content": reply},
+    ]
+    for question, answer in later:
+        messages += [
+            {
+                "role": "assistant",
+                "content": question,
+                "is_ask": True,
+                "applied_add_block_ids": [],
+            },
+            {"role": "user", "content": answer},
+        ]
+    return messages
+
+
+def gym_day(user):
+    schedule = Schedule.objects.create(user=user, date=DAY)
+    TimeBlock.objects.create(
+        schedule=schedule, title="Gym", start_time="10:00", end_time="11:00", category="health"
+    )
+
+
+def test_confirmed_relative_add_that_breaks_the_relation_asks(auth_client, user, monkeypatch):
+    gym_day(user)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item("Vocal", "09:00", "09:25")])
+    no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref, messages=relative_transcript("yes"))
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["applied"] is False
+    assert data["ask"] == "What start time should the new block have after Gym?"
+    assert data["explanation"] == "Nothing was changed."
+    assert not TimeBlock.objects.filter(title="Vocal").exists()
+    assert cache.get(f"ai_chat_rl:{user.pk}") == 1
+    # Identity stays locked; the rejected placement reopens, so another "yes"
+    # cannot apply the same times.
+    row = PendingIntent.objects.get()
+    assert row.state == "open"
+    assert row.items == [
+        {
+            "type": "add",
+            "task_id": None,
+            "target_ids": [],
+            "known_fields": {"title": "Vocal", "category": "health", "duration_minutes": 25},
+            "missing_fields": ["end_time", "start_time"],
+        }
+    ]
+
+    # A clock answer after Gym completes it through the ordinary path.
+    provider(
+        monkeypatch,
+        AIChatResult(
+            "{}",
+            [{**add("Vocal", "11:10", "11:35")}],
+            "Added Vocal.",
+            None,
+            intent_decision="continue",
+        ),
+    )
+    response, _ = send(
+        auth_client,
+        user,
+        "11:10",
+        data["pending_intent"],
+        messages=relative_transcript("yes", (data["ask"], "11:10")),
+    )
+    assert response.status_code == 200, response.content
+    assert response.json()["applied"] is True
+    block = TimeBlock.objects.get(title="Vocal")
+    assert (block.start_time, block.end_time) == (datetime.time(11, 10), datetime.time(11, 35))
+    assert PendingIntent.objects.get().state == "resolved"
+
+
+def test_confirmed_relative_add_that_keeps_the_relation_applies(auth_client, user, monkeypatch):
+    gym_day(user)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item("Vocal", "11:10", "11:35")])
+    calls = no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref, messages=relative_transcript("yes"))
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert calls == [] and data["applied"] is True and data["ask"] is None
+    assert TimeBlock.objects.filter(title="Vocal", start_time="11:10").exists()
+    assert PendingIntent.objects.get().state == "resolved"
+
+
+def test_confirmed_adds_explanation_names_only_applied_adds(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    items = [confirm_item(), confirm_item("Walk", "20:40", "21:00")]
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=items)
+    calls = no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert calls == []
+    assert data["applied"] is True and data["partial"] is True and data["ask"]
+    assert data["explanation"].startswith("Added English[4] at 20:05–20:30 as confirmed.")
+    assert "20:05 has already started" in data["explanation"]
+    assert "Walk" not in data["explanation"]
+    assert TimeBlock.objects.filter(title="English[4]").exists()
+    assert not TimeBlock.objects.filter(title="Walk").exists()
+    # The rejected add stays pending with its placement reopened.
+    row = PendingIntent.objects.get()
+    assert row.state == "open"
+    assert row.items == [
+        {
+            "type": "add",
+            "task_id": None,
+            "target_ids": [],
+            "known_fields": {"title": "Walk", "category": "health", "duration_minutes": 20},
+            "missing_fields": ["end_time", "start_time"],
+        }
+    ]
+    assert cache.get(f"ai_chat_rl:{user.pk}") == 1

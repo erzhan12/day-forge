@@ -189,6 +189,18 @@ Tests: backend/tests/test_ai_pending_intents.py::test_confirmation_of_old_format
 
 Tests: backend/tests/test_ai_pending_intents.py::test_confirmation_of_conflicting_pending_add_writes_nothing
 
+#### Scenario: Some confirmed adds are rejected
+- **WHEN** a confirmed proposal holds several adds and the planner rejects some of them
+- **THEN** the explanation names only the adds that were written, and each rejected add stays pending with only its placement open
+
+Tests: backend/tests/test_ai_pending_intents.py::test_confirmed_adds_explanation_names_only_applied_adds
+
+#### Scenario: Confirmed add breaks a relative request
+- **WHEN** the confirmed add answers a relative request such as "add Vocal after Gym" and its saved times break that relation
+- **THEN** the relative-add guard asks for a time, nothing is written, no provider is called, and the add stays pending with only its placement open
+
+Tests: backend/tests/test_ai_pending_intents.py::test_confirmed_relative_add_that_breaks_the_relation_asks, backend/tests/test_ai_pending_intents.py::test_confirmed_relative_add_that_keeps_the_relation_applies
+
 #### Scenario: Side question keeps the pending question
 - **WHEN** a `read` reply answers a side question during an open intent
 - **THEN** the intent stays open and the response repeats its saved question
