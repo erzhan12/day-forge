@@ -180,6 +180,9 @@ class AIChatResult:
     # YER-230: actions came from a saved pending scope after a confirmation,
     # not from the provider. Set only by the view, never from model output.
     server_confirmed: bool = False
+    # Soft explicit-time notes for each server-confirmed add, by action index,
+    # so the explanation can name only the adds the planner applied (YER-233).
+    confirmed_notes: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass

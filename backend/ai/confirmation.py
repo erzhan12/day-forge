@@ -207,11 +207,16 @@ def explicit_time_notes(actions, blocks, *, schedule_date, now_local, gap) -> li
 
 def confirmed_explanation(actions, notes) -> str:
     """Server-owned explanation for a confirmed proposal (English, like other
-    server-owned chat strings)."""
+    server-owned chat strings).
+
+    ``notes`` holds the soft notes of each action, by position (YER-233), so a
+    caller can describe only the adds that were applied.
+    """
     added = ", ".join(
         f"{action['title']} at {action['start_time']}–{action['end_time']}" for action in actions
     )
     text = f"Added {added} as confirmed."
-    if notes:
-        text += " Note: " + "; ".join(notes) + "."
+    flat = [note for action_notes in notes for note in action_notes]
+    if flat:
+        text += " Note: " + "; ".join(flat) + "."
     return text
