@@ -51,14 +51,6 @@ export function minutesToTime(mins: number): string {
   return `${h}:${m}`
 }
 
-export function snapToGrid(minutes: number): number {
-  return Math.round(minutes / SNAP_MINUTES) * SNAP_MINUTES
-}
-
-export function clampToDay(minutes: number, window = DEFAULT_SCHEDULE_WINDOW): number {
-  return Math.max(window.startMinutes, Math.min(window.endMinutes, minutes))
-}
-
 /**
  * Return structural items sorted by (start_time, optional sort_order). Values
  * are never dropped and the returned array is fresh, so callers' arrays
