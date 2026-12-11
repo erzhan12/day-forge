@@ -585,9 +585,19 @@ async function handleDelete() {
   padding: 2px 6px;
 }
 
-/* Full density: the checkbox label is layout-neutral. */
+/* Every density uses the same real 24 px hit box, so checkboxes in short
+   (compact) and regular cards share one X coordinate. The box starts right
+   after the 24 px drag handle and never overlaps it; the negative margin
+   keeps the visible gap to the time equal to the row gap. */
 .check-hit {
-  display: contents;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  cursor: pointer;
 }
 
 .shift-badge {
@@ -616,18 +626,6 @@ async function handleDelete() {
 .density-compact .block-row {
   line-height: 16px;
   gap: 6px;
-}
-
-.density-compact .check-hit {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  /* Starts right after the 24 px drag handle; never overlaps it. */
-  margin-right: -4px;
-  cursor: pointer;
 }
 
 .density-compact .time-badge,
