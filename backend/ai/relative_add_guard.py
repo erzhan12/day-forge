@@ -65,16 +65,20 @@ def _anchor_text(reply: str) -> str:
     return ", ".join(segment for segment in segments if not _START_CLAUSE_RE.search(segment))
 
 
+def _all_adds_timed(actions) -> bool:
+    return all(
+        "start_time" in action and "end_time" in action
+        for action in actions
+        if action.get("type") == "add"
+    )
+
+
 def _clock_answer_completes(messages: list[dict], request_index: int, actions) -> bool:
     """A later clock reply with every add explicitly timed answers a question."""
     return (
         request_index < len(messages) - 1
         and _is_clock_answer(messages[-1]["content"])
-        and all(
-            "start_time" in action and "end_time" in action
-            for action in actions
-            if action.get("type") == "add"
-        )
+        and _all_adds_timed(actions)
     )
 
 
@@ -218,8 +222,67 @@ def _title_in_tail(title: str, tail: str) -> bool:
     return False
 
 
+def _direction(relation: re.Match[str]) -> str:
+    return "after" if relation.group(1).casefold() in {"after", "после"} else "before"
+
+
+def _interval_ask(
+    request: str, relation: re.Match[str], anchor, actions: list[dict],
+    required_gap: int, questions: dict[str, str],
+) -> str | None:
+    """The time question when an add ignores its relation to one anchor."""
+    direction = _direction(relation)
+    add_actions = [action for action in actions if action.get("type") == "add"]
+    named_before_relation = [
+        action
+        for action in add_actions
+        if _title_in_tail(action.get("title", ""), request[: relation.start()])
+    ]
+    # A single named add owns the relative phrase; sibling adds may use
+    # ordinary auto-placement. Ambiguous wording stays conservative.
+    checked_actions = named_before_relation if len(named_before_relation) == 1 else add_actions
+    for action in checked_actions:
+        if "start_time" not in action or "end_time" not in action:
+            return questions["time_near"].format(title=anchor.title)
+        if direction == "after" and (
+            _minutes(action["start_time"]) < _minutes(anchor.end_time) + required_gap
+        ):
+            return questions["time_near"].format(title=anchor.title)
+        if direction == "before" and (
+            _minutes(action["end_time"]) > _minutes(anchor.start_time) - required_gap
+        ):
+            return questions["time_near"].format(title=anchor.title)
+    return None
+
+
+def _confirmed_relations_ask(
+    request: str, relations: list[re.Match[str]], actions: list[dict],
+    blocks: Sequence, required_gap: int, russian: bool,
+) -> str | None:
+    """Check a confirmed timed proposal against each relation's own anchor.
+
+    A relation whose tail (up to the next relation) names exactly one block
+    must hold; one naming several blocks is ambiguous and asks; one naming
+    no block cannot be checked, and the user's confirmation settles it.
+    """
+    for index, relation in enumerate(relations):
+        end = relations[index + 1].start() if index + 1 < len(relations) else len(request)
+        tail = request[relation.end() : end]
+        if _CLOCK_REF_RE.match(tail):
+            continue
+        anchors = [block for block in blocks if _title_in_tail(block.title, tail)]
+        questions = _questions(russian, _direction(relation))
+        if len(anchors) > 1:
+            return questions["anchor"]
+        if anchors:
+            ask = _interval_ask(request, relation, anchors[0], actions, required_gap, questions)
+            if ask is not None:
+                return ask
+    return None
+
+
 def relative_add_guard_ask(
-    messages: list[dict], actions: list[dict], blocks: Sequence
+    messages: list[dict], actions: list[dict], blocks: Sequence, *, confirmed: bool = False
 ) -> str | None:
     """Ask for a concrete time when an add could violate after/before.
 
@@ -227,6 +290,10 @@ def relative_add_guard_ask(
     Ordinary auto-placement can then put Vocal *before* Gym. This guard
     applies only to a current relative add request, and checks explicit
     intervals too. It never infers a slot from natural-language text.
+
+    ``confirmed`` marks a server-saved timed proposal the user just confirmed
+    (YER-255). Its times then stand in for a clock answer where no anchor
+    resolves; a resolved anchor is still checked, an ambiguous one still asks.
     """
     if not any(action.get("type") == "add" for action in actions):
         return None
@@ -263,16 +330,21 @@ def relative_add_guard_ask(
     russian = bool(
         _CYRILLIC_RE.search(request) or _CYRILLIC_RE.search(messages[-1]["content"])
     )
+    gap_match = _GAP_RE.search(request)
+    required_gap = int(next(group for group in gap_match.groups() if group)) if gap_match else 0
+    confirmed_timed = confirmed and _all_adds_timed(actions)
     if len(relations) != 1:
+        if confirmed_timed:
+            return _confirmed_relations_ask(
+                request, relations, actions, blocks, required_gap, russian
+            )
         # No single anchor is defined, so a concrete clock answer settles it.
         if _clock_answer_completes(messages, request_index, actions):
             return None
         return _questions(russian, "after")["time"]
 
     relation = relations[0]
-    direction = "after" if relation.group(1).casefold() in {"after", "после"} else "before"
-    gap_match = _GAP_RE.search(request)
-    required_gap = int(next(group for group in gap_match.groups() if group)) if gap_match else 0
+    direction = _direction(relation)
     tail = request[relation.end() :]
     anchors = [block for block in blocks if _title_in_tail(block.title, tail)]
     if len(anchors) != 1 and not _CLOCK_REF_RE.match(tail):
@@ -295,31 +367,13 @@ def relative_add_guard_ask(
     if len(anchors) != 1:
         if _CLOCK_REF_RE.match(tail):
             return None
-        if not anchors and _clock_answer_completes(messages, request_index, actions):
+        if not anchors and (
+            confirmed_timed or _clock_answer_completes(messages, request_index, actions)
+        ):
             # A concrete follow-up resolves an unbound reference, including
-            # procedural "before adding it". Existing anchors still constrain it.
+            # procedural "before adding it". So does a confirmed timed
+            # proposal. Existing anchors still constrain it.
             return None
         return questions["anchor"]
 
-    anchor = anchors[0]
-    add_actions = [action for action in actions if action.get("type") == "add"]
-    named_before_relation = [
-        action
-        for action in add_actions
-        if _title_in_tail(action.get("title", ""), request[: relation.start()])
-    ]
-    # A single named add owns the relative phrase; sibling adds may use
-    # ordinary auto-placement. Ambiguous wording stays conservative.
-    checked_actions = named_before_relation if len(named_before_relation) == 1 else add_actions
-    for action in checked_actions:
-        if "start_time" not in action or "end_time" not in action:
-            return questions["time_near"].format(title=anchor.title)
-        if direction == "after" and (
-            _minutes(action["start_time"]) < _minutes(anchor.end_time) + required_gap
-        ):
-            return questions["time_near"].format(title=anchor.title)
-        if direction == "before" and (
-            _minutes(action["end_time"]) > _minutes(anchor.start_time) - required_gap
-        ):
-            return questions["time_near"].format(title=anchor.title)
-    return None
+    return _interval_ask(request, relation, anchors[0], actions, required_gap, questions)

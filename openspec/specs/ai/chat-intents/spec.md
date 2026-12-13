@@ -201,6 +201,12 @@ Tests: backend/tests/test_ai_pending_intents.py::test_confirmed_adds_explanation
 
 Tests: backend/tests/test_ai_pending_intents.py::test_confirmed_relative_add_that_breaks_the_relation_asks, backend/tests/test_ai_pending_intents.py::test_confirmed_relative_add_that_keeps_the_relation_applies
 
+#### Scenario: Confirmed add without one anchor
+- **WHEN** the confirmed add answers a request without one anchor, such as "add Vocal after the workout" or "add Vocal after Gym and before Lunch"
+- **THEN** the confirmation settles a relation whose anchor names no block, so the saved times apply; a relation naming one block is still checked, and one naming several blocks still asks which block
+
+Tests: backend/tests/test_ai_pending_intents.py::test_confirmed_proposal_without_one_anchor_applies_its_times, backend/tests/test_ai_pending_intents.py::test_confirmed_proposal_with_an_ambiguous_anchor_still_asks, backend/tests/test_ai_relative_add_guard.py::test_confirmed_two_relation_proposal_checks_each_resolved_anchor
+
 #### Scenario: Side question keeps the pending question
 - **WHEN** a `read` reply answers a side question during an open intent
 - **THEN** the intent stays open and the response repeats its saved question

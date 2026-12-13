@@ -656,3 +656,80 @@ def test_start_clause_stays_a_start_clause_after_partial_completion():
     stretching = {"type": "add", "title": "Stretching", "category": "other",
                   "start_time": "10:15", "end_time": "10:30"}
     assert relative_add_guard_ask(messages, [stretching], blocks) is None
+
+
+# --- YER-255: a confirmed timed proposal without one anchor -------------------
+
+
+def _confirmed_chat(request, reply="yes"):
+    return [
+        _user(request),
+        {"role": "assistant", "content": "Should I add Vocal at 09:00?", "is_ask": True},
+        _user(reply),
+    ]
+
+
+@pytest.mark.parametrize("request_text", [
+    "add Vocal after the workout",
+    "добавь Vocal после тренировки",
+    "add Vocal after Gym and before Lunch",
+])
+def test_confirmed_timed_proposal_without_a_resolved_anchor_applies(request_text):
+    # Gym is the only block, and it does not constrain 15:00 in the
+    # two-relation case because the proposal keeps "after Gym".
+    assert relative_add_guard_ask(
+        _confirmed_chat(request_text),
+        [_add(start_time="15:00", end_time="15:25")],
+        [_block()],
+        confirmed=True,
+    ) is None
+
+
+def test_unconfirmed_yes_without_a_resolved_anchor_still_asks():
+    assert relative_add_guard_ask(
+        _confirmed_chat("add Vocal after the workout"),
+        [_add(start_time="15:00", end_time="15:25")],
+        [_block()],
+    ) == "Which existing block should the new block be placed after?"
+
+
+def test_confirmed_untimed_proposal_without_an_anchor_still_asks():
+    assert relative_add_guard_ask(
+        _confirmed_chat("add Vocal after the workout"),
+        [_add(duration_minutes=25)],
+        [_block()],
+        confirmed=True,
+    ) == "Which existing block should the new block be placed after?"
+
+
+def test_confirmed_proposal_with_an_ambiguous_anchor_still_asks():
+    assert relative_add_guard_ask(
+        _confirmed_chat("add Vocal after Gym"),
+        [_add(start_time="15:00", end_time="15:25")],
+        [_block(), _block(start="12:00", end="12:30")],
+        confirmed=True,
+    ) == "Which existing block should the new block be placed after?"
+
+
+def test_confirmed_two_relation_proposal_checks_each_resolved_anchor():
+    blocks = [_block(), _block("Lunch", "13:00", "14:00")]
+    chat = _confirmed_chat("add Vocal after Gym and before Lunch")
+    assert relative_add_guard_ask(
+        chat, [_add(start_time="10:00", end_time="10:25")], blocks, confirmed=True
+    ) is None
+    assert relative_add_guard_ask(
+        chat, [_add(start_time="08:00", end_time="08:25")], blocks, confirmed=True
+    ) == "What start time should the new block have after Gym?"
+    assert relative_add_guard_ask(
+        chat, [_add(start_time="13:30", end_time="14:30")], blocks, confirmed=True
+    ) == "What start time should the new block have before Lunch?"
+
+
+def test_confirmed_two_relation_proposal_with_an_ambiguous_anchor_asks():
+    blocks = [_block(), _block(start="11:00", end="11:30")]
+    assert relative_add_guard_ask(
+        _confirmed_chat("add Vocal after Gym and before Lunch"),
+        [_add(start_time="15:00", end_time="15:25")],
+        blocks,
+        confirmed=True,
+    ) == "Which existing block should the new block be placed after?"

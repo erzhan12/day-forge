@@ -1466,7 +1466,10 @@ def _finish_chat_sync(
     # otherwise put Vocal in the first free slot, possibly before Gym.
     # A server-confirmed proposal (YER-231) is checked too: its times came
     # from the model's pending proposal and can still break the relation.
-    relative_ask = relative_add_guard_ask(messages, result.parsed_actions, current_blocks)
+    # Without a resolvable anchor the confirmation settles them (YER-255).
+    relative_ask = relative_add_guard_ask(
+        messages, result.parsed_actions, current_blocks, confirmed=result.server_confirmed
+    )
     if relative_ask is not None:
         try:
             snapshot = unchanged_snapshot()
