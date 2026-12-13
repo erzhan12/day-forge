@@ -1216,3 +1216,43 @@ def test_confirmed_adds_explanation_names_only_applied_adds(auth_client, user, m
         }
     ]
     assert cache.get(f"ai_chat_rl:{user.pk}") == 1
+
+
+# --- YER-255: confirmed proposal without one anchor ---------------------------
+
+
+@pytest.mark.parametrize(
+    "request_text", ["add Vocal after the workout", "add Vocal after Gym and before Lunch"]
+)
+def test_confirmed_proposal_without_one_anchor_applies_its_times(
+    auth_client, user, monkeypatch, request_text
+):
+    gym_day(user)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item("Vocal", "15:00", "15:25")])
+    calls = no_provider(monkeypatch)
+    messages = relative_transcript("yes")
+    messages[0]["content"] = request_text
+    response, _ = send(auth_client, user, "yes", ref, messages=messages)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert calls == [] and data["applied"] is True and data["ask"] is None
+    block = TimeBlock.objects.get(title="Vocal")
+    assert (block.start_time, block.end_time) == (datetime.time(15, 0), datetime.time(15, 25))
+    assert PendingIntent.objects.get().state == "resolved"
+
+
+def test_confirmed_proposal_with_an_ambiguous_anchor_still_asks(auth_client, user, monkeypatch):
+    gym_day(user)
+    TimeBlock.objects.create(
+        schedule=Schedule.objects.get(user=user, date=DAY),
+        title="Gym", start_time="17:00", end_time="18:00", category="health",
+    )
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item("Vocal", "15:00", "15:25")])
+    no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref, messages=relative_transcript("yes"))
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["applied"] is False
+    assert data["ask"] == "Which existing block should the new block be placed after?"
+    assert not TimeBlock.objects.filter(title="Vocal").exists()
+    assert PendingIntent.objects.get().state == "open"
