@@ -334,7 +334,9 @@ def relative_add_guard_ask(
     required_gap = int(next(group for group in gap_match.groups() if group)) if gap_match else 0
     confirmed_timed = confirmed and _all_adds_timed(actions)
     if len(relations) != 1:
-        if confirmed_timed:
+        # A re-parse can find no relation; only a real multi-relation request
+        # is checked per anchor, so an empty list still asks below.
+        if confirmed_timed and len(relations) >= 2:
             return _confirmed_relations_ask(
                 request, relations, actions, blocks, required_gap, russian
             )

@@ -675,8 +675,8 @@ def _confirmed_chat(request, reply="yes"):
     "add Vocal after Gym and before Lunch",
 ])
 def test_confirmed_timed_proposal_without_a_resolved_anchor_applies(request_text):
-    # Gym is the only block, and it does not constrain 15:00 in the
-    # two-relation case because the proposal keeps "after Gym".
+    # Gym is the only block. In the two-relation case 15:00 keeps "after Gym",
+    # and "Lunch" names no block, so the confirmation settles that relation.
     assert relative_add_guard_ask(
         _confirmed_chat(request_text),
         [_add(start_time="15:00", end_time="15:25")],
@@ -733,3 +733,17 @@ def test_confirmed_two_relation_proposal_with_an_ambiguous_anchor_asks():
         blocks,
         confirmed=True,
     ) == "Which existing block should the new block be placed after?"
+
+
+def test_confirmed_timed_proposal_with_no_parsed_relation_still_asks(monkeypatch):
+    # A re-parse that finds no relation must not pass as a confirmed request.
+    import ai.relative_add_guard as guard
+
+    monkeypatch.setattr(guard, "_relations_after_prefix", lambda *args, **kwargs: [])
+    monkeypatch.setattr(guard, "_active_request_index", lambda messages, *args: 0)
+    assert relative_add_guard_ask(
+        _confirmed_chat("add Vocal after the workout"),
+        [_add(start_time="15:00", end_time="15:25")],
+        [_block()],
+        confirmed=True,
+    ) == "What start time should the new block have?"
