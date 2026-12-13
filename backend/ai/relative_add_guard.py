@@ -257,14 +257,17 @@ def _interval_ask(
 
 def _confirmed_relations_ask(
     request: str, relations: list[re.Match[str]], actions: list[dict],
-    blocks: Sequence, required_gap: int, russian: bool,
+    blocks: Sequence, required_gap: int, russian: bool, replies: Sequence[str] = (),
 ) -> str | None:
     """Check a confirmed timed proposal against each relation's own anchor.
 
     A relation whose tail (up to the next relation) names exactly one block
     must hold; one naming several blocks is ambiguous and asks; one naming
     no block cannot be checked, and the user's confirmation settles it.
+    A later reply that named a block may have answered an unresolved
+    relation, but nothing ties it to one relation, so that case still asks.
     """
+    named_in_reply = any(_answered_anchors(_anchor_text(reply), blocks) for reply in replies)
     for index, relation in enumerate(relations):
         end = relations[index + 1].start() if index + 1 < len(relations) else len(request)
         tail = request[relation.end() : end]
@@ -278,6 +281,8 @@ def _confirmed_relations_ask(
             ask = _interval_ask(request, relation, anchors[0], actions, required_gap, questions)
             if ask is not None:
                 return ask
+        elif named_in_reply:
+            return _questions(russian, "after")["time"]
     return None
 
 
@@ -337,8 +342,13 @@ def relative_add_guard_ask(
         # A re-parse can find no relation; only a real multi-relation request
         # is checked per anchor, so an empty list still asks below.
         if confirmed_timed and len(relations) >= 2:
+            replies = [
+                message["content"]
+                for message in messages[request_index + 1 :]
+                if message.get("role") == "user"
+            ]
             return _confirmed_relations_ask(
-                request, relations, actions, blocks, required_gap, russian
+                request, relations, actions, blocks, required_gap, russian, replies
             )
         # No single anchor is defined, so a concrete clock answer settles it.
         if _clock_answer_completes(messages, request_index, actions):

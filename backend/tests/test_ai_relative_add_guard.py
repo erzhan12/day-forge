@@ -794,3 +794,18 @@ def test_confirmed_proposal_checks_an_anchor_named_in_an_earlier_reply():
     assert relative_add_guard_ask(
         messages, [_add(start_time="10:00", end_time="10:25")], [_block()], confirmed=True
     ) is None
+
+
+def test_confirmed_two_relation_proposal_after_an_anchor_reply_still_asks():
+    # The reply named Gym, but nothing ties it to "the workout" or to "Lunch",
+    # so the confirmation cannot settle the unresolved relation.
+    messages = [
+        _user("add Vocal after the workout and before Lunch"),
+        {"role": "assistant", "content": "Which block?", "is_ask": True},
+        _user("Gym"),
+        {"role": "assistant", "content": "Should I add Vocal at 08:00?", "is_ask": True},
+        _user("yes"),
+    ]
+    assert relative_add_guard_ask(
+        messages, [_add(start_time="08:00", end_time="08:25")], [_block()], confirmed=True
+    ) == "What start time should the new block have?"
