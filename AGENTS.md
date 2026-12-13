@@ -58,8 +58,8 @@ Add new pitfalls to the matching rule file; [RULES.md](RULES.md) is only the ind
 
 Define the task, research the code and the matching rule file, then present a plan and get confirmation before changing code. When you learn a pitfall or a non-obvious contract, add it briefly (with file paths) to the matching `.claude/rules/<area>.md` file and remove rules that no longer apply.
 
-## Linear (team YER)
-
-- Before starting work, find the matching Linear issue (Linear MCP); if none exists for non-trivial work, create one in this repository's Linear project.
-- Branch name = the issue's `gitBranchName` (contains `yer-NNN`), or put `YER-NNN` in the branch name; put `YER-NNN` in the PR title. PR body: `Fixes YER-NNN` when the PR finishes it, `Refs YER-NNN` when partial.
-- Review findings deferred instead of fixed (P2/P3, "only in the list", follow-ups): create a Linear issue in the same project (Backlog, short problem + where in code + link to the PR comment) and name its key in the report.
+## Task tracking (GitHub Issues + Trello)
+- **Technical tasks, bugs, security findings, cleanup, and PR-linked work** go to **GitHub Issues** in this repository. Before starting non-trivial work, find the matching GitHub issue (or create one if none exists).
+- **High-level features, plans, and ideas** live on the Trello board **Projects** (`https://trello.com/b/PKAlh7cS/projects`). Keep Trello card descriptions concise (1–3 lines of summary + link to the GitHub issue or PR); full technical details stay in GitHub Issues.
+- **Branch naming & PR linking:** Use category prefixes `feature/`, `fix/`, `docs/`, or `chores/` (plural `chores/`, not `chore/`), including the GitHub issue number where applicable (e.g., `fix/123-short-slug`, `feature/45-short-slug`, `chores/78-cleanup`). Reference the issue in the PR body with `Fixes #N` when the PR completes it or `Refs #N` when partial.
+- **Deferred review findings** (P2/P3, follow-ups): create a GitHub issue in this repository (short problem + where in code + link to the PR comment) and include its `#N` in the report.
