@@ -114,7 +114,7 @@ Tests: frontend/tests/chatRequestRecovery.test.ts::durable chat recovery::restor
 Tests: frontend/tests/chatRequestRecovery.test.ts::durable chat recovery::treats a stored provider failure as final and mints a new ID for an explicit retry, frontend/tests/chatRequestRecovery.test.ts::durable chat recovery::treats a stored unexpected-error 500 receipt as final, unlike a bare 500
 
 ### Requirement: Discard an unconfirmed request
-Discard SHALL require confirmation warning that the request may already be applied, SHALL forget only the local record without touching the schedule or adding Undo, SHALL ignore its late reply and release the spinner, and the next turn SHALL get a new ID.
+Discard SHALL require confirmation warning that the request may already be applied, SHALL forget only the local record without touching the schedule or adding Undo, SHALL drop the unanswered user turn from the transcript, SHALL ignore its late reply and release the spinner, and the next turn SHALL get a new ID.
 Enforced: frontend/src/composables/useChat.ts::useChat, frontend/src/components/CommandBar.vue::confirmDiscard
 
 #### Scenario: Confirmed discard
@@ -134,6 +134,12 @@ Tests: frontend/tests/CommandBar.test.ts::CommandBar (chat dock)::keeps the requ
 - **THEN** it is ignored and the spinner is released
 
 Tests: frontend/tests/chatRequestRecovery.test.ts::discarding an unconfirmed request::ignores a late response from the discarded request and releases the spinner
+
+#### Scenario: Next turn after discard
+- **WHEN** the user sends a turn after Discard
+- **THEN** the discarded user turn is not in the transcript and roles still alternate user/assistant
+
+Tests: frontend/tests/chatRequestRecovery.test.ts::discarding an unconfirmed request::removes the unanswered user turn so the next request keeps roles alternating, frontend/tests/chatRequestRecovery.test.ts::discarding an unconfirmed request::never sends two user turns in a row even if the thread ends with an unanswered one
 
 ### Requirement: Stored requests cleared at account boundaries
 The app root SHALL remove stored chat bodies for other accounts, and all of them on Login, even when the Schedule page is not mounted; a page user or session reset SHALL clear that user's bodies.
