@@ -164,6 +164,14 @@ function unconfirmedMessage(result: ApiResult): string {
   return `The server could not confirm the previous AI result. ${next}`
 }
 
+/**
+ * Drop a trailing user turn that never got an assistant reply. The chat API
+ * requires strictly alternating roles, so a new user turn cannot follow it.
+ */
+function withoutUnansweredUserTurn(thread: ChatMessage[]): ChatMessage[] {
+  return thread.at(-1)?.role === "user" ? thread.slice(0, -1) : thread
+}
+
 /** Share one owner's thread between the page, dock, and regenerate button. */
 export function useChat(explicitRevision?: ScheduleRevisionState) {
   const revision = useScheduleRevision(explicitRevision)
@@ -222,6 +230,10 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     state.latestRequestId += 1
     removeChatRequest(pending)
     state.pendingRequest.value = null
+    // The abandoned request has no assistant reply in this thread. Keeping its
+    // user turn would send two user turns in a row on the next request, which
+    // the server rejects (roles must alternate).
+    messages.value = withoutUnansweredUserTurn(messages.value)
     // The abandoned request's finally block skips its writes (stale id), so release the spinner here.
     isProcessing.value = false
     lastError.value = null
@@ -267,7 +279,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     lastError.value = null
 
     if (!recovering) messages.value = [
-      ...messages.value,
+      ...withoutUnansweredUserTurn(messages.value),
       {
         role: "user",
         content: trimmed,

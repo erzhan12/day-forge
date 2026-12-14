@@ -242,6 +242,38 @@ describe("discarding an unconfirmed request", () => {
     expect(sent().request_id).not.toBe(original.request_id)
   })
 
+  it("removes the unanswered user turn so the next request keeps roles alternating", async () => {
+    const { chat, props } = setup()
+    fetchMock.mockImplementationOnce(() => success())
+    await chat.submitTurn("Add Smoke at 14:00", vi.fn())
+    // The server's reload after an unknown result returns the committed day.
+    props.value = { schedule: { id: 1, date: DAY, revision: 1, status: "active" }, blocks: [BLOCK] }
+    fetchMock.mockResolvedValueOnce(new Response("boom", { status: 500 }))
+      .mockResolvedValueOnce(new Response("boom", { status: 500 }))
+    await chat.submitTurn("Anthropic Prep", vi.fn())
+    expect(chat.hasPendingRequest.value).toBe(true)
+    expect(chat.lastError.value).toMatch(/could not confirm/i)
+    expect(chat.messages.value.map(m => m.role)).toEqual(["user", "assistant", "user"])
+
+    chat.discardPending()
+    expect(chat.messages.value.map(m => m.content)).toEqual(["Add Smoke at 14:00", "Added Smoke."])
+
+    fetchMock.mockImplementationOnce(() => success(2))
+    await chat.submitTurn("Anthropic Prep", vi.fn())
+    const body = sent(fetchMock.mock.calls.length - 1)
+    expect(body.messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant", "user"])
+    expect(body.messages.at(-1).content).toBe("Anthropic Prep")
+    expect(chat.messages.value.map(m => m.role)).toEqual(["user", "assistant", "user", "assistant"])
+  })
+
+  it("never sends two user turns in a row even if the thread ends with an unanswered one", async () => {
+    const { chat } = setup()
+    chat.messages.value = [{ role: "user", content: "Orphan", ask: null, explanation: null, ts: 0 }]
+    fetchMock.mockImplementationOnce(() => success())
+    await chat.submitTurn("Add Smoke", vi.fn())
+    expect(sent().messages).toEqual([{ role: "user", content: "Add Smoke" }])
+  })
+
   it("ignores a late response from the discarded request and releases the spinner", async () => {
     const { chat } = setup()
     fetchMock.mockRejectedValue(new TypeError("offline"))
@@ -264,7 +296,8 @@ describe("discarding an unconfirmed request", () => {
     await recovering
 
     expect(chat.hasPendingRequest.value).toBe(false)
-    expect(chat.messages.value).toHaveLength(before)
+    // Only the discarded, unanswered user turn is gone; no late reply is added.
+    expect(chat.messages.value).toHaveLength(before - 1)
     expect(pushUndo).not.toHaveBeenCalled()
   })
 
