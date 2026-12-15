@@ -138,7 +138,7 @@ Tests: frontend/tests/focusIndicator.test.ts::isDayFinished::is false for an emp
 Tests: frontend/tests/scheduleFocusIndicator.test.ts::Schedule.vue focus indicator::stays neutral, not day-finished, while sitting inside a completed final block, frontend/tests/focusIndicator.test.ts::isDayFinished::is false while any block still has time left, completed or not
 
 ### Requirement: Active PiP body
-In the active state the PiP view SHALL show the block title (`Untitled` when empty), the timeline's remaining-time copy, and a progressbar whose rail and fill use the block's category colour or a neutral grey fallback.
+In the active state the PiP view SHALL show a one-line capsule with the block title (`Untitled` when empty), the timeline's remaining-time copy that is never truncated, and a 2px bottom progressbar whose rail and fill use the block's category colour or `#9CA3AF`, with fill progress applied through `scaleX` rather than `width`.
 Enforced: frontend/src/components/FocusIndicatorView.vue::accentColor, frontend/src/components/FocusIndicatorView.vue::remainingLabelFor
 
 #### Scenario: Active block shown
@@ -192,12 +192,12 @@ Tests: frontend/tests/scheduleFocusIndicator.test.ts::Schedule.vue focus indicat
 Tests: frontend/tests/scheduleFocusIndicator.test.ts::Schedule.vue focus indicator::puts no control inside the PiP document — the chrome and Hide own dismissal
 
 ### Requirement: PiP open lifecycle
-The client SHALL open the PiP only when Document Picture-in-Picture is supported, as a single 280x60 window, ignoring opens while one is open or pending, and SHALL inject its own styles and mount a live view.
+The client SHALL open the PiP only when Document Picture-in-Picture is supported, as a single 240x52 window, ignoring opens while one is open or pending, and SHALL inject its own styles and mount a live view.
 Enforced: frontend/src/composables/useFocusIndicator.ts::useFocusIndicator
 
 #### Scenario: Unsupported browser
 - **WHEN** the API is absent
-- **THEN** open is a no-op and the header button is disabled as unsupported
+- **THEN** open is a no-op and the header Show indicator control is not rendered
 
 Tests: frontend/tests/useFocusIndicator.test.ts::useFocusIndicator::reports supported=false and open() is a non-throwing no-op when the API is absent, frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::renders nothing when unsupported
 
@@ -490,3 +490,87 @@ Tests: frontend/tests/FocusIndicatorHost.test.ts::FocusIndicatorHost::does not r
 - **THEN** the partial reload also requests `auth_user_id`, so the root sees the current identity together with the new catalogue
 
 Tests: frontend/tests/useCategories.test.ts::useCategories::requests auth_user_id with the categories refresh, frontend/tests/useCategories.test.ts::useCategories::requests auth_user_id with the post-delete refresh, backend/tests/test_inertia_identity.py::test_settings_category_reload_needs_explicit_identity
+
+### Requirement: App-level boundary delivery
+The application root SHALL run block start/end sound and desktop notifications on any authenticated page using today's schedule blocks published from the Schedule page, not only while Schedule is mounted.
+Enforced: frontend/src/composables/useBlockBoundaryNotificationsHost.ts::provideBlockBoundaryNotificationsHost, frontend/src/components/FocusIndicatorHost.vue::provideBlockBoundaryNotificationsHost
+
+#### Scenario: Notifications on Settings with published today blocks
+- **WHEN** the user enabled notifications, visited Schedule on today, then navigates to Settings
+- **THEN** boundary notifications still fire at block start and end
+
+#### Scenario: Midnight rollover
+- **WHEN** the civil date advances past midnight and the published date is still yesterday
+- **THEN** the host supplies no blocks until today is published again
+
+Tests: frontend/tests/useBlockBoundaryNotificationsHost.test.ts::useBlockBoundaryNotificationsHost::returns published blocks only while nowDate matches published date
+
+### Requirement: Precise boundary alarm
+The host SHALL schedule a `setTimeout` to the next block boundary minute and reschedule after each alarm, schedule change, clock tick, focus, and visibility.
+Enforced: frontend/src/composables/useBlockBoundaryAlarm.ts::useBlockBoundaryAlarm
+
+#### Scenario: Background alarm
+- **WHEN** the PWA window is in the background and the next boundary arrives
+- **THEN** the alarm callback runs and boundaries fire once
+
+### Requirement: Wake catch-up grace
+Alarm and focus or visibility catch-up samples SHALL use a ten-minute grace window so throttled background timers do not drop recent boundaries; multi-hour stale replay rules SHALL remain unchanged.
+Enforced: frontend/src/composables/useBlockBoundaryDetector.ts::BOUNDARY_WAKE_CATCHUP_GRACE_MINUTES
+
+#### Scenario: Throttled tick within ten minutes
+- **WHEN** the clock jumps more than five but at most ten minutes ahead of the last sample and `resample` runs with wake grace
+- **THEN** a boundary in that window fires once
+
+Tests: frontend/tests/useBlockBoundaryDetector.test.ts::useBlockBoundaryDetector::25. resample with wake grace replays a boundary within ten minutes after throttling
+
+### Requirement: Cross-tab notification prefs
+Sound and desktop notification enabled flags SHALL resync across tabs via the `storage` event.
+Enforced: frontend/src/stores/soundNotificationPrefs.ts::useSoundNotificationPrefs
+
+#### Scenario: Remote toggle
+- **WHEN** another tab writes the sound notification storage key
+- **THEN** this tab's enabled ref updates without remount
+
+Tests: frontend/tests/soundNotificationPrefs.test.ts::soundNotificationPrefs::resyncs enabled from a storage event in another tab
+
+### Requirement: Compact PiP window size
+The PiP open request SHALL ask for a 240 by 52 inner viewport via `PIP_WIDTH` and `PIP_HEIGHT`.
+Enforced: frontend/src/composables/useFocusIndicator.ts::PIP_WIDTH
+
+#### Scenario: Requested size
+- **WHEN** the user opens the focus indicator
+- **THEN** `requestWindow` is called with width 240 and height 52
+
+Tests: frontend/tests/useFocusIndicator.test.ts::useFocusIndicator::requests a 240x52 window from PIP_WIDTH and PIP_HEIGHT
+
+### Requirement: Header indicator icon control
+When Document Picture-in-Picture is supported, the desktop header SHALL show a 32x32 picture-in-picture icon button whose `title` and `aria-label` are `Show indicator (⌥I)` or `Hide indicator (⌥I)`, with matching `aria-pressed` and restore `aria-description`; when the API is absent the control SHALL not render.
+Enforced: frontend/src/components/ShowIndicatorButton.vue::label
+
+#### Scenario: Closed and open copy
+- **WHEN** the PiP is closed or open on a supporting desktop browser
+- **THEN** the icon button exposes the matching label, title, pressed state and optional restore description
+
+Tests: frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::shows 'Show indicator' when closed and emits 'open' on click, frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::shows enabled Hide indicator when open and emits close, frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::marks the open state with is-on and aria-pressed, frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::exposes a distinct accessible restore affordance
+
+#### Scenario: Unsupported browser hides the control
+- **WHEN** Document Picture-in-Picture is missing
+- **THEN** the header control is not rendered and no unsupported label is shown
+
+Tests: frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::renders nothing when unsupported
+
+### Requirement: Indicator keyboard shortcut
+Alt+I without Meta or Ctrl SHALL toggle the focus indicator with the same action as the header button and SHALL be ignored while focus is in an input, textarea, select or contenteditable field. Ctrl+Shift+I SHALL not toggle it.
+Enforced: frontend/src/components/ShowIndicatorButton.vue::handleKeydown
+
+#### Scenario: Toggle when focus is not in a field
+- **WHEN** the user presses Alt+I outside a text field and the API is supported
+- **THEN** the indicator opens or closes as a click on the header button would
+
+Tests: frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::toggles on Alt+I when focus is not in a field
+
+#### Scenario: Ignored in text fields
+- **WHEN** focus is in an input, textarea or contenteditable node
+- **THEN** Alt+I does not toggle the indicator
+
+Tests: frontend/tests/ShowIndicatorButton.test.ts::ShowIndicatorButton::ignores Alt+I while focus is in a text field
