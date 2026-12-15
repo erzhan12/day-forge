@@ -14,7 +14,7 @@ Examples of historical plans:
 
 ## OpenSpec workflow (from feature 0098)
 
-New features use [OpenSpec](https://github.com/Fission-AI/OpenSpec) alongside the numbered plans. The plan stays the design document. The OpenSpec change records what the feature does to the system's specified behavior. [`openspec/config.yaml`](../../openspec/config.yaml) carries the same rules for the OpenSpec skills.
+New features, and bug fixes or other changes that alter specified behavior, use [OpenSpec](https://github.com/Fission-AI/OpenSpec) alongside the numbered plans. The plan stays the design document. The OpenSpec change records what the feature does to the system's specified behavior. [`openspec/config.yaml`](../../openspec/config.yaml) carries the same rules for the OpenSpec skills.
 
 | Artifact | Location | Holds |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ New features use [OpenSpec](https://github.com/Fission-AI/OpenSpec) alongside th
 | Change | `openspec/changes/NNNN-slug/` | `proposal.md` (why and what, linking to the plan), spec deltas under `specs/`, and `tasks.md` |
 | Specs | `openspec/specs/<capability>/spec.md` | Current behavior, one file per capability, with `Enforced:` and `Tests:` anchors |
 
-Steps for a feature:
+Steps:
 
 1. Write and review `docs/features/NNNN_PLAN.md` as before.
 2. After the plan is approved and the feature branch exists, create the change with `/openspec-propose` or `openspec new change NNNN-slug`. Its spec deltas use `## ADDED`, `## MODIFIED`, `## REMOVED` or `## RENAMED Requirements`. Skip `design.md` when the plan already records the design.
@@ -39,4 +39,4 @@ Spec-writing pitfalls:
 - Python anchors resolve through the AST, including names assigned inside module-level `if`/`try` blocks and test methods inherited from a base class (cite them on the concrete class, as pytest runs them).
 - Do not write a requirement whose `Enforced:` anchor does not actually enforce it. List the gap in the feature's review notes instead. [`0099_SPEC_REVIEW.md`](0099_SPEC_REVIEW.md) holds the open items from the baseline.
 
-A change that alters no specified behavior, such as a refactor, docs edit or dependency bump, needs no OpenSpec change. Until the baseline specs absorb them, [`RULES.md`](../../RULES.md) (and the rule file it points to) and [`docs/api.md`](../api.md) remain authoritative where they disagree with a spec. Fix the spec in that case.
+Behavior-changing work goes through an OpenSpec change (proposal, spec deltas, `tasks.md`), not a direct edit of `openspec/specs/`; deltas reach `openspec/specs/` only through `openspec archive`. A change that alters no specified behavior, such as a refactor, docs edit or dependency bump, needs no OpenSpec change. A bug fix that changes behavior is not exempt. Until the baseline specs absorb them, [`RULES.md`](../../RULES.md) (and the rule file it points to) and [`docs/api.md`](../api.md) remain authoritative where they disagree with a spec. Fix the spec in that case.

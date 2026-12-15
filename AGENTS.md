@@ -32,7 +32,7 @@ The reusable PR/deploy workflow in `.github/workflows/ci.yml` also runs `npm aud
 - `frontend/src/composables/useSchedulePageController.ts`: schedule page state and mutation owner; `useScheduleRevision.ts` holds the canonical revision and blocks.
 - `backend/tests/` and `frontend/tests/`: application tests.
 
-`openspec/specs/` holds the per-capability behavior specs; new features add an OpenSpec change next to their numbered plan (see `docs/features/README.md`). `docs/ARCHITECTURE.md` maps the current code. `docs/api.md` defines the API. `docs/features/README.md` explains the status of feature plans. `PHASES.md` is the original roadmap and is historical; use `tasks/todo.md` and `docs/REFACTORING_PLAN.md` for tracked work.
+`openspec/specs/` holds the per-capability behavior specs; new features and other behavior-changing work add an OpenSpec change next to their numbered plan (see `docs/features/README.md`). `docs/ARCHITECTURE.md` maps the current code. `docs/api.md` defines the API. `docs/features/README.md` explains the status of feature plans. `PHASES.md` is the original roadmap and is historical; use `tasks/todo.md` and `docs/REFACTORING_PLAN.md` for tracked work.
 
 ## Rules
 
