@@ -43,6 +43,9 @@ _UNSUPPORTED_FORMAT_MARKERS = (
     "structured output",
     "structured_output",
     "schema is too complex",
+    # Grammar-compilation rejections ("The compiled grammar is too large").
+    "compiled grammar",
+    "grammar is too large",
 )
 
 _clients_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncAnthropic] = (

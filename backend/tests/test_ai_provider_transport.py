@@ -487,6 +487,15 @@ class TestAnthropicStructuredOutputFallback:
         assert "output_config" not in bodies[1]
         assert _BODY_MARKER not in caplog.text
 
+    def test_grammar_too_large_retries_once_without_format(
+        self, anthropic_queue, draft_fixtures
+    ):
+        bodies, queue = anthropic_queue
+        queue.append(_anthropic_error("The compiled grammar is too large"))
+        _draft(draft_fixtures)
+        assert len(bodies) == 2
+        assert "output_config" not in bodies[1]
+
     def test_format_stays_disabled_for_the_model(self, anthropic_queue, draft_fixtures):
         bodies, queue = anthropic_queue
         queue.append(_anthropic_error("json_schema is not supported for this model"))
