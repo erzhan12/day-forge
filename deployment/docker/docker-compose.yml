@@ -63,6 +63,41 @@ services:
       timeout: 3s
       retries: 5
 
+  backup:
+    # Scheduled online SQLite backups (issue #223). Same image as web, but it
+    # skips the web entrypoint (no migrate/collectstatic) and runs a stdlib-only
+    # loop: one verified copy into ./data/backups every 24 h, newest 14 kept.
+    # On-host only: copies share the droplet's disk. See deployment/README.md.
+    image: ${DOCKER_IMAGE:?Set DOCKER_IMAGE in .env — CI writes ghcr.io/<owner>/day-forge:<sha>}
+    container_name: day_forge_backup
+    restart: unless-stopped
+    entrypoint: ["python", "scripts/backup_sqlite.py"]
+    command: ["daemon"]
+    mem_limit: 64m
+    memswap_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+    environment:
+      BACKUP_SOURCE: /app/db/day_forge.db
+      BACKUP_DIR: /app/db/backups
+      BACKUP_INTERVAL_HOURS: "24"
+      BACKUP_KEEP: "14"
+    volumes:
+      - ./data:/app/db
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      # Unhealthy once the newest backup is older than 26 h.
+      test: ["CMD", "python", "scripts/backup_sqlite.py", "check"]
+      interval: 1h
+      timeout: 30s
+      retries: 1
+      start_period: 10m
+
   mcp:
     # Companion image for the Streamable HTTP MCP proxy (feature 0089 / issue #290).
     # CI writes DOCKER_IMAGE_MCP into .env wholesale alongside DOCKER_IMAGE — omit = erase.

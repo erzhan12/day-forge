@@ -282,6 +282,11 @@ An old tab refreshes on its next Inertia navigation. A stale JSON request return
 On the droplet, pin the previous image tag in `.env` (`DOCKER_IMAGE=...`) and run
 `docker compose pull && docker compose up -d`.
 
+Images older than the scheduled backups (issue #223) do not contain
+`scripts/backup_sqlite.py`, so the `backup` service restarts in a loop on them.
+After rolling back that far, run `docker compose stop backup`; the next deploy
+starts it again.
+
 Check schema compatibility before returning an older image. An image rollback
 does not reverse migrations or undo writes made after deployment. Do not run a
 backward migration on the working database merely to match an older tag. If a
@@ -468,29 +473,59 @@ The output directory retains a
 database copy and private logs: remove it when finished. Only the sanitized
 `evidence.json` belongs in a report. See [the recorded rehearsal](../docs/DEPLOYMENT_REHEARSAL_PR245.md).
 
-## Backups (manual)
+## Backups
 
-Copying SQLite while the app is writing can corrupt the file. Prefer stopping
-the stack or using SQLite's backup API:
+SQLite is the supported production database for this single-host deploy
+(issue #223). Keep the database on the droplet's local disk, never on a network
+filesystem, run one uvicorn worker, and keep write transactions short with no
+network calls inside them.
+
+### Scheduled backups
+
+The `backup` service (`day_forge_backup`) runs from the web image and starts
+with every deploy. Once a day it copies `data/day_forge.db` into
+`data/backups/day_forge-<UTC time>.sqlite3` through SQLite's backup API, checks
+the copy with `PRAGMA integrity_check`, and keeps the newest 14 copies. A
+failed attempt is retried after an hour. The container turns `unhealthy` when
+the newest copy is older than 26 hours. Nothing alerts on that and Docker does
+not restart it, so check the status below now and then.
+
+The copies live on the same disk as the database, so they protect against bad
+writes and a broken file, not against losing the droplet. Pull one off the host
+from time to time (below).
 
 ```bash
-# Option A: stop web, then scp
-ssh <user>@<host> 'cd <DEPLOY_PATH> && docker compose stop web'
-scp <user>@<host>:<DEPLOY_PATH>/data/day_forge.db ./day_forge-$(date +%F).db
-ssh <user>@<host> 'cd <DEPLOY_PATH> && docker compose start web'
-
-# Option B: online backup via Python stdlib (container running; no sqlite3 CLI in image)
-# Write inside the container, copy to host /tmp, then scp — do NOT `docker cp ... -` to stdout
-# (that streams a tar archive; redirecting to a .db file yields invalid SQLite).
-ssh <user>@<host> 'docker exec day_forge_web python -c "
-import sqlite3
-from pathlib import Path
-src = Path(\"/app/db/day_forge.db\")
-dst = Path(\"/tmp/day_forge.db\")
-with sqlite3.connect(src) as s, sqlite3.connect(dst) as d:
-    s.backup(d)
-"'
-ssh <user>@<host> 'docker cp day_forge_web:/tmp/day_forge.db /tmp/day_forge-pull.db'
-scp <user>@<host>:/tmp/day_forge-pull.db ./day_forge-$(date +%F).db
-ssh <user>@<host> 'rm -f /tmp/day_forge-pull.db && docker exec day_forge_web rm -f /tmp/day_forge.db'
+# Status and recent runs
+ssh <user>@<host> 'docker ps --filter name=day_forge_backup --format "{{.Status}}"; docker logs --tail 20 day_forge_backup'
+# List copies (data/backups is 0700 and the copies 0600, owned by uid 1000)
+ssh <user>@<host> 'docker exec day_forge_backup ls -l /app/db/backups'
+# Take one now (for example, before a risky release or a migration)
+ssh <user>@<host> 'docker exec day_forge_backup python scripts/backup_sqlite.py once'
+# Pull a finished copy to your machine (never a *.partial file)
+ssh <user>@<host> 'docker exec day_forge_backup cat /app/db/backups/<file>' > <file>
+# Then check it locally: python backend/scripts/backup_sqlite.py verify ./<file>
 ```
+
+A deploy restarts the daemon without forcing a backup, so take one with `once`
+before a release that migrates the database.
+
+Never `cp` the live `day_forge.db`: committed data can still be in
+`day_forge.db-wal`, and a copy taken during a write can be torn. The backup
+copies are self-contained files (no `-wal`).
+
+### Restore
+
+1. Check the copy you want: `docker exec day_forge_backup python scripts/backup_sqlite.py verify /app/db/backups/<file>`.
+2. Take a fresh copy of the current state first (`... backup_sqlite.py once`), so the restore can be undone.
+3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup`. Only these two open the database; `mcp` reaches it through the web API.
+4. Replace the database and drop its WAL files. `data/` belongs to uid 1000
+   (the container user, see 3b), so run the block as that user:
+   ```bash
+   cd <DEPLOY_PATH>/data
+   sudo -u '#1000' sh -c 'cp backups/<file> day_forge.db.restore && mv day_forge.db.restore day_forge.db && rm -f day_forge.db-wal day_forge.db-shm'
+   ```
+5. Start again: `docker compose up -d`. The web entrypoint applies any newer
+   migrations. Writes made after the copy's time are lost; see Rollback.
+
+`backend/tests/test_backup_sqlite.py` rehearses this restore on a WAL database
+whose newest commit exists only in the `-wal` file.

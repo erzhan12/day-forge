@@ -10,6 +10,8 @@ paths:
   - "backend/day_forge/settings.py"
   - "backend/day_forge/asgi.py"
   - "docs/features/0060_PLAN.md"
+  - "backend/scripts/backup_sqlite.py"
+  - "backend/tests/test_backup_sqlite.py"
 ---
 
 ## Repository, secrets, and deployment
@@ -18,3 +20,4 @@ Secrets, GitHub Actions SHA pins, the image-retention CI check, and the no-merge
 
 - Production is the `deployment/` stack. TLS terminates at Caddy, so the forwarded-proto setting and production health-check headers are required. Build Vite assets and run `collectstatic` before serving them through WhiteNoise. Files in `frontend/public/` become public static assets; links in `backend/templates/base.html` need working development and production URLs. See `deployment/README.md`.
 - The production Caddy config is deployed from the habit_reward repository, and its deploy overwrites manual server edits. A routing change in `deployment/caddy/dayforge.caddy` (`/mcp*` → `:8009`, catch-all → `:8006`) needs a matching pull request there, merged and deployed before the Day Forge deploy that depends on it; never hand-edit Caddy on the server. A 404 from `/mcp/health` most likely means that route is missing upstream. See step 4 of `deployment/README.md`.
+- SQLite is the supported production database for this single-host deploy (#223): local disk only (never NFS), one uvicorn worker, short write transactions with no network calls inside. The `backup` compose service runs `backend/scripts/backup_sqlite.py daemon` from the web image with `entrypoint` overridden, because the web entrypoint runs `migrate` and `collectstatic`. Keep that script stdlib-only (no Django import). Backups go through SQLite's backup API into `data/backups/` (on-host only, by the owner's choice); never `cp` the live file, since commits can still be in `-wal`. Restore steps: `deployment/README.md` § Backups.
