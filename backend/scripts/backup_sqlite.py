@@ -135,12 +135,17 @@ def prune(directory, keep, now=None):
     now = now or _utcnow()
     removed = []
     backups = list_backups(directory)
+    # A manual "once" and the daemon can prune at the same time: a file the
+    # other process already removed is not an error.
     for path in backups[:-keep]:
-        path.unlink()
+        path.unlink(missing_ok=True)
         removed.append(path)
     for path in Path(directory).glob(f"{PREFIX}*{SUFFIX}*{PARTIAL}"):
-        modified = datetime.datetime.fromtimestamp(path.stat().st_mtime, datetime.UTC)
-        if now - modified > STALE_PARTIAL:
+        try:
+            mtime = path.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        if now - datetime.datetime.fromtimestamp(mtime, datetime.UTC) > STALE_PARTIAL:
             path.unlink(missing_ok=True)
             removed.append(path)
     return removed

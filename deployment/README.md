@@ -282,6 +282,11 @@ An old tab refreshes on its next Inertia navigation. A stale JSON request return
 On the droplet, pin the previous image tag in `.env` (`DOCKER_IMAGE=...`) and run
 `docker compose pull && docker compose up -d`.
 
+Images older than the scheduled backups (issue #223) do not contain
+`scripts/backup_sqlite.py`, so the `backup` service restarts in a loop on them.
+After rolling back that far, run `docker compose stop backup`; the next deploy
+starts it again.
+
 Check schema compatibility before returning an older image. An image rollback
 does not reverse migrations or undo writes made after deployment. Do not run a
 backward migration on the working database merely to match an older tag. If a
