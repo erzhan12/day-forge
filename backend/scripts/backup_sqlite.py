@@ -87,7 +87,8 @@ def create_backup(source, directory, moment=None):
     if not source.is_file():
         raise BackupError(f"source database {source} does not exist")
     directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
+    # The copy holds every user's data and encrypted credentials.
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     final = directory / backup_name(moment or _utcnow())
     # The pid keeps a manual "once" and the daemon off each other's files.
     partial = final.with_name(f"{final.name}.{os.getpid()}{PARTIAL}")
@@ -106,6 +107,7 @@ def create_backup(source, directory, moment=None):
         finally:
             src.close()
         verify(partial)
+        os.chmod(partial, 0o600)
         with open(partial, "rb") as handle:
             os.fsync(handle.fileno())
         partial.replace(final)

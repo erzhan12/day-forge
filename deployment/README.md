@@ -497,14 +497,17 @@ from time to time (below).
 ```bash
 # Status and recent runs
 ssh <user>@<host> 'docker ps --filter name=day_forge_backup --format "{{.Status}}"; docker logs --tail 20 day_forge_backup'
-# List copies
-ssh <user>@<host> 'ls -lh <DEPLOY_PATH>/data/backups/'
-# Take one now (for example, before a risky release)
+# List copies (data/backups is 0700 and the copies 0600, owned by uid 1000)
+ssh <user>@<host> 'docker exec day_forge_backup ls -l /app/db/backups'
+# Take one now (for example, before a risky release or a migration)
 ssh <user>@<host> 'docker exec day_forge_backup python scripts/backup_sqlite.py once'
-# Pull the newest finished copy to your machine (never a *.partial file)
-scp "<user>@<host>:$(ssh <user>@<host> 'ls <DEPLOY_PATH>/data/backups/day_forge-*.sqlite3 | tail -1')" .
-# Then check it locally: python backend/scripts/backup_sqlite.py verify ./day_forge-<time>.sqlite3
+# Pull a finished copy to your machine (never a *.partial file)
+ssh <user>@<host> 'docker exec day_forge_backup cat /app/db/backups/<file>' > <file>
+# Then check it locally: python backend/scripts/backup_sqlite.py verify ./<file>
 ```
+
+A deploy restarts the daemon without forcing a backup, so take one with `once`
+before a release that migrates the database.
 
 Never `cp` the live `day_forge.db`: committed data can still be in
 `day_forge.db-wal`, and a copy taken during a write can be torn. The backup
@@ -515,12 +518,11 @@ copies are self-contained files (no `-wal`).
 1. Check the copy you want: `docker exec day_forge_backup python scripts/backup_sqlite.py verify /app/db/backups/<file>`.
 2. Take a fresh copy of the current state first (`... backup_sqlite.py once`), so the restore can be undone.
 3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup`. Only these two open the database; `mcp` reaches it through the web API.
-4. Replace the database and drop its WAL files:
+4. Replace the database and drop its WAL files. `data/` belongs to uid 1000
+   (the container user, see 3b), so run the block as that user:
    ```bash
    cd <DEPLOY_PATH>/data
-   cp backups/<file> day_forge.db.restore && mv day_forge.db.restore day_forge.db
-   rm -f day_forge.db-wal day_forge.db-shm
-   sudo chown 1000:1000 day_forge.db   # the app runs as uid 1000 (see 3b)
+   sudo -u '#1000' sh -c 'cp backups/<file> day_forge.db.restore && mv day_forge.db.restore day_forge.db && rm -f day_forge.db-wal day_forge.db-shm'
    ```
 5. Start again: `docker compose up -d`. The web entrypoint applies any newer
    migrations. Writes made after the copy's time are lost; see Rollback.

@@ -67,6 +67,8 @@ def test_backup_includes_commits_still_in_the_wal_and_restores(tmp_path):
         writer.close()
 
     assert path.name.startswith("day_forge-") and path.suffix == ".sqlite3"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "backups").stat().st_mode & 0o777 == 0o700
     assert not list((tmp_path / "backups").glob("*.partial"))
     connection = sqlite3.connect(path)
     assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
