@@ -19,6 +19,7 @@ Settings come from the environment: ``BACKUP_SOURCE`` (default
 import argparse
 import datetime
 import os
+import re
 import signal
 import sqlite3
 import sys
@@ -29,6 +30,7 @@ PREFIX = "day_forge-"
 SUFFIX = ".sqlite3"
 PARTIAL = ".partial"
 STAMP = "%Y%m%dT%H%M%SZ"
+NAME = re.compile(r"^day_forge-\d{8}T\d{6}Z\.sqlite3$")
 
 
 class BackupError(Exception):
@@ -48,10 +50,9 @@ def list_backups(directory):
     directory = Path(directory)
     if not directory.is_dir():
         return []
-    return sorted(
-        path for path in directory.iterdir()
-        if path.name.startswith(PREFIX) and path.name.endswith(SUFFIX)
-    )
+    # Only names this script writes: a hand-placed "day_forge-manual.sqlite3"
+    # is never rotated away and never read as a timestamp.
+    return sorted(path for path in directory.iterdir() if NAME.match(path.name))
 
 
 def backup_time(path):
@@ -108,6 +109,12 @@ def create_backup(source, directory, moment=None):
         with open(partial, "rb") as handle:
             os.fsync(handle.fileno())
         partial.replace(final)
+        # Persist the rename too: this copy is the recovery path.
+        handle = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(handle)
+        finally:
+            os.close(handle)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
@@ -214,7 +221,7 @@ def main(argv=None, environ=None):
     if args.command == "once":
         try:
             run_once(config)
-        except BackupError as exc:
+        except (BackupError, OSError, sqlite3.Error) as exc:
             print(f"[backup] failed: {exc}", file=sys.stderr)
             return 1
         return 0

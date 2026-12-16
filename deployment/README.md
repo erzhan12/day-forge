@@ -495,8 +495,9 @@ ssh <user>@<host> 'docker ps --filter name=day_forge_backup --format "{{.Status}
 ssh <user>@<host> 'ls -lh <DEPLOY_PATH>/data/backups/'
 # Take one now (for example, before a risky release)
 ssh <user>@<host> 'docker exec day_forge_backup python scripts/backup_sqlite.py once'
-# Pull the newest copy to your machine
-scp "<user>@<host>:<DEPLOY_PATH>/data/backups/$(ssh <user>@<host> 'ls <DEPLOY_PATH>/data/backups | tail -1')" .
+# Pull the newest finished copy to your machine (never a *.partial file)
+scp "<user>@<host>:$(ssh <user>@<host> 'ls <DEPLOY_PATH>/data/backups/day_forge-*.sqlite3 | tail -1')" .
+# Then check it locally: python backend/scripts/backup_sqlite.py verify ./day_forge-<time>.sqlite3
 ```
 
 Never `cp` the live `day_forge.db`: committed data can still be in
@@ -507,7 +508,7 @@ copies are self-contained files (no `-wal`).
 
 1. Check the copy you want: `docker exec day_forge_backup python scripts/backup_sqlite.py verify /app/db/backups/<file>`.
 2. Take a fresh copy of the current state first (`... backup_sqlite.py once`), so the restore can be undone.
-3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup`.
+3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup`. Only these two open the database; `mcp` reaches it through the web API.
 4. Replace the database and drop its WAL files:
    ```bash
    cd <DEPLOY_PATH>/data

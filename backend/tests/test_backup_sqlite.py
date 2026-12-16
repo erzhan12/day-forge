@@ -205,3 +205,26 @@ def test_compose_backup_service_skips_the_web_entrypoint():
     assert service["image"] == web["image"]
     assert "./data:/app/db" in service["volumes"]
     assert service["healthcheck"]["test"] == ["CMD", "python", "scripts/backup_sqlite.py", "check"]
+
+
+def test_hand_placed_files_are_ignored(seed):
+    manual = seed / "day_forge-manual.sqlite3"
+    shutil.copy(seed.parent / "seed.sqlite3", manual)
+    interval = datetime.timedelta(hours=24)
+    now = datetime.datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+    assert backup.list_backups(seed) == []
+    assert backup.next_due(seed, interval, now) == now
+    assert not backup.is_fresh(seed, interval, now)
+    real = _touch_backup(seed, now)
+    assert backup.prune(seed, keep=1) == []
+    assert manual.exists() and real.exists()
+
+
+def test_cli_once_reports_an_unwritable_directory(tmp_path, capsys):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+    blocked = tmp_path / "blocked"
+    blocked.write_text("a file where the backup directory should be")
+    environ = {"BACKUP_SOURCE": str(source), "BACKUP_DIR": str(blocked / "backups")}
+    assert backup.main(["once"], environ) == 1
+    assert "[backup] failed:" in capsys.readouterr().err
