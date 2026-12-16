@@ -89,8 +89,8 @@ def create_backup(source, directory, moment=None):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     final = directory / backup_name(moment or _utcnow())
-    partial = final.with_name(final.name + PARTIAL)
-    partial.unlink(missing_ok=True)
+    # The pid keeps a manual "once" and the daemon off each other's files.
+    partial = final.with_name(f"{final.name}.{os.getpid()}{PARTIAL}")
     try:
         # A short busy timeout: the backup only reads, and the web app's
         # writers must not wait on it.
@@ -121,18 +121,28 @@ def create_backup(source, directory, moment=None):
     return final
 
 
-def prune(directory, keep):
-    """Keep the newest ``keep`` backups; remove older ones and stale partials."""
+STALE_PARTIAL = datetime.timedelta(hours=1)
+
+
+def prune(directory, keep, now=None):
+    """Keep the newest ``keep`` backups; remove older ones and stale partials.
+
+    A partial file younger than an hour may belong to a run still in
+    progress, so it is left alone.
+    """
     if keep < 1:
         raise ValueError("keep must be at least 1")
+    now = now or _utcnow()
     removed = []
     backups = list_backups(directory)
     for path in backups[:-keep]:
         path.unlink()
         removed.append(path)
-    for path in Path(directory).glob(f"{PREFIX}*{SUFFIX}{PARTIAL}"):
-        path.unlink()
-        removed.append(path)
+    for path in Path(directory).glob(f"{PREFIX}*{SUFFIX}*{PARTIAL}"):
+        modified = datetime.datetime.fromtimestamp(path.stat().st_mtime, datetime.UTC)
+        if now - modified > STALE_PARTIAL:
+            path.unlink(missing_ok=True)
+            removed.append(path)
     return removed
 
 
@@ -176,8 +186,8 @@ def run_daemon(config, sleep=time.sleep, now=_utcnow, stop=lambda: False):
             continue
         try:
             run_once(config)
-        except (BackupError, OSError, sqlite3.Error) as exc:
-            print(f"[backup] failed: {exc}", file=sys.stderr, flush=True)
+        except Exception as exc:  # noqa: BLE001 — log and retry, never a restart loop
+            print(f"[backup] failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             sleep(retry.total_seconds())
 
 

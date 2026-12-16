@@ -482,7 +482,8 @@ with every deploy. Once a day it copies `data/day_forge.db` into
 `data/backups/day_forge-<UTC time>.sqlite3` through SQLite's backup API, checks
 the copy with `PRAGMA integrity_check`, and keeps the newest 14 copies. A
 failed attempt is retried after an hour. The container turns `unhealthy` when
-the newest copy is older than 26 hours.
+the newest copy is older than 26 hours. Nothing alerts on that and Docker does
+not restart it, so check the status below now and then.
 
 The copies live on the same disk as the database, so they protect against bad
 writes and a broken file, not against losing the droplet. Pull one off the host

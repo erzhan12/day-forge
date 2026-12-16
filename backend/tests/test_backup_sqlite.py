@@ -1,8 +1,10 @@
 """Scheduled SQLite backups: online copy, verification, rotation, restore (#223)."""
 
 import datetime
+import os
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -123,8 +125,12 @@ def test_verify_rejects_a_non_database_and_a_foreign_database(tmp_path):
 def test_prune_keeps_the_newest_and_removes_partials(seed):
     base = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
     paths = [_touch_backup(seed, base + datetime.timedelta(days=day)) for day in range(5)]
-    stale = seed / (backup.backup_name(base) + backup.PARTIAL)
+    stale = seed / (backup.backup_name(base) + ".11" + backup.PARTIAL)
     stale.write_bytes(b"")
+    fresh = seed / (backup.backup_name(base) + ".12" + backup.PARTIAL)
+    fresh.write_bytes(b"")
+    hour_ago = time.time() - 2 * 3600
+    os.utime(stale, (hour_ago, hour_ago))
     unrelated = seed / "notes.txt"
     unrelated.write_text("keep me")
 
@@ -132,6 +138,8 @@ def test_prune_keeps_the_newest_and_removes_partials(seed):
 
     assert backup.list_backups(seed) == paths[2:]
     assert set(removed) == {paths[0], paths[1], stale}
+    # A partial younger than an hour may be another run still in progress.
+    assert fresh.exists()
     assert unrelated.exists()
 
 
