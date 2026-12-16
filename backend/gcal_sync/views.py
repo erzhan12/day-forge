@@ -20,10 +20,10 @@ import secrets
 
 from asgiref.sync import sync_to_async
 from calendar_sync.schemas import normalized_event_to_dict
+from common.db import write_transaction
 from common.integration_response import resource_error, resource_meta
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
 from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -106,7 +106,7 @@ def callback(request: HttpRequest) -> HttpResponseRedirect:
 
     # 4) Upsert under a row lock. Uniqueness (user, google_account_id) makes
     #    reconnect idempotent. Plain save() → auto_now → cache version rotates.
-    with transaction.atomic():
+    with write_transaction():
         acc, _ = GoogleCalendarAccount.objects.select_for_update().get_or_create(
             user=request.user,
             google_account_id=info["google_account_id"],

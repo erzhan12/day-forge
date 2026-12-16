@@ -18,9 +18,10 @@ import time
 import urllib.parse
 
 import httpx
+from common.db import write_transaction
 from django.conf import settings
 from django.core.cache import cache
-from django.db import OperationalError, transaction
+from django.db import OperationalError
 from django.utils import timezone
 
 from whoop_sync.checks import WHOOP_OAUTH_SETTINGS
@@ -209,7 +210,7 @@ def _persist_grant(account_id: int, grant: TokenGrant) -> None:
     received but never stored forces a reconnect. Retries SQLite busy."""
     for attempt in range(1, PERSIST_ATTEMPTS + 1):
         try:
-            with transaction.atomic():
+            with write_transaction():
                 row = _reload(account_id)
                 row.set_access_token(grant.access_token)
                 row.access_token_expiry = grant.expiry

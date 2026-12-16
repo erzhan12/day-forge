@@ -14,9 +14,10 @@ compared (single use) and compared with ``secrets.compare_digest``.
 import logging
 import secrets
 
+from common.db import write_transaction
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured
-from django.db import OperationalError, transaction
+from django.db import OperationalError
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -87,7 +88,7 @@ def callback(request: HttpRequest) -> HttpResponse:
         )
         return _plain(FAILED, 502)
 
-    with transaction.atomic():
+    with write_transaction():
         account, _ = WhoopAccount.objects.get_or_create(user=request.user)
         account.set_refresh_token(grant.refresh_token)
         account.set_access_token(grant.access_token)
