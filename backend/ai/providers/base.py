@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from ai.llm_schemas import OutputSchema
+
 
 @dataclass(frozen=True, slots=True)
 class JsonCompletionRequest:
@@ -15,6 +17,9 @@ class JsonCompletionRequest:
     timeout: float
     max_tokens: int | None = None
     reasoning_effort: str = ""
+    # Structured-output schema for this call (feature 0124). ``None`` keeps
+    # the provider's plain JSON mode.
+    output_schema: OutputSchema | None = None
 
 
 @dataclass(frozen=True, slots=True)

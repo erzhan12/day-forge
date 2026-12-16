@@ -164,3 +164,36 @@ def frontend_build(tmp_path):
         )
     )
     return build
+
+
+@pytest.fixture(autouse=True)
+def _no_llm_structured_output_lookup(request, monkeypatch):
+    """Keep tests off the network and the structured-output caches clean.
+
+    The OpenRouter client looks up the model catalog before a call (feature
+    0124). By default tests stub that lookup to "unsupported", which keeps the
+    existing ``json_object`` wire shape. A test that needs the real lookup
+    requests the ``openrouter_catalog`` fixture.
+    """
+    from ai.providers import anthropic as anthropic_provider
+    from ai.providers import openrouter
+
+    openrouter.reset_structured_output_state()
+    anthropic_provider.reset_structured_output_state()
+    if "openrouter_catalog" not in request.fixturenames:
+
+        async def _unsupported(model, *, timeout):
+            return False
+
+        monkeypatch.setattr(openrouter, "model_supports_structured_outputs", _unsupported)
+    yield
+    openrouter.reset_structured_output_state()
+    anthropic_provider.reset_structured_output_state()
+
+
+@pytest.fixture
+def openrouter_catalog():
+    """Opt in to the real OpenRouter catalog lookup (mock it with respx)."""
+    from ai.providers import openrouter
+
+    return openrouter

@@ -1,12 +1,11 @@
 """Validation helpers for AI chat and draft responses.
 
-The LLM is called with ``response_format={"type": "json_object"}`` (not
-``json_schema`` strict mode — see ``ai/service.py`` for the rationale:
-``LLM_BASE_URL`` provider-compatibility). The JSON shape is described in
-the system prompt (``ai/prompts.py``), and because the provider is not
-held to a strict schema at the network layer, every response is
-revalidated here before it can touch the DB. These validators are the
-primary enforcement, not a belt-and-suspenders check.
+Since feature 0124 the provider is asked for a strict JSON Schema
+(``ai/llm_schemas.py``) when it supports one, and falls back to plain JSON
+mode otherwise (see ``ai/service.py``). Either way every response is
+revalidated here before it can touch the DB: the schema cannot express the
+per-action-type rules, length caps, categories or the grid, and a provider
+may ignore it. These validators remain the primary enforcement.
 """
 
 import re

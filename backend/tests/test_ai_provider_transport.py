@@ -16,6 +16,7 @@ import pytest
 import respx
 from ai import service
 from ai.llm_config import get_llm_provider_config
+from ai.llm_schemas import CHAT_JSON_SCHEMA, DRAFT_JSON_SCHEMA
 from ai.models import LlmProviderConfig
 from ai.providers import anthropic as anthropic_module
 from ai.service import AIProviderError, AITimeoutError
@@ -292,7 +293,10 @@ class TestAnthropicDraftTransport:
         assert body["model"] == "claude-wire-draft"
         assert body["max_tokens"] == 640
         assert "temperature" not in body
-        assert "output_config" not in body
+        assert "output_format" not in body
+        assert body["output_config"] == {
+            "format": {"type": "json_schema", "schema": DRAFT_JSON_SCHEMA}
+        }
 
     def test_output_config_effort_on_wire(self, anthropic_wire, draft_fixtures):
         bodies, _controls = anthropic_wire
@@ -303,7 +307,10 @@ class TestAnthropicDraftTransport:
         schedule, template = draft_fixtures
         run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
         body = bodies[0]
-        assert body["output_config"] == {"effort": "low"}
+        assert body["output_config"] == {
+            "effort": "low",
+            "format": {"type": "json_schema", "schema": DRAFT_JSON_SCHEMA},
+        }
         assert "temperature" not in body
 
     def test_timeout_maps_to_ai_timeout(self, monkeypatch, draft_fixtures):
@@ -375,7 +382,9 @@ class TestAnthropicChatTransport:
             [],
             datetime.datetime(2026, 4, 18, 9, 0),
         )
-        assert "output_config" not in bodies[0]
+        assert bodies[0]["output_config"] == {
+            "format": {"type": "json_schema", "schema": CHAT_JSON_SCHEMA}
+        }
 
     def test_reasoning_effort_on_wire(self, anthropic_wire, chat_schedule):
         bodies, controls = anthropic_wire
@@ -391,7 +400,10 @@ class TestAnthropicChatTransport:
             [],
             datetime.datetime(2026, 4, 18, 9, 0),
         )
-        assert bodies[0]["output_config"] == {"effort": "high"}
+        assert bodies[0]["output_config"] == {
+            "effort": "high",
+            "format": {"type": "json_schema", "schema": CHAT_JSON_SCHEMA},
+        }
 
     def test_timeout_maps_to_ai_timeout(self, monkeypatch, chat_schedule):
         def _timeout_handler(_request: httpx2.Request) -> httpx2.Response:
@@ -417,3 +429,261 @@ class TestAnthropicChatTransport:
                 [],
                 datetime.datetime(2026, 4, 18, 9, 0),
             )
+
+# --- Feature 0124: structured outputs ---------------------------------------
+
+_BODY_MARKER = "provider-body-marker-0124"
+
+
+@pytest.fixture
+def anthropic_queue(monkeypatch):
+    """Anthropic transport that answers from a queue of (status, body) pairs."""
+    bodies: list[dict] = []
+    queue: list[tuple[int, dict]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        status, payload = queue.pop(0) if queue else (
+            200,
+            _anthropic_message_body(_draft_result_json()),
+        )
+        return httpx2.Response(status, json=payload)
+
+    original = AsyncAnthropic
+
+    def _construct(**kwargs):
+        kwargs["http_client"] = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        return original(**kwargs)
+
+    monkeypatch.setattr(anthropic_module, "AsyncAnthropic", _construct)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    row = get_llm_provider_config()
+    row.llm_provider = LlmProviderConfig.Provider.ANTHROPIC
+    row.save()
+    return bodies, queue
+
+
+def _anthropic_error(message: str) -> tuple[int, dict]:
+    return 400, {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
+
+
+def _draft(draft_fixtures):
+    schedule, template = draft_fixtures
+    return run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
+
+
+class TestAnthropicStructuredOutputFallback:
+    def test_unsupported_format_retries_once_without_format(
+        self, anthropic_queue, draft_fixtures, caplog
+    ):
+        bodies, queue = anthropic_queue
+        queue.append(
+            _anthropic_error(f"output_config.format: schema is too complex {_BODY_MARKER}")
+        )
+        result = _draft(draft_fixtures)
+        assert result.explanation == "wire ok"
+        assert len(bodies) == 2
+        assert bodies[0]["output_config"]["format"]["type"] == "json_schema"
+        assert "output_config" not in bodies[1]
+        assert _BODY_MARKER not in caplog.text
+
+    def test_format_stays_disabled_for_the_model(self, anthropic_queue, draft_fixtures):
+        bodies, queue = anthropic_queue
+        queue.append(_anthropic_error("json_schema is not supported for this model"))
+        _draft(draft_fixtures)
+        _draft(draft_fixtures)
+        assert len(bodies) == 3
+        assert "output_config" not in bodies[2]
+
+    def test_retry_keeps_effort(self, anthropic_queue, draft_fixtures):
+        bodies, queue = anthropic_queue
+        row = get_llm_provider_config()
+        row.reasoning_effort = LlmProviderConfig.ReasoningEffort.LOW
+        row.save()
+        queue.append(_anthropic_error("structured outputs are not supported"))
+        _draft(draft_fixtures)
+        assert bodies[1]["output_config"] == {"effort": "low"}
+
+    def test_other_bad_request_is_not_retried(self, anthropic_queue, draft_fixtures):
+        bodies, queue = anthropic_queue
+        queue.append(_anthropic_error("messages: roles must alternate"))
+        with pytest.raises(AIProviderError):
+            _draft(draft_fixtures)
+        assert len(bodies) == 1
+
+    def test_credit_error_is_not_retried(self, anthropic_queue, draft_fixtures):
+        bodies, queue = anthropic_queue
+        queue.append(
+            _anthropic_error(
+                "Your credit balance is too low to access the Anthropic API. "
+                "Please go to Plans & Billing to upgrade or purchase credits."
+            )
+        )
+        with pytest.raises(AIProviderError):
+            _draft(draft_fixtures)
+        assert len(bodies) == 1
+
+    def test_failed_retry_maps_to_provider_error(self, anthropic_queue, draft_fixtures):
+        bodies, queue = anthropic_queue
+        queue.append(_anthropic_error("json_schema is not supported"))
+        queue.append(
+            (401, {"type": "error", "error": {"type": "authentication_error", "message": "x"}})
+        )
+        with pytest.raises(AIProviderError):
+            _draft(draft_fixtures)
+        assert len(bodies) == 2
+
+
+def _catalog_body(*params: str) -> dict:
+    return {"data": {"id": "author/model", "supported_parameters": list(params)}}
+
+
+class TestOpenRouterStructuredOutputs:
+    @respx.mock
+    def test_supported_model_sends_strict_schema(
+        self, openrouter_base, draft_fixtures, openrouter_catalog
+    ):
+        catalog = respx.get(f"{openrouter_base}/model/author/model").respond(
+            200, json=_catalog_body("response_format", "structured_outputs")
+        )
+        row = get_llm_provider_config()
+        row.draft_model = "author/model:free"
+        row.reasoning_effort = LlmProviderConfig.ReasoningEffort.LOW
+        row.save()
+        route = respx.post(f"{openrouter_base}/chat/completions").respond(
+            200, json=_chat_completion_body(_draft_result_json())
+        )
+        _draft(draft_fixtures)
+        assert catalog.call_count == 1
+        body = json.loads(route.calls[0].request.content.decode())
+        assert body["response_format"] == {
+            "type": "json_schema",
+            "json_schema": {"name": "day_forge_draft", "strict": True, "schema": DRAFT_JSON_SCHEMA},
+        }
+        assert body["provider"] == {"require_parameters": True}
+        assert body["reasoning"] == {"effort": "low"}
+        assert body["temperature"] == 0
+
+    @respx.mock
+    def test_chat_uses_chat_schema(self, openrouter_base, chat_schedule, openrouter_catalog):
+        row = get_llm_provider_config()
+        row.chat_model = "author/model"
+        row.save()
+        respx.get(f"{openrouter_base}/model/author/model").respond(
+            200, json={"data": {"endpoints": [{"supported_parameters": ["structured_outputs"]}]}}
+        )
+        route = respx.post(f"{openrouter_base}/chat/completions").respond(
+            200, json=_chat_completion_body(_chat_result_json())
+        )
+        run_chat(
+            [{"role": "user", "content": "hi"}],
+            chat_schedule,
+            [],
+            [],
+            datetime.datetime(2026, 4, 18, 9, 0),
+        )
+        body = json.loads(route.calls[0].request.content.decode())
+        assert body["response_format"]["json_schema"]["name"] == "day_forge_chat"
+        assert body["response_format"]["json_schema"]["schema"] == CHAT_JSON_SCHEMA
+
+    @pytest.mark.parametrize(
+        "catalog_status,catalog_json",
+        [
+            (200, _catalog_body("response_format", "tools")),
+            (404, {"error": {"message": "not found"}}),
+            (500, {"error": {"message": "down"}}),
+        ],
+        ids=["unsupported", "missing", "error"],
+    )
+    @respx.mock
+    def test_without_structured_outputs_uses_json_object(
+        self, openrouter_base, draft_fixtures, openrouter_catalog, catalog_status, catalog_json
+    ):
+        row = get_llm_provider_config()
+        row.draft_model = "author/model"
+        row.save()
+        catalog = respx.get(f"{openrouter_base}/model/author/model").respond(
+            catalog_status, json=catalog_json
+        )
+        route = respx.post(f"{openrouter_base}/chat/completions").respond(
+            200, json=_chat_completion_body(_draft_result_json())
+        )
+        _draft(draft_fixtures)
+        _draft(draft_fixtures)
+        assert catalog.call_count == 1  # answer (or failure) is cached
+        for call in route.calls:
+            body = json.loads(call.request.content.decode())
+            assert body["response_format"] == {"type": "json_object"}
+            assert "provider" not in body
+
+    @respx.mock
+    def test_catalog_transport_error_uses_json_object(
+        self, openrouter_base, draft_fixtures, openrouter_catalog
+    ):
+        row = get_llm_provider_config()
+        row.draft_model = "author/model"
+        row.save()
+        respx.get(f"{openrouter_base}/model/author/model").mock(
+            side_effect=httpx.ConnectError("down")
+        )
+        route = respx.post(f"{openrouter_base}/chat/completions").respond(
+            200, json=_chat_completion_body(_draft_result_json())
+        )
+        _draft(draft_fixtures)
+        body = json.loads(route.calls[0].request.content.decode())
+        assert body["response_format"] == {"type": "json_object"}
+
+    @respx.mock
+    def test_require_parameters_rejection_retries_once_with_json_object(
+        self, openrouter_base, draft_fixtures, openrouter_catalog, caplog
+    ):
+        row = get_llm_provider_config()
+        row.draft_model = "author/model"
+        row.save()
+        respx.get(f"{openrouter_base}/model/author/model").respond(
+            200, json=_catalog_body("structured_outputs")
+        )
+        route = respx.post(f"{openrouter_base}/chat/completions").mock(
+            side_effect=[
+                httpx.Response(
+                    404,
+                    json={
+                        "error": {
+                            "message": "No endpoints found that support the requested "
+                            f"parameters (require_parameters) {_BODY_MARKER}"
+                        }
+                    },
+                ),
+                httpx.Response(200, json=_chat_completion_body(_draft_result_json())),
+                httpx.Response(200, json=_chat_completion_body(_draft_result_json())),
+            ]
+        )
+        result = _draft(draft_fixtures)
+        assert result.explanation == "wire ok"
+        first, second = (json.loads(c.request.content.decode()) for c in route.calls[:2])
+        assert first["response_format"]["type"] == "json_schema"
+        assert second["response_format"] == {"type": "json_object"}
+        assert "provider" not in second
+        assert _BODY_MARKER not in caplog.text
+        # The model is now marked unsupported: the next call skips the schema.
+        _draft(draft_fixtures)
+        third = json.loads(route.calls[2].request.content.decode())
+        assert third["response_format"] == {"type": "json_object"}
+
+    @respx.mock
+    def test_unrelated_error_is_not_retried(
+        self, openrouter_base, draft_fixtures, openrouter_catalog, caplog
+    ):
+        row = get_llm_provider_config()
+        row.draft_model = "author/model"
+        row.save()
+        respx.get(f"{openrouter_base}/model/author/model").respond(
+            200, json=_catalog_body("structured_outputs")
+        )
+        route = respx.post(f"{openrouter_base}/chat/completions").respond(
+            401, json={"error": {"message": f"bad key {_BODY_MARKER}"}}
+        )
+        with pytest.raises(AIProviderError):
+            _draft(draft_fixtures)
+        assert route.call_count == 1
+        assert _BODY_MARKER not in caplog.text

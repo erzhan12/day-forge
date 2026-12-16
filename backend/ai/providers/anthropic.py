@@ -1,11 +1,21 @@
-"""Direct Anthropic Messages API client for JSON completions."""
+"""Direct Anthropic Messages API client for JSON completions.
+
+Structured outputs (feature 0124): a call with an output schema sends
+``output_config.format`` (``type: json_schema``) merged with the effort
+config. No ``temperature``, no deprecated ``output_format``, no beta header.
+If Anthropic or the SDK rejects the format, the call is retried once without
+it inside the same deadline, and the format stays off for that model (or for
+every model, when the installed SDK cannot send it) for an hour.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import threading
 import weakref
+from time import monotonic
 from typing import Any
 
 import anthropic
@@ -20,6 +30,20 @@ logger = logging.getLogger(__name__)
 
 # Anthropic requires max_tokens; when the resolver leaves it unset, use this cap.
 _CODE_DEFAULT_MAX_OUTPUT_TOKENS = 8192
+
+# Model id (or ``*`` for an SDK-level TypeError) -> monotonic expiry.
+_format_disabled_until: dict[str, float] = {}
+_format_disabled_lock = threading.Lock()
+_SDK_FORMAT_DISABLED = "*"
+FORMAT_DISABLED_TTL_SECONDS = 3600.0
+_UNSUPPORTED_FORMAT_MARKERS = (
+    "output_config.format",
+    "output_config",
+    "json_schema",
+    "structured output",
+    "structured_output",
+    "schema is too complex",
+)
 
 _clients_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncAnthropic] = (
     weakref.WeakKeyDictionary()
@@ -46,12 +70,15 @@ def split_system_and_messages(
     return system, api_messages
 
 
-def build_anthropic_create_kwargs(request: JsonCompletionRequest) -> dict[str, Any]:
+def build_anthropic_create_kwargs(
+    request: JsonCompletionRequest, *, include_format: bool = True
+) -> dict[str, Any]:
     """Build kwargs for ``messages.create`` from a normalized request.
 
-    Never includes ``temperature``. Sends ``output_config.effort`` only when
-    effort is non-blank. JSON shape is enforced by existing prompts and
-    post-parse validators (same as OpenRouter), not Anthropic structured output.
+    Never includes ``temperature``. ``output_config`` carries ``effort`` when
+    effort is non-blank and ``format`` when the request has an output schema
+    and ``include_format`` is true; it is omitted when both are absent. The
+    existing post-parse validators still check every reply.
     """
     system, api_messages = split_system_and_messages(request.messages)
     max_tokens = (
@@ -65,11 +92,67 @@ def build_anthropic_create_kwargs(request: JsonCompletionRequest) -> dict[str, A
         "max_tokens": max_tokens,
         "timeout": request.timeout,
     }
+    output_config: dict[str, Any] = {}
     if effort:
-        kwargs["output_config"] = OutputConfigParam(effort=effort)  # type: ignore[call-arg]
+        output_config["effort"] = effort
+    if include_format and request.output_schema is not None:
+        output_config["format"] = {
+            "type": "json_schema",
+            "schema": request.output_schema.schema,
+        }
+    if output_config:
+        kwargs["output_config"] = OutputConfigParam(**output_config)  # type: ignore[typeddict-item]
     if system is not None:
         kwargs["system"] = system
     return kwargs
+
+
+def reset_structured_output_state() -> None:
+    """Clear the process-level format-disabled cache. Tests only."""
+    with _format_disabled_lock:
+        _format_disabled_until.clear()
+
+
+def format_disabled_for(model: str) -> bool:
+    now = monotonic()
+    with _format_disabled_lock:
+        for key in (model, _SDK_FORMAT_DISABLED):
+            until = _format_disabled_until.get(key)
+            if until is None:
+                continue
+            if until > now:
+                return True
+            _format_disabled_until.pop(key, None)
+        return False
+
+
+def _disable_format(exc: BaseException, model: str) -> None:
+    key = _SDK_FORMAT_DISABLED if isinstance(exc, TypeError) else model
+    with _format_disabled_lock:
+        _format_disabled_until[key] = monotonic() + FORMAT_DISABLED_TTL_SECONDS
+
+
+def is_unsupported_structured_output(exc: BaseException) -> bool:
+    """True when Anthropic or the SDK rejected ``output_config.format``.
+
+    The error text is inspected in memory only and never logged. Other 400s,
+    such as a low credit balance, keep their normal mapping.
+    """
+    if isinstance(exc, TypeError):
+        text = str(exc).casefold()
+        return "output_config" in text or "json_schema" in text
+    if not isinstance(exc, anthropic.BadRequestError):
+        return False
+    parts = [str(getattr(exc, "message", "") or "")]
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        if isinstance(inner, dict):
+            parts.append(str(inner.get("message") or ""))
+    blob = " ".join(parts).casefold()
+    if "credit balance" in blob:
+        return False
+    return any(marker in blob for marker in _UNSUPPORTED_FORMAT_MARKERS)
 
 
 def extract_assistant_text(message: Message) -> str:
@@ -140,22 +223,46 @@ class AnthropicCompletionClient:
 
     async def complete_json(self, request: JsonCompletionRequest) -> JsonCompletionResult:
         client = self._client_or_default()
-        create_kwargs = build_anthropic_create_kwargs(request)
         model = request.model
+        deadline = monotonic() + request.timeout
+        include_format = request.output_schema is not None and not format_disabled_for(model)
+        create_kwargs = build_anthropic_create_kwargs(request, include_format=include_format)
         try:
             response = await client.messages.create(**create_kwargs)
-        except anthropic.APITimeoutError as exc:
-            _log_anthropic_failure(exc, model=model)
-            raise AITimeoutError("AI provider timed out") from exc
-        except anthropic.APIError as exc:
-            _log_anthropic_failure(exc, model=model)
-            raise AIProviderError("AI service error") from exc
         except Exception as exc:
-            _log_anthropic_failure(exc, model=model)
-            raise AIProviderError("AI service error") from None
+            if not (include_format and is_unsupported_structured_output(exc)):
+                raise _map_failure(exc, model=model) from _cause(exc)
+            _disable_format(exc, model)
+            logger.warning(
+                "Anthropic rejected structured output; retrying without format: "
+                "exc=%s model=%s",
+                type(exc).__name__,
+                model,
+            )
+            create_kwargs = build_anthropic_create_kwargs(request, include_format=False)
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise AITimeoutError("AI provider timed out") from None
+            create_kwargs["timeout"] = remaining
+            try:
+                response = await client.messages.create(**create_kwargs)
+            except Exception as retry_exc:
+                raise _map_failure(retry_exc, model=model) from _cause(retry_exc)
 
         text = extract_assistant_text(response)
         if not text.strip():
             logger.warning("Anthropic completion empty text: model=%s", model)
             raise AIProviderError("AI service error")
         return JsonCompletionResult(content=text)
+
+
+def _map_failure(exc: BaseException, *, model: str) -> Exception:
+    _log_anthropic_failure(exc, model=model)
+    if isinstance(exc, anthropic.APITimeoutError):
+        return AITimeoutError("AI provider timed out")
+    return AIProviderError("AI service error")
+
+
+def _cause(exc: BaseException) -> BaseException | None:
+    # SDK errors are safe causes; unexpected exceptions could carry request data.
+    return exc if isinstance(exc, anthropic.APIError) else None
