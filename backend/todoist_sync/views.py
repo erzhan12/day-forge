@@ -15,12 +15,12 @@ to match ``frontend/src/composables/useHttp.ts:77``.
 import datetime
 import logging
 
+from common.db import write_transaction
 from common.http import parse_json_object
 from common.integration_response import resource_error, resource_meta
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -150,7 +150,7 @@ def account(request: HttpRequest) -> JsonResponse:
         )
 
     try:
-        with transaction.atomic():
+        with write_transaction():
             acc, _ = TodoistAccount.objects.select_for_update().get_or_create(
                 user=request.user,
             )

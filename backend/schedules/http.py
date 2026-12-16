@@ -4,9 +4,9 @@ Schedule endpoints and sibling apps import these public helpers directly.
 Keep this module independent of ``schedules.api`` to avoid circular imports.
 """
 
+from common.db import write_transaction
 from common.http import parse_json_object
 from django.contrib.auth.models import User
-from django.db import transaction
 from django.db.models import Model
 from django.http import JsonResponse
 
@@ -37,7 +37,7 @@ def swap_ordering_field(
     ``select_for_update`` (no-op on SQLite, where ``atomic()`` alone gives
     all-or-nothing).
     """
-    with transaction.atomic():
+    with write_transaction():
         User.objects.select_for_update().get(pk=user.pk)
         try:
             # Lock both target rows for the transaction. The user-row lock

@@ -35,9 +35,9 @@ from calendar_sync.time import (
     local_date_to_utc,
     local_day_bounds_utc,
 )
+from common.db import write_transaction
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
 from django.utils import timezone as django_tz
 from google_auth_oauthlib.flow import Flow
 
@@ -355,7 +355,7 @@ def _persist_refreshed_tokens(
     ``save()`` (no ``update_fields``)** so ``auto_now`` advances ``updated_at``
     and the events-cache version rotates.
     """
-    with transaction.atomic():
+    with write_transaction():
         row = GoogleCalendarAccount.objects.select_for_update().get(pk=pk)
         now = django_tz.now()
         already_fresh = (
