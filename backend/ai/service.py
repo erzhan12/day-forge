@@ -20,18 +20,17 @@ module-level singleton would crash on the second request when asgiref
 ran the view on a different loop. Under ASGI (Phase 7) the cache holds
 one entry for the process lifetime, preserving full connection pooling.
 
-**Wire format**: every call uses ``response_format={"type": "json_object"}``
-with the schema embedded in the system prompt (see ``ai/prompts.py``).
-The original Phase 4 plan called for OpenAI Structured Outputs
-(``{"type": "json_schema", …, "strict": true}``), which would reject
-non-conforming responses at the provider, but the weaker ``json_object``
-mode is used so ``settings.LLM_BASE_URL`` can point at OpenRouter or
-self-hosted proxies that don't implement ``json_schema`` mode. The
-post-parse validators in ``ai/schemas.py`` (``validate_chat_response_envelope``,
-``validate_draft_response``,
-``validate_action_shape``) close the safety gap — a malformed response
-raises ``AIParseError`` with the raw text preserved for the interaction
-log.
+**Wire format** (feature 0124): each call carries the JSON Schema for
+its purpose from ``ai/llm_schemas.py``. Anthropic receives it as
+``output_config.format``; OpenRouter receives a strict ``json_schema``
+``response_format`` when the model's catalog entry lists
+``structured_outputs``, else the older ``json_object`` mode (also used for
+self-hosted ``LLM_BASE_URL`` proxies). A provider that rejects the schema is
+retried once without it. The schema reduces malformed output but does not
+replace the post-parse validators in ``ai/schemas.py``
+(``validate_chat_response_envelope``, ``validate_draft_response``,
+``validate_action_shape``): a malformed response still raises
+``AIParseError`` with the raw text preserved for the interaction log.
 
 The views in ``backend/ai/views.py`` map the exception taxonomy below to
 HTTP status codes; tests monkeypatch ``_get_client()`` so they never hit
@@ -60,6 +59,7 @@ from ai.llm_config import (
     provider_api_key_configured,
     resolve_llm_config,
 )
+from ai.llm_schemas import drop_unset_chat_fields, output_schema_for_purpose
 from ai.pending_intents import validate_items
 from ai.prompts import (
     _DEFAULT_CATEGORIES,
@@ -303,6 +303,7 @@ async def _resolve_config_or_fail(purpose: Purpose) -> ResolvedLlmConfig:
 async def _complete_llm_json(
     config: ResolvedLlmConfig,
     messages: list[dict[str, str]],
+    purpose: Purpose,
 ) -> str:
     """Call the provider for one JSON completion using a resolved config."""
     client = _get_json_completion_client(config.provider)
@@ -312,6 +313,7 @@ async def _complete_llm_json(
         timeout=config.timeout,
         max_tokens=config.max_tokens,
         reasoning_effort=config.reasoning_effort,
+        output_schema=output_schema_for_purpose(purpose),
     )
     result = await client.complete_json(request)
     return result.content
@@ -392,7 +394,7 @@ async def run_draft(
         },
         {"role": "user", "content": user_message},
     ]
-    raw = await _complete_llm_json(config, draft_messages)
+    raw = await _complete_llm_json(config, draft_messages, "draft")
 
     try:
         parsed = json.loads(raw)
@@ -535,12 +537,15 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
         {"role": "user", "content": llm_latest_user_turn},
     ]
 
-    raw = await _complete_llm_json(config, chat_messages)
+    raw = await _complete_llm_json(config, chat_messages, "chat")
 
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as e:
         raise AIParseError(f"AI returned invalid JSON: {e}", raw_response_text=raw) from e
+    # Strict structured output sends every optional key; "" / 0 / null there
+    # mean "not applicable". Drop them so the validators see absent keys.
+    drop_unset_chat_fields(parsed)
 
     # A model can ask a question in explanation while leaving ask=null.
     # Recover it only for add requests. The LLM-bound copy includes the

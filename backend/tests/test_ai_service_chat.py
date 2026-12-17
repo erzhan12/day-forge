@@ -1361,12 +1361,15 @@ def test_pending_edit_aliases_are_canonicalized(patch_client, fake_schedule, now
     assert result.pending_actions[0]["type"] == "update"
 
 
+# Feature 0124: strict structured output sends 0 as the add's "no target";
+# block id 0 never exists, so dropping it grants no target authority.
+@pytest.mark.parametrize("unset_target", [None, 0])
 def test_add_null_provider_target_is_canonicalized_without_changing_audit(
-    patch_client, fake_schedule, now
+    patch_client, fake_schedule, now, unset_target
 ):
     action = {"type": "add", "title": "Walk", "category": "personal",
               "start_time": "14:00", "end_time": "14:30"}
-    raw = json.dumps({"actions": [{**action, "task_id": None}], "explanation": "Added.",
+    raw = json.dumps({"actions": [{**action, "task_id": unset_target}], "explanation": "Added.",
                       "ask": None})
     calls = patch_client(raw)
     result = run_chat(
@@ -1376,7 +1379,7 @@ def test_add_null_provider_target_is_canonicalized_without_changing_audit(
     assert len(calls.calls) == 1
 
 
-@pytest.mark.parametrize("target", [0, 1, False, "1", [], {}])
+@pytest.mark.parametrize("target", [1, False, "1", [], {}])
 def test_add_non_null_provider_target_remains_invalid(patch_client, fake_schedule, now, target):
     patch_client(json.dumps({"actions": [{"type": "add", "title": "Walk", "category": "personal",
                                          "start_time": "14:00", "end_time": "14:30",
@@ -1390,10 +1393,11 @@ def test_add_non_null_provider_target_remains_invalid(patch_client, fake_schedul
     ("move", {"start_time": "14:00", "end_time": "14:30"}),
     ("resize", {"end_time": "14:30"}), ("remove", {}), ("update", {"changes": {"title": "New"}}),
 ])
+@pytest.mark.parametrize("unset_target", [None, 0])
 def test_existing_action_null_target_is_not_normalized(
-    patch_client, fake_schedule, now, kind, fields
+    patch_client, fake_schedule, now, kind, fields, unset_target
 ):
-    patch_client(json.dumps({"actions": [{"type": kind, "task_id": None, **fields}],
+    patch_client(json.dumps({"actions": [{"type": kind, "task_id": unset_target, **fields}],
                              "explanation": "Changed.", "ask": None}))
     with pytest.raises(AIParseError):
         run_chat([{"role": "user", "content": "Change the block"}], fake_schedule, [], [], now)
@@ -1419,3 +1423,110 @@ def test_provider_prompt_uses_captured_gap(patch_client, gap):
              datetime.datetime(2026, 4, 18, 10, 0))
     prompt = completions.calls[0]["messages"][0]["content"]
     assert f"{10 if gap is None else gap}-minute gap" in prompt
+
+
+# --- Feature 0124: strict structured-output replies -------------------------
+
+_UNSET_CHANGES = {"title": "", "category": "", "start_time": "", "end_time": ""}
+
+
+def _strict_action(**fields):
+    """An action as strict structured output sends it: every key present."""
+    action = {
+        "type": "add",
+        "task_id": 0,
+        "title": "",
+        "category": "",
+        "start_time": "",
+        "end_time": "",
+        "duration_minutes": 0,
+        "duration_delta_minutes": 0,
+        "changes": dict(_UNSET_CHANGES),
+        "placement_direction": "",
+    }
+    action.update(fields)
+    return action
+
+
+def _strict_reply(actions, *, ask=None, pending=()):
+    return json.dumps(
+        {
+            "actions": actions,
+            "explanation": "Done.",
+            "ask": ask,
+            "intent_decision": "new",
+            "pending_actions": list(pending),
+        }
+    )
+
+
+class TestStrictStructuredOutputReplies:
+    def test_explicit_add_drops_unset_keys(self, patch_client, fake_schedule, now):
+        raw = _strict_reply(
+            [_strict_action(title="Walk", category="personal",
+                            start_time="14:00", end_time="14:30")]
+        )
+        patch_client(raw)
+        result = run_chat([{"role": "user", "content": "Add Walk at 14:00"}],
+                          fake_schedule, [], [], now)
+        assert result.parsed_actions == [
+            {"type": "add", "title": "Walk", "category": "personal",
+             "start_time": "14:00", "end_time": "14:30"}
+        ]
+        assert result.raw_response_text == raw
+
+    def test_untimed_add_keeps_duration(self, patch_client, fake_schedule, now):
+        patch_client(_strict_reply(
+            [_strict_action(title="Walk", category="personal", duration_minutes=30)]
+        ))
+        result = run_chat([{"role": "user", "content": "Add Walk"}], fake_schedule, [], [], now)
+        assert result.parsed_actions == [
+            {"type": "add", "title": "Walk", "category": "personal", "duration_minutes": 30}
+        ]
+
+    def test_update_keeps_only_set_changes(self, patch_client, fake_schedule, now):
+        patch_client(_strict_reply([
+            _strict_action(type="update", task_id=7,
+                           changes={**_UNSET_CHANGES, "start_time": "09:00"},
+                           placement_direction="later")
+        ]))
+        result = run_chat([{"role": "user", "content": "Move Gym to 9"}],
+                          fake_schedule, [_full_block()], [], now)
+        assert result.parsed_actions == [
+            {"type": "update", "task_id": 7, "changes": {"start_time": "09:00"},
+             "placement_direction": "later"}
+        ]
+
+    def test_resize_by_delta(self, patch_client, fake_schedule, now):
+        patch_client(_strict_reply(
+            [_strict_action(type="resize", task_id=7, duration_delta_minutes=-15)]
+        ))
+        result = run_chat([{"role": "user", "content": "Shorten Gym"}],
+                          fake_schedule, [_full_block()], [], now)
+        assert result.parsed_actions == [
+            {"type": "resize", "task_id": 7, "duration_delta_minutes": -15}
+        ]
+
+    def test_update_without_changes_still_rejected(self, patch_client, fake_schedule, now):
+        patch_client(_strict_reply([_strict_action(type="update", task_id=7)]))
+        with pytest.raises(AIParseError):
+            run_chat([{"role": "user", "content": "Change Gym"}],
+                     fake_schedule, [_full_block()], [], now)
+
+    def test_pending_add_drops_unset_known_fields(self, patch_client, fake_schedule, now):
+        pending = {
+            "type": "add",
+            "task_id": 0,
+            "target_ids": [],
+            "known_fields": {"title": "Walk", "category": "personal", "start_time": "",
+                             "end_time": "", "duration_minutes": 0,
+                             "duration_delta_minutes": 0, "placement_direction": ""},
+            "missing_fields": ["start_time"],
+        }
+        patch_client(_strict_reply([], ask="When?", pending=[pending]))
+        result = run_chat([{"role": "user", "content": "Add Walk"}], fake_schedule, [], [], now)
+        assert result.pending_actions == [
+            {"type": "add", "task_id": None, "target_ids": [],
+             "known_fields": {"title": "Walk", "category": "personal"},
+             "missing_fields": ["start_time"]}
+        ]
