@@ -513,6 +513,19 @@ class TestAnthropicStructuredOutputFallback:
         _draft(draft_fixtures)
         assert bodies[1]["output_config"] == {"effort": "low"}
 
+    def test_effort_error_is_not_retried(self, anthropic_queue, draft_fixtures):
+        bodies, queue = anthropic_queue
+        row = get_llm_provider_config()
+        row.reasoning_effort = LlmProviderConfig.ReasoningEffort.LOW
+        row.save()
+        queue.append(
+            _anthropic_error("output_config.effort: Input should be 'low', 'medium' or 'high'")
+        )
+        with pytest.raises(AIProviderError):
+            _draft(draft_fixtures)
+        assert len(bodies) == 1
+        assert not anthropic_module.format_disabled_for(bodies[0]["model"])
+
     def test_other_bad_request_is_not_retried(self, anthropic_queue, draft_fixtures):
         bodies, queue = anthropic_queue
         queue.append(_anthropic_error("messages: roles must alternate"))
@@ -544,7 +557,17 @@ class TestAnthropicStructuredOutputFallback:
 
 
 def _catalog_body(*params: str) -> dict:
-    return {"data": {"id": "author/model", "supported_parameters": list(params)}}
+    """Documented shape of ``GET /models/{author}/{slug}/endpoints``."""
+    return {
+        "data": {
+            "id": "author/model",
+            "name": "Model",
+            "endpoints": [
+                {"provider_name": "A", "supported_parameters": ["tools"]},
+                {"provider_name": "B", "supported_parameters": list(params)},
+            ],
+        }
+    }
 
 
 class TestOpenRouterStructuredOutputs:
@@ -552,7 +575,7 @@ class TestOpenRouterStructuredOutputs:
     def test_supported_model_sends_strict_schema(
         self, openrouter_base, draft_fixtures, openrouter_catalog
     ):
-        catalog = respx.get(f"{openrouter_base}/model/author/model").respond(
+        catalog = respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
             200, json=_catalog_body("response_format", "structured_outputs")
         )
         row = get_llm_provider_config()
@@ -578,7 +601,7 @@ class TestOpenRouterStructuredOutputs:
         row = get_llm_provider_config()
         row.chat_model = "author/model"
         row.save()
-        respx.get(f"{openrouter_base}/model/author/model").respond(
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
             200, json={"data": {"endpoints": [{"supported_parameters": ["structured_outputs"]}]}}
         )
         route = respx.post(f"{openrouter_base}/chat/completions").respond(
@@ -611,7 +634,7 @@ class TestOpenRouterStructuredOutputs:
         row = get_llm_provider_config()
         row.draft_model = "author/model"
         row.save()
-        catalog = respx.get(f"{openrouter_base}/model/author/model").respond(
+        catalog = respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
             catalog_status, json=catalog_json
         )
         route = respx.post(f"{openrouter_base}/chat/completions").respond(
@@ -632,7 +655,7 @@ class TestOpenRouterStructuredOutputs:
         row = get_llm_provider_config()
         row.draft_model = "author/model"
         row.save()
-        respx.get(f"{openrouter_base}/model/author/model").mock(
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").mock(
             side_effect=httpx.ConnectError("down")
         )
         route = respx.post(f"{openrouter_base}/chat/completions").respond(
@@ -649,7 +672,7 @@ class TestOpenRouterStructuredOutputs:
         row = get_llm_provider_config()
         row.draft_model = "author/model"
         row.save()
-        respx.get(f"{openrouter_base}/model/author/model").respond(
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
             200, json=_catalog_body("structured_outputs")
         )
         route = respx.post(f"{openrouter_base}/chat/completions").mock(
@@ -686,7 +709,7 @@ class TestOpenRouterStructuredOutputs:
         row = get_llm_provider_config()
         row.draft_model = "author/model"
         row.save()
-        respx.get(f"{openrouter_base}/model/author/model").respond(
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
             200, json=_catalog_body("structured_outputs")
         )
         route = respx.post(f"{openrouter_base}/chat/completions").respond(
@@ -696,3 +719,133 @@ class TestOpenRouterStructuredOutputs:
             _draft(draft_fixtures)
         assert route.call_count == 1
         assert _BODY_MARKER not in caplog.text
+
+
+class TestOpenRouterCatalogLookup:
+    """Catalog route, hard lookup bound and log levels (feature 0125, #390)."""
+
+    @staticmethod
+    def _lookup(openrouter_catalog, model="author/model", timeout=5.0):
+        return async_to_sync(openrouter_catalog.model_supports_structured_outputs)(
+            model, timeout=timeout
+        )
+
+    @respx.mock
+    def test_404_on_openrouter_logs_warning(self, settings, openrouter_catalog, caplog):
+        base = "https://openrouter.ai/api/v1"
+        settings.LLM_BASE_URL = base
+        route = respx.get(f"{base}/models/author/model/endpoints").respond(
+            404, json={"error": {"message": f"not found {_BODY_MARKER}"}}
+        )
+        caplog.set_level("INFO", logger="ai.providers.openrouter")
+        assert self._lookup(openrouter_catalog) is False
+        assert route.call_count == 1
+        [record] = [r for r in caplog.records if "no model entry" in r.getMessage()]
+        assert record.levelname == "WARNING"
+        assert _BODY_MARKER not in caplog.text
+
+    @respx.mock
+    def test_404_on_other_host_logs_info(self, openrouter_base, openrouter_catalog, caplog):
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(404, json={})
+        caplog.set_level("INFO", logger="ai.providers.openrouter")
+        assert self._lookup(openrouter_catalog) is False
+        [record] = [r for r in caplog.records if "no model entry" in r.getMessage()]
+        assert record.levelname == "INFO"
+
+    @respx.mock
+    def test_success_logs_result_line(self, openrouter_base, openrouter_catalog, caplog):
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
+            200, json=_catalog_body("structured_outputs")
+        )
+        caplog.set_level("INFO", logger="ai.providers.openrouter")
+        assert self._lookup(openrouter_catalog) is True
+        assert "OpenRouter catalog: model=author/model structured_outputs=True" in caplog.text
+
+    @respx.mock
+    def test_auth_failure_logs_warning(self, openrouter_base, openrouter_catalog, caplog):
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").respond(
+            401, json={"error": {"message": _BODY_MARKER}}
+        )
+        caplog.set_level("INFO", logger="ai.providers.openrouter")
+        assert self._lookup(openrouter_catalog) is False
+        [record] = [r for r in caplog.records if "lookup failed" in r.getMessage()]
+        assert record.levelname == "WARNING"
+        assert "status=401" in record.getMessage()
+        assert _BODY_MARKER not in caplog.text
+
+    @respx.mock
+    def test_model_id_without_author_makes_no_request(self, openrouter_base, openrouter_catalog):
+        route = respx.get(url__startswith=openrouter_base).respond(200, json={})
+        assert self._lookup(openrouter_catalog, model="gpt-4o-default") is False
+        assert self._lookup(openrouter_catalog, model="gpt-4o-default") is False
+        assert route.call_count == 0
+
+    @respx.mock
+    def test_stalled_lookup_is_bounded(self, openrouter_base, openrouter_catalog):
+        import asyncio
+        import time
+
+        async def _stall(request):
+            await asyncio.sleep(5)
+            return httpx.Response(200, json=_catalog_body("structured_outputs"))
+
+        respx.get(f"{openrouter_base}/models/author/model/endpoints").mock(side_effect=_stall)
+        started = time.monotonic()
+        assert self._lookup(openrouter_catalog, timeout=0.5) is False
+        assert time.monotonic() - started < 2.0
+
+
+class TestOpenRouterTimeoutBudget:
+    """The catalog lookup counts against the resolved timeout (#390)."""
+
+    @staticmethod
+    def _client_and_calls():
+        calls: list[dict] = []
+
+        async def _create(**kwargs):
+            calls.append(kwargs)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))]
+            )
+
+        sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=_create)))
+        from ai.providers.openrouter import OpenRouterCompletionClient
+
+        return OpenRouterCompletionClient(client=sdk), calls
+
+    @staticmethod
+    def _request(*, schema=True, timeout=20.0):
+        from ai.llm_schemas import output_schema_for_purpose
+        from ai.providers.base import JsonCompletionRequest
+
+        return JsonCompletionRequest(
+            model="author/model",
+            messages=[{"role": "user", "content": "x"}],
+            timeout=timeout,
+            output_schema=output_schema_for_purpose("draft") if schema else None,
+        )
+
+    def test_lookup_time_is_subtracted(self, monkeypatch):
+        from ai.providers import openrouter
+
+        clock = iter([100.0, 103.0])
+        monkeypatch.setattr(openrouter, "monotonic", lambda: next(clock))
+        client, calls = self._client_and_calls()
+        async_to_sync(client.complete_json)(self._request(timeout=20.0))
+        assert calls[0]["timeout"] == pytest.approx(17.0)
+
+    def test_no_schema_keeps_exact_timeout(self):
+        client, calls = self._client_and_calls()
+        async_to_sync(client.complete_json)(self._request(schema=False, timeout=20.0))
+        assert calls[0]["timeout"] == 20.0
+
+    def test_spent_budget_raises_timeout_without_completion(self, monkeypatch, caplog):
+        from ai.providers import openrouter
+
+        clock = iter([100.0, 120.5])
+        monkeypatch.setattr(openrouter, "monotonic", lambda: next(clock))
+        client, calls = self._client_and_calls()
+        with pytest.raises(AITimeoutError):
+            async_to_sync(client.complete_json)(self._request(timeout=20.0))
+        assert calls == []
+        assert "budget spent before completion" in caplog.text

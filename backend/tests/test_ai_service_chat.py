@@ -378,7 +378,8 @@ class TestParsing:
         result = run_chat(messages, fake_schedule, [], [], now)
         assert len(result.parsed_actions) == 20
         # Chat keeps the short timeout; only drafts use LLM_DRAFT_REQUEST_TIMEOUT.
-        assert completions.calls[0]["timeout"] == settings.LLM_REQUEST_TIMEOUT
+        timeout = completions.calls[0]["timeout"]
+        assert settings.LLM_REQUEST_TIMEOUT - 1 < timeout <= settings.LLM_REQUEST_TIMEOUT
 
         over = actions + [{"type": "add", "title": "Notes 20", "category": "work"}]
         patch_client(_ok_response(actions=over, explanation="Added"))

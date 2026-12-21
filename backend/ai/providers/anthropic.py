@@ -36,9 +36,9 @@ _format_disabled_until: dict[str, float] = {}
 _format_disabled_lock = threading.Lock()
 _SDK_FORMAT_DISABLED = "*"
 FORMAT_DISABLED_TTL_SECONDS = 3600.0
+# Format-specific only: a bare "output_config" also matches effort errors (#390).
 _UNSUPPORTED_FORMAT_MARKERS = (
     "output_config.format",
-    "output_config",
     "json_schema",
     "structured output",
     "structured_output",
@@ -155,7 +155,14 @@ def is_unsupported_structured_output(exc: BaseException) -> bool:
     blob = " ".join(parts).casefold()
     if "credit balance" in blob:
         return False
+    if "output_config.effort" in blob and "output_config.format" not in blob:
+        return False
     return any(marker in blob for marker in _UNSUPPORTED_FORMAT_MARKERS)
+
+
+def _names_format(exc: BaseException) -> bool:
+    text = str(exc).casefold()
+    return "format" in text or "json_schema" in text
 
 
 def extract_assistant_text(message: Message) -> str:
@@ -235,6 +242,15 @@ class AnthropicCompletionClient:
         except Exception as exc:
             if not (include_format and is_unsupported_structured_output(exc)):
                 raise _map_failure(exc, model=model) from _cause(exc)
+            retry_kwargs = build_anthropic_create_kwargs(request, include_format=False)
+            if (
+                isinstance(exc, TypeError)
+                and "output_config" in retry_kwargs
+                and not _names_format(exc)
+            ):
+                # The SDK refused ``output_config`` itself; the retry would still
+                # send it (for effort), so it cannot help. Not a format verdict.
+                raise _map_failure(exc, model=model) from _cause(exc)
             _disable_format(exc, model)
             logger.warning(
                 "Anthropic rejected structured output; retrying without format: "
@@ -242,7 +258,7 @@ class AnthropicCompletionClient:
                 type(exc).__name__,
                 model,
             )
-            create_kwargs = build_anthropic_create_kwargs(request, include_format=False)
+            create_kwargs = retry_kwargs
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise AITimeoutError("AI provider timed out") from None

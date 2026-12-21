@@ -303,3 +303,54 @@ class TestAnthropicCompleteJson:
         kwargs = sdk.messages.create.await_args.kwargs
         assert kwargs["system"] == "sys prompt"
         assert kwargs["messages"] == [{"role": "user", "content": "u"}]
+
+class TestStructuredOutputTypeError:
+    """An SDK ``TypeError`` falls back only when dropping ``format`` can help (#390)."""
+
+    @staticmethod
+    def _run(sdk_errors, *, effort):
+        from ai.llm_schemas import output_schema_for_purpose
+
+        sdk = MagicMock()
+        sdk.messages = MagicMock()
+        sdk.messages.create = AsyncMock(side_effect=[*sdk_errors, _assistant_message()])
+        client = AnthropicCompletionClient(client=sdk)
+
+        async def _call():
+            return await client.complete_json(
+                JsonCompletionRequest(
+                    model="m",
+                    messages=[{"role": "user", "content": "x"}],
+                    timeout=5.0,
+                    reasoning_effort=effort,
+                    output_schema=output_schema_for_purpose("draft"),
+                )
+            )
+
+        return sdk, async_to_sync(_call)
+
+    def test_output_config_type_error_with_effort_is_not_retried(self):
+        sdk, call = self._run(
+            [TypeError("create() got an unexpected keyword argument 'output_config'")],
+            effort="low",
+        )
+        with pytest.raises(AIProviderError):
+            call()
+        assert sdk.messages.create.await_count == 1
+        assert not anthropic_module.format_disabled_for("m")
+
+    def test_output_config_type_error_without_effort_retries(self):
+        sdk, call = self._run(
+            [TypeError("create() got an unexpected keyword argument 'output_config'")],
+            effort="",
+        )
+        call()
+        assert sdk.messages.create.await_count == 2
+        assert "output_config" not in sdk.messages.create.await_args.kwargs
+        assert anthropic_module.format_disabled_for("m")
+
+    def test_format_type_error_with_effort_retries_keeping_effort(self):
+        sdk, call = self._run([TypeError("output_config: unexpected key 'format'")], effort="low")
+        call()
+        assert sdk.messages.create.await_count == 2
+        assert sdk.messages.create.await_args.kwargs["output_config"] == {"effort": "low"}
