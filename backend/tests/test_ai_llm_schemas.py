@@ -115,3 +115,12 @@ class TestDropUnsetChatFields:
         assert parsed["pending_actions"] == [{"type": "update", "target_ids": [3, 4],
                                               "known_fields": {"start_time": "10:00"},
                                               "missing_fields": ["task_id"]}]
+
+    def test_pending_keeps_set_task_id(self):
+        parsed = {"pending_actions": [{"type": "update", "task_id": 5, "target_ids": [],
+                                       "known_fields": {"duration_minutes": 0},
+                                       "missing_fields": ["start_time"]}]}
+        drop_unset_chat_fields(parsed)
+        assert parsed["pending_actions"] == [{"type": "update", "task_id": 5, "target_ids": [],
+                                              "known_fields": {},
+                                              "missing_fields": ["start_time"]}]

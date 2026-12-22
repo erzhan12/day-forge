@@ -163,7 +163,10 @@ def test_all_canonical_states_are_stable_isolated_and_reach_the_real_planner(mon
         for case in cases:
 
             async def complete(**kwargs):
-                calls.append((case["id"], arm, repetition, copy.deepcopy(kwargs)))
+                # The timeout shrinks by the catalog lookup time (0125), so it is
+                # not part of the request identity.
+                request = {key: value for key, value in kwargs.items() if key != "timeout"}
+                calls.append((case["id"], arm, repetition, copy.deepcopy(request)))
                 actions = []
                 for spec in case["expected"].get("add", []):
                     title = spec["title"][0] if isinstance(spec["title"], list) else spec["title"]

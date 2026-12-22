@@ -1,19 +1,23 @@
 """OpenAI-compatible chat completions client (OpenRouter, self-hosted, etc.).
 
 Structured outputs (feature 0124): when a call carries an output schema and
-the model's OpenRouter catalog entry lists ``structured_outputs``, the request
+the model's OpenRouter catalog entry (``GET /models/{author}/{slug}/endpoints``,
+feature 0125) lists ``structured_outputs`` on any endpoint, the request
 uses ``response_format: json_schema`` with ``strict: true`` and
 ``provider.require_parameters: true``. Otherwise, or after the provider rejects
 the schema, it uses ``json_object`` as before. Catalog answers and rejections
-are cached per process. Logs carry status codes and exception types only,
+are cached per process. The catalog lookup counts against the call's timeout.
+Logs carry status codes and exception types only,
 never provider bodies, keys or user text.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from time import monotonic
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import openai
@@ -95,14 +99,23 @@ def supported_parameters_from_catalog(data: Any) -> set[str]:
     return found
 
 
+def _base_url_is_openrouter() -> bool:
+    return (urlparse(settings.LLM_BASE_URL or "").hostname or "").casefold() == "openrouter.ai"
+
+
 async def model_supports_structured_outputs(model: str, *, timeout: float) -> bool:
     """Whether the provider catalog lists ``structured_outputs`` for ``model``.
 
-    Calls ``GET {LLM_BASE_URL}/model/{author}/{slug}`` (OpenRouter Models
-    API). HTTP 200 and 404 answers are cached for an hour; transport errors,
-    other statuses and unreadable bodies cache ``False`` for 60 seconds, so a
-    catalog outage or a non-OpenRouter base URL falls back to ``json_object``
-    without re-paying the lookup on every call.
+    Calls ``GET {LLM_BASE_URL}/models/{author}/{slug}/endpoints`` (OpenRouter
+    API, "List all endpoints for a model"); any endpoint listing the parameter
+    counts, because ``provider.require_parameters`` then routes to those
+    endpoints only. A model id without ``author/`` has no catalog entry and
+    makes no request. HTTP 200 and 404 answers are cached for an hour;
+    transport errors, other statuses, unreadable bodies and a lookup that
+    runs past ``timeout`` (a hard wall-clock bound, not httpx's per-phase
+    timeout) cache ``False`` for 60 seconds, so a catalog outage or a
+    non-OpenRouter base URL falls back to ``json_object`` without re-paying
+    the lookup on every call.
     """
     model_id = catalog_model_id(model)
     if not model_id:
@@ -110,27 +123,44 @@ async def model_supports_structured_outputs(model: str, *, timeout: float) -> bo
     cached = _cache_get(model_id)
     if cached is not None:
         return cached
-    url = f"{settings.LLM_BASE_URL.rstrip('/')}/model/{model_id}"
+    if "/" not in model_id:
+        _cache_set(model_id, False, STRUCTURED_OUTPUTS_ANSWER_TTL)
+        return False
+    url = f"{settings.LLM_BASE_URL.rstrip('/')}/models/{model_id}/endpoints"
     headers = {"Accept": "application/json"}
     api_key = (settings.LLM_API_KEY or "").strip()
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     lookup_timeout = max(0.5, min(CATALOG_LOOKUP_TIMEOUT_CAP, timeout))
+    on_openrouter = _base_url_is_openrouter()
     try:
-        async with httpx.AsyncClient(timeout=lookup_timeout) as client:
-            response = await client.get(url, headers=headers)
+        async with asyncio.timeout(lookup_timeout):
+            async with httpx.AsyncClient(timeout=lookup_timeout) as client:
+                response = await client.get(url, headers=headers)
         if response.status_code == 404:
-            logger.info("OpenRouter catalog has no model entry: model=%s", model_id)
+            # On openrouter.ai a 404 means a wrong route or model id, and the
+            # schema silently stays off: make it visible.
+            logger.log(
+                logging.WARNING if on_openrouter else logging.INFO,
+                "OpenRouter catalog has no model entry: model=%s",
+                model_id,
+            )
             _cache_set(model_id, False, STRUCTURED_OUTPUTS_ANSWER_TTL)
             return False
         response.raise_for_status()
         supported = "structured_outputs" in supported_parameters_from_catalog(response.json())
     except Exception as exc:
-        logger.info(
-            "OpenRouter catalog lookup failed: exc=%s model=%s", type(exc).__name__, model_id
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.log(
+            logging.WARNING if status in {401, 403} else logging.INFO,
+            "OpenRouter catalog lookup failed: status=%s exc=%s model=%s",
+            status if status is not None else "-",
+            type(exc).__name__,
+            model_id,
         )
         _cache_set(model_id, False, STRUCTURED_OUTPUTS_FAILURE_TTL)
         return False
+    logger.info("OpenRouter catalog: model=%s structured_outputs=%s", model_id, supported)
     _cache_set(model_id, supported, STRUCTURED_OUTPUTS_ANSWER_TTL)
     return supported
 
@@ -235,14 +265,21 @@ class OpenRouterCompletionClient:
         client = self._client_or_default()
         model = request.model
         deadline = monotonic() + request.timeout
-        use_json_schema = request.output_schema is not None and (
-            await model_supports_structured_outputs(
+        use_json_schema = False
+        create_timeout = request.timeout
+        if request.output_schema is not None:
+            use_json_schema = await model_supports_structured_outputs(
                 model, timeout=min(CATALOG_LOOKUP_TIMEOUT_CAP, request.timeout * 0.25)
             )
-        )
-        # The first attempt keeps the resolved timeout; only the fallback
-        # retry is bounded by what is left of it.
+            # The catalog lookup counts against the resolved timeout (#390).
+            create_timeout = deadline - monotonic()
+            if create_timeout <= 0:
+                logger.warning(
+                    "OpenRouter budget spent before completion: model=%s", model
+                )
+                raise AITimeoutError("AI provider timed out")
         create_kwargs = build_openrouter_create_kwargs(request, use_json_schema=use_json_schema)
+        create_kwargs["timeout"] = create_timeout
         try:
             response = await client.chat.completions.create(**create_kwargs)
         except openai.APIStatusError as exc:

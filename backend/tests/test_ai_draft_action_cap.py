@@ -136,7 +136,8 @@ def test_run_draft_uses_draft_timeout_and_accepts_cap(user, provider, settings):
     )
 
     assert len(result.parsed_actions) == MAX_DRAFT_ACTIONS
-    assert completions.calls[0]["timeout"] == 42.0
+    # The catalog lookup counts against the budget (0125), so allow a hair less.
+    assert 41.0 < completions.calls[0]["timeout"] <= 42.0
     assert completions.calls[0]["timeout"] != settings.LLM_REQUEST_TIMEOUT
 
 

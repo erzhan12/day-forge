@@ -87,7 +87,7 @@ class TestRunDraftResolvedConfig:
         run_draft(schedule, template, [], [], datetime.datetime(2026, 5, 4, 8, 0))
 
         assert openrouter_sdk_fake.calls[0]["model"] == "gpt-4o-default"
-        assert openrouter_sdk_fake.calls[0]["timeout"] == 55.0
+        assert 54.0 < openrouter_sdk_fake.calls[0]["timeout"] <= 55.0
         assert "max_tokens" not in openrouter_sdk_fake.calls[0]
 
     def test_admin_model_and_max_tokens(self, user, monkeypatch, settings):
