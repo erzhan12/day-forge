@@ -876,6 +876,10 @@ async def ai_generate_draft(request, date):
 # ---------------------------------------------------------------------------
 
 
+class _TranscriptLimitError(str):
+    """A transcript that is too long as a whole; only a new thread can help."""
+
+
 def _validate_chat_messages(messages: object) -> str | None:
     """Return an error string if ``messages`` is malformed, else ``None``.
 
@@ -889,7 +893,7 @@ def _validate_chat_messages(messages: object) -> str | None:
     if n < 1:
         return "messages must contain at least one entry"
     if n > settings.LLM_CHAT_MAX_TURNS:
-        return f"too many messages (max {settings.LLM_CHAT_MAX_TURNS})"
+        return _TranscriptLimitError(f"too many messages (max {settings.LLM_CHAT_MAX_TURNS})")
 
     total_chars = 0
     for idx, msg in enumerate(messages):
@@ -935,7 +939,9 @@ def _validate_chat_messages(messages: object) -> str | None:
             )
 
     if total_chars > settings.LLM_CHAT_MAX_TOTAL_CHARS:
-        return f"total content too long ({total_chars} > {settings.LLM_CHAT_MAX_TOTAL_CHARS} chars)"
+        return _TranscriptLimitError(
+            f"total content too long ({total_chars} > {settings.LLM_CHAT_MAX_TOTAL_CHARS} chars)"
+        )
 
     if messages[-1]["role"] != "user":
         return "messages must end with a user turn"
@@ -1056,7 +1062,10 @@ async def ai_chat(request, date):
     messages = data.get("messages")
     err = _validate_chat_messages(messages)
     if err is not None:
-        return JsonResponse({"errors": {"messages": err}}, status=400)
+        payload = {"errors": {"messages": err}}
+        if isinstance(err, _TranscriptLimitError):
+            payload["code"] = "chat_transcript_limit"
+        return JsonResponse(payload, status=400)
     try:
         intent_reference = pending_intents.parse_reference(data)
     except ValueError as exc:
