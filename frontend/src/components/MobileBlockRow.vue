@@ -9,13 +9,14 @@ import TimeBlockClassic from "./TimeBlock.vue"
 import EditBlockSheet from "./EditBlockSheet.vue"
 import { getCategoryColor } from "../utils/categoryColors"
 import type { MobileBlockProgress } from "../utils/mobileNow"
-import { formatRemainingMinutes } from "../utils/scheduleTime"
+import { formatRemainingMinutes, type ScheduleWindowBounds } from "../utils/scheduleTime"
 import { useMobileLinearScaleX } from "../composables/useMobileLinearScaleX"
 
 const props = defineProps<{
   block: TimeBlock
   date: string
   categories?: UserCategory[]
+  window?: ScheduleWindowBounds
   nowMinutes?: number | null
   /** Set on the one block that holds "now" on today's list. */
   now?: { progress: MobileBlockProgress; color: string } | null
@@ -115,6 +116,8 @@ const fillTint = computed(() =>
       v-if="editing"
       :block="props.block"
       :date="props.date"
+      :categories="props.categories"
+      :window="props.window"
       @close="editing = false"
     />
   </div>

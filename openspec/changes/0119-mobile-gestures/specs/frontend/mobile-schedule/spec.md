@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Mobile block row behavior
-A mobile block row SHALL complete through the shared completion queue with the global `.df-checkbox`, delete on the × tap with no dialog and with an Undo entry, open the title-only edit sheet on a tap outside its controls, and SHALL support touch-drag reorder from the grip after a 400 ms long-press when movement before threshold stays within 8 px.
+A mobile block row SHALL complete through the shared completion queue with the global `.df-checkbox`, delete on the × tap with no dialog and with an Undo entry, open the edit sheet on a tap outside its controls, and SHALL support touch-drag reorder from the grip after a 400 ms long-press when movement before threshold stays within 8 px.
 Enforced: frontend/src/components/TimeBlock.vue::onDeleteClick, frontend/src/composables/useMobileListDrag.ts::useMobileListDrag
 
 #### Scenario: Complete

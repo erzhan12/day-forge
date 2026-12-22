@@ -1,10 +1,11 @@
 import type { UndoAction } from "../types"
 
-/** Canonical toast copy for delete, move and add on the Dark 4a phone (feature 0113). */
+/** Canonical toast copy for delete, move, add and edit on the Dark 4a phone (feature 0113). */
 export const MOBILE_TOAST_COPY = {
   delete: "Block deleted",
   add: "Block added",
   drag: "Block moved",
+  edit: "Block updated",
 } as const
 
 export function undoNotice(

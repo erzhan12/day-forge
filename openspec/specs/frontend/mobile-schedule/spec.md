@@ -1,7 +1,7 @@
 # frontend/mobile-schedule Specification
 
 ## Purpose
-Client behavior of the Schedule page on a phone: Dark 4a at 640 px and below. It covers the breakpoint and page shell, the mobile header and gear menu, the fixed-height block list with free rows, block row behavior, the bottom sheets (Add block, title-only edit, Calendars), the FAB, and the chat panel's rest and focused states. Wider screens and other themes keep their existing layouts.
+Client behavior of the Schedule page on a phone: Dark 4a at 640 px and below. It covers the breakpoint and page shell, the mobile header and gear menu, the fixed-height block list with free rows, block row behavior, the bottom sheets (Add block, edit, Calendars), the FAB, and the chat panel's rest and focused states. Wider screens and other themes keep their existing layouts.
 
 ## Requirements
 
@@ -62,7 +62,7 @@ Enforced: frontend/src/components/MobileGapRow.vue::mobile-gap-row
 Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::labels free rows with duration and range, frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::emits the grid-snapped range when a free row is tapped, and ignores tiny or disabled gaps
 
 ### Requirement: Mobile block row behavior
-A mobile block row SHALL complete through the shared completion queue with the global `.df-checkbox`, delete on the × tap with no dialog and with an Undo entry, open the title-only edit sheet on a tap outside its controls, and SHALL support touch-drag reorder from the grip after a 400 ms long-press when movement before threshold stays within 8 px.
+A mobile block row SHALL complete through the shared completion queue with the global `.df-checkbox`, delete on the × tap with no dialog and with an Undo entry, open the edit sheet on a tap outside its controls, and SHALL support touch-drag reorder from the grip after a 400 ms long-press when movement before threshold stays within 8 px.
 Enforced: frontend/src/components/TimeBlock.vue::onDeleteClick, frontend/src/components/MobileBlockRow.vue::mobile-block-row
 
 #### Scenario: Complete
@@ -148,14 +148,32 @@ Enforced: frontend/src/components/BottomSheetFrame.vue::bottom-sheet, frontend/s
 Tests: frontend/tests/MobileSheets.test.ts::BottomSheet and scroll lock (feature 0113)::locks page scroll while open and restores the prior values, frontend/tests/MobileSheets.test.ts::BottomSheet and scroll lock (feature 0113)::labels the dialog by its title, focuses in, closes on Escape and backdrop, frontend/tests/MobileSheets.test.ts::BottomSheet and scroll lock (feature 0113)::lifts the sheet above the keyboard by the visual viewport inset
 
 ### Requirement: Mobile edit sheet
-Tapping a block row outside its checkbox, handle and × SHALL open a bottom sheet that edits the title only; time and category editing is out of scope (issue #333).
-Enforced: frontend/src/components/EditBlockSheet.vue::edit-block-form, frontend/src/components/MobileBlockRow.vue::EditBlockSheet
+Tapping a block row outside its checkbox, handle and × SHALL open a bottom sheet that edits title, start, end and category and saves the changed fields in one write. Moving Start SHALL move End to keep the length. An overlap, or a changed time off the 5-minute grid or outside the day window, SHALL show an error and change nothing.
+Enforced: frontend/src/components/EditBlockSheet.vue::timeProblem, frontend/src/components/MobileBlockRow.vue::EditBlockSheet
 
 #### Scenario: Rename
 - **WHEN** the row is tapped and a new title is saved
-- **THEN** the block is renamed through the page writer and an Undo entry is registered
+- **THEN** only the title is sent through the page writer and an Undo entry is registered
 
-Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::opens the title-only edit sheet on a tap of the row, not of its controls, frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::renames from the sheet through updateBlock and registers Undo
+Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::opens the edit sheet on a tap of the row, not of its controls, frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::renames from the sheet through updateBlock and registers Undo
+
+#### Scenario: Move and recategorize
+- **WHEN** Start and Category are changed and saved
+- **THEN** End has followed Start, and times and category go out in one write with one Undo entry
+
+Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::moves End with Start and saves times and category in one write, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::changes End alone and keeps the new length for the next Start change
+
+#### Scenario: Rejected times
+- **WHEN** the new time overlaps a block, ends before it starts, or leaves the day window
+- **THEN** the sheet stays open with the reason and the schedule is unchanged
+
+Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::keeps the sheet open with the server's reason on an overlap, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::explains a bad time before any write
+
+#### Scenario: Untouched fields
+- **WHEN** the block moves in the background while the sheet is open and only its category is saved
+- **THEN** no time is sent, so the newer time survives
+
+Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::does not write back times that changed under the open sheet, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::renames an imported off-grid block outside the window
 
 ### Requirement: Mobile current block progress
 On today's Dark 4a phone list, the block whose half-open `[start, end)` range holds the clock SHALL show its elapsed share filled with the category colour at 18% over `#232428`, a 2 px bottom bar in that colour on a `#34363B` track, and `Xm left` (whole minutes, at least 1m) before ×, with a neutral border. The tick and strikethrough SHALL stay.
