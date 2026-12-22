@@ -98,9 +98,9 @@ describe("durable chat recovery", () => {
     expect(chat.hasPendingRequest.value).toBe(true)
     expect(chat.messages.value).toHaveLength(1)
     const original = sent()
-    await chat.submitTurn("try again", vi.fn())
+    expect(chat.submitInput("try again", vi.fn())).toBe("blocked")
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(chat.draftInput.value).toBe("try again")
+    expect(chat.lastError.value).toContain("Recover the previous AI request")
     fetchMock.mockImplementationOnce(() => success())
     await chat.recoverPending(vi.fn())
     expect(sent(2)).toEqual(original)
@@ -194,12 +194,14 @@ describe("durable chat recovery", () => {
     expect(setup(8).chat.hasPendingRequest.value).toBe(false)
   })
 
-  it("refuses to send if recovery storage is unavailable and restores the input", async () => {
+  it("refuses to send if recovery storage is unavailable and keeps the message for Retry", async () => {
     const { chat } = setup()
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota") })
+    chat.draftInput.value = "Another thought"
     await chat.submitTurn("Add Smoke", vi.fn())
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(chat.draftInput.value).toBe("Add Smoke")
+    expect(chat.draftInput.value).toBe("Another thought")
+    expect(chat.failedTurn.value).toMatchObject({ text: "Add Smoke", kind: "error" })
     expect(chat.lastError.value).toContain("Enable session storage")
   })
 

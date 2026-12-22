@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId } from "vue"
 
-defineProps<{ heading: string; message: string }>()
+withDefaults(defineProps<{ heading: string; message: string; confirmLabel?: string }>(), { confirmLabel: "Delete" })
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const dialog = ref<HTMLDialogElement | null>(null)
 const headingId = useId()
@@ -27,7 +27,7 @@ onBeforeUnmount(() => dialog.value?.close())
       <p :id="descriptionId">{{ message }}</p>
       <div class="dialog-actions">
         <button type="button" class="cancel-delete" autofocus @click="emit('cancel')">Cancel</button>
-        <button type="button" class="confirm-delete" @click="emit('confirm')">Delete</button>
+        <button type="button" class="confirm-delete" @click="emit('confirm')">{{ confirmLabel }}</button>
       </div>
     </dialog>
   </Teleport>

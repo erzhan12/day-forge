@@ -13,7 +13,7 @@ import { makeCategories } from "./helpers/schedule"
 import { getCategoryColor } from "../src/utils/categoryColors"
 
 vi.mock("@inertiajs/vue3", () => ({
-  router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn() },
+  router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn(), on: () => () => {} },
   Link: { name: "Link", template: "<a><slot /></a>" },
   usePage: () => ({ props: {} }),
 }))

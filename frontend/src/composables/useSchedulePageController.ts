@@ -1,4 +1,5 @@
-import { computed, provide, watch } from "vue"
+import { computed, onUnmounted, provide, ref, watch } from "vue"
+import { router } from "@inertiajs/vue3"
 import type { Schedule, TimeBlock } from "../types"
 import { useSchedule } from "./useSchedule"
 import { provideScheduleRevision, refreshSchedule } from "./useScheduleRevision"
@@ -34,6 +35,7 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
   useScheduleFreshness({
     busy: scheduleRevision.busy,
     refresh: () => refreshSchedule(),
+    resync: scheduleRevision.resync,
     pollIntervalMs: SCHEDULE_FRESHNESS_POLL_INTERVAL_MS,
   })
   const canonicalBlocks = computed(() => scheduleRevision.blocks.value)
@@ -41,7 +43,10 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
   const getBlocks = () => canonicalBlocks.value
   const { reorderBlocks } = useSchedule(getDate, scheduleRevision)
   const { isGeneratingDraft, lastDraftError, generateDraft, abandonInFlight } = useDraft(scheduleRevision)
-  const { setActiveDate: setChatActiveDate } = useChat(scheduleRevision)
+  const {
+    setActiveDate: setChatActiveDate, queue: chatQueue, queueReady, sendNextQueued,
+    clearQueue, setQueueFrozen,
+  } = useChat(scheduleRevision)
   const scheduleDisabled = computed(() => scheduleRevision.busy.value || Boolean(getMutationsDisabled?.()))
   provide(ScheduleDisabledKey, scheduleDisabled)
 
@@ -49,6 +54,54 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
     canUndo, currentToast, pushUndo, performUndo, snapshotBlocks, dismissToast,
   } = useUndo(getDate, getBlocks, () => scheduleDisabled.value, scheduleRevision, getToastDurationMs)
   provide(ScheduleUndoKey, { pushUndo })
+
+  // The queue is sent from here, not from CommandBar: a collapsed sidebar
+  // unmounts CommandBar. Never make this watcher `flush: "sync"`: a turn ends
+  // `isProcessing` before it records a question or an error.
+  watch(() => [queueReady.value && !scheduleDisabled.value, chatQueue.value.length] as const, ([ready]) => {
+    if (ready) sendNextQueued(pushUndo)
+  })
+
+  // Leaving drops the queue, so ask first. The queue is held while the dialog
+  // is open and emptied before the visit repeats: nothing is sent to the old
+  // day, and the repeated visit passes this guard.
+  const pendingLeave = ref<(() => void) | null>(null)
+  const queuedCount = computed(() => chatQueue.value.length)
+  /** Run `leave` now, or after the user agrees to discard queued messages. */
+  function guardLeave(leave: () => void): boolean {
+    if (queuedCount.value === 0) return true
+    setQueueFrozen(true)
+    pendingLeave.value = leave
+    return false
+  }
+  function confirmLeave() {
+    const leave = pendingLeave.value
+    pendingLeave.value = null
+    clearQueue()
+    leave?.()
+  }
+  function cancelLeave() {
+    pendingLeave.value = null
+    setQueueFrozen(false)
+  }
+  // A session or time zone reset can empty the queue while the dialog is open.
+  watch(queuedCount, (count) => { if (count === 0) pendingLeave.value = null })
+  const removeVisitGuard = router.on("before", (event) => {
+    const visit = event.detail.visit
+    // Never cancel a partial reload: the writer waits for it to finish.
+    if (visit.only.length > 0 || visit.except.length > 0 || visit.reset.length > 0 || visit.prefetch) return
+    if (visit.preserveState === true && visit.url.href === window.location.href) return
+    if (!guardLeave(() => router.visit(visit.url, visit))) return false
+  })
+  function onBeforeUnload(event: BeforeUnloadEvent) { event.preventDefault() }
+  watch(() => queuedCount.value > 0, (waiting) => {
+    if (waiting) window.addEventListener("beforeunload", onBeforeUnload)
+    else window.removeEventListener("beforeunload", onBeforeUnload)
+  })
+  onUnmounted(() => {
+    removeVisitGuard()
+    window.removeEventListener("beforeunload", onBeforeUnload)
+  })
 
   const attemptedAutoDraftDates = new Set<string>()
   let lastUserId = getUserId()
@@ -86,5 +139,7 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
     reorderBlocks, isGeneratingDraft, lastDraftError, scheduleDisabled,
     canUndo, currentToast, pushUndo, performUndo, snapshotBlocks, dismissToast,
     handleRegenerateClick, resetSession,
+    queuedCount, leaveBlocked: computed(() => pendingLeave.value !== null),
+    guardLeave, confirmLeave, cancelLeave,
   }
 }

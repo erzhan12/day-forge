@@ -10,7 +10,15 @@ import { clearLocalStorage } from "./helpers/storage"
 
 const setActiveDate = vi.fn()
 const clearThread = vi.fn()
-const submitTurn = vi.fn()
+const submitInput = vi.fn<(text: string, pushUndo: unknown, options?: { command?: boolean }) => string>(() => "sent")
+const queue = ref<{ id: number; text: string }[]>([])
+const failedTurn = ref<{ text: string; intentAction: string; kind: string } | null>(null)
+const draftPredatesAsk = ref(false)
+const removeQueued = vi.fn()
+const setQueueFrozen = vi.fn()
+const retryFailed = vi.fn()
+const skipFailed = vi.fn()
+const startNewChat = vi.fn()
 const recoverPending = vi.fn()
 const discardPending = vi.fn()
 const cancelPendingIntent = vi.fn()
@@ -56,7 +64,15 @@ vi.mock("../src/composables/useChat", () => ({
     draftInput,
     setActiveDate,
     clearThread,
-    submitTurn,
+    submitInput,
+    queue,
+    failedTurn,
+    draftPredatesAsk,
+    removeQueued,
+    setQueueFrozen,
+    retryFailed,
+    skipFailed,
+    startNewChat,
     recoverPending,
     discardPending,
     cancelPendingIntent,
@@ -68,6 +84,7 @@ vi.mock("../src/composables/useChat", () => ({
 
 vi.mock("@inertiajs/vue3", () => ({
   usePage: () => page,
+  router: { reload: vi.fn() },
 }))
 
 import CommandBar from "../src/components/CommandBar.vue"
@@ -112,6 +129,10 @@ describe("CommandBar (chat dock)", () => {
     apiHealthy.value = true
     draftInput.value = ""
     messages.value = []
+    queue.value = []
+    failedTurn.value = null
+    draftPredatesAsk.value = false
+    submitInput.mockReturnValue("sent")
     page.props.ui_preferences = {
       theme: "classic",
     }
@@ -124,7 +145,7 @@ describe("CommandBar (chat dock)", () => {
     expect((bar.get('[data-testid="chat-input"]').element as HTMLTextAreaElement).disabled).toBe(true)
     await bar.get('[data-testid="chat-recover"]').trigger("click")
     expect(recoverPending).toHaveBeenCalledWith(bar.props("pushUndo"))
-    expect(submitTurn).not.toHaveBeenCalled()
+    expect(submitInput).not.toHaveBeenCalled()
   })
 
   it("discards an unconfirmed request only after an explicit confirmation", async () => {
@@ -260,10 +281,11 @@ describe("CommandBar (chat dock)", () => {
         await w.findAll(".suggestions button")[1].trigger("click")
         await nextTick()
 
-        expect(submitTurn).toHaveBeenCalledTimes(1)
-        expect(submitTurn).toHaveBeenCalledWith(
+        expect(submitInput).toHaveBeenCalledTimes(1)
+        expect(submitInput).toHaveBeenCalledWith(
           "Protect focus time",
           pushUndo,
+          { command: true },
         )
         expect(
           (w.find("textarea.command-input").element as HTMLTextAreaElement).value,
@@ -273,25 +295,23 @@ describe("CommandBar (chat dock)", () => {
         )
       })
 
-      it("discards an unsent draft when a suggestion is selected", async () => {
+      it("keeps an unsent draft when a suggestion is selected", async () => {
         const w = mount4a(customSuggestions)
         await w.find("textarea.command-input").setValue("Keep this draft")
 
         await w.findAll(".suggestions button")[0].trigger("click")
         await nextTick()
 
-        expect(submitTurn).toHaveBeenCalledTimes(1)
-        expect(submitTurn).toHaveBeenCalledWith(
+        expect(submitInput).toHaveBeenCalledTimes(1)
+        expect(submitInput).toHaveBeenCalledWith(
           "Move lunch later",
           expect.any(Function),
+          { command: true },
         )
-        expect(draftInput.value).toBe("")
-        expect(
-          (w.find("textarea.command-input").element as HTMLTextAreaElement).value,
-        ).toBe("")
+        expect(draftInput.value).toBe("Keep this draft")
       })
 
-      it("disables suggestions while processing", async () => {
+      it("keeps suggestions available while processing, because they can queue", async () => {
         const w = mount4a(customSuggestions)
         await w.find("textarea.command-input").setValue("Keep this draft")
         isProcessing.value = true
@@ -300,7 +320,7 @@ describe("CommandBar (chat dock)", () => {
         const buttons = w.findAll(".suggestions button")
         expect(buttons).toHaveLength(customSuggestions.length)
         buttons.forEach((button) => {
-          expect(button.attributes("disabled")).toBeDefined()
+          expect(button.attributes("disabled")).toBeUndefined()
         })
       })
 
@@ -353,7 +373,7 @@ describe("CommandBar (chat dock)", () => {
 
         suggestionChip!.vm.$emit("suggestion", customSuggestions[0])
 
-        expect(submitTurn).not.toHaveBeenCalled()
+        expect(submitInput).not.toHaveBeenCalled()
         expect(draftInput.value).toBe("Keep this draft")
       })
 
@@ -544,7 +564,7 @@ describe("CommandBar (chat dock)", () => {
   })
 
   it("submits the turn on Enter without Shift", async () => {
-    submitTurn.mockResolvedValue(undefined)
+    submitInput.mockResolvedValue(undefined)
     const pushUndo = vi.fn()
     const w = mountBar({ pushUndo })
 
@@ -553,8 +573,8 @@ describe("CommandBar (chat dock)", () => {
     await ta.trigger("keydown", { key: "Enter" })
     await nextTick()
 
-    expect(submitTurn).toHaveBeenCalledTimes(1)
-    expect(submitTurn).toHaveBeenCalledWith("add gym", pushUndo)
+    expect(submitInput).toHaveBeenCalledTimes(1)
+    expect(submitInput).toHaveBeenCalledWith("add gym", pushUndo)
   })
 
   it("inserts a newline on Shift+Enter without submitting", async () => {
@@ -562,19 +582,22 @@ describe("CommandBar (chat dock)", () => {
     const ta = w.find("textarea.command-input")
     await ta.setValue("hello")
     // Shift+Enter must NOT trigger submit. We simulate the keydown and
-    // verify submitTurn was never called; the textarea's textContent
+    // verify submitInput was never called; the textarea's textContent
     // newline is the browser's job, not ours.
     await ta.trigger("keydown", { key: "Enter", shiftKey: true })
-    expect(submitTurn).not.toHaveBeenCalled()
+    expect(submitInput).not.toHaveBeenCalled()
   })
 
-  it("ignores submit while isProcessing", async () => {
+  it("accepts submit while isProcessing and clears the field once queued", async () => {
+    submitInput.mockReturnValue("queued")
     isProcessing.value = true
     const w = mountBar()
     const ta = w.find("textarea.command-input")
+    expect((ta.element as HTMLTextAreaElement).disabled).toBe(false)
     await ta.setValue("hi")
     await ta.trigger("keydown", { key: "Enter" })
-    expect(submitTurn).not.toHaveBeenCalled()
+    expect(submitInput).toHaveBeenCalledWith("hi", w.props("pushUndo"))
+    expect(draftInput.value).toBe("")
   })
 
   it("ignores empty / whitespace-only input", async () => {
@@ -582,7 +605,7 @@ describe("CommandBar (chat dock)", () => {
     const ta = w.find("textarea.command-input")
     await ta.setValue("   ")
     await ta.trigger("keydown", { key: "Enter" })
-    expect(submitTurn).not.toHaveBeenCalled()
+    expect(submitInput).not.toHaveBeenCalled()
   })
 
   it("focuses the textarea on '/' when focus is outside form fields", async () => {
@@ -914,7 +937,6 @@ describe("CommandBar on the phone (feature 0113)", () => {
   })
 
   it("keeps the row while focus moves to a chip, and sends the chip text", async () => {
-    submitTurn.mockResolvedValue(undefined)
     const bar = mountBar({ mobile: true })
     await input(bar).trigger("focus")
     const chip = bar.get(".suggestions button")
@@ -924,7 +946,7 @@ describe("CommandBar on the phone (feature 0113)", () => {
     chip.element.dispatchEvent(down)
     expect(down.defaultPrevented).toBe(true)
     await chip.trigger("click")
-    expect(submitTurn).toHaveBeenCalledWith("Plan my day", bar.props("pushUndo"))
+    expect(submitInput).toHaveBeenCalledWith("Plan my day", bar.props("pushUndo"), { command: true })
   })
 
   it("opens the full privacy text in a sheet behind ⓘ and closes it", async () => {
@@ -940,17 +962,17 @@ describe("CommandBar on the phone (feature 0113)", () => {
   })
 
   it("enables send only with text and submits through the same path", async () => {
-    submitTurn.mockResolvedValue(undefined)
+    submitInput.mockResolvedValue(undefined)
     const bar = mountBar({ mobile: true })
     const send = bar.get('[data-testid="chat-send"]')
     await send.trigger("submit")
     await bar.get("form").trigger("submit")
-    expect(submitTurn).not.toHaveBeenCalled()
+    expect(submitInput).not.toHaveBeenCalled()
     await input(bar).setValue("Add standup")
     expect(send.attributes("aria-disabled")).toBe("false")
     expect(send.classes()).toContain("send-btn--ready")
     await bar.get("form").trigger("submit")
-    expect(submitTurn).toHaveBeenCalledWith("Add standup", bar.props("pushUndo"))
+    expect(submitInput).toHaveBeenCalledWith("Add standup", bar.props("pushUndo"))
   })
 
   it("returns focus to ⓘ when the privacy sheet closes", async () => {
@@ -963,7 +985,7 @@ describe("CommandBar on the phone (feature 0113)", () => {
   })
 
   it("submits from a real tap on send: pointerdown is cancelled but click still fires", async () => {
-    submitTurn.mockResolvedValue(undefined)
+    submitInput.mockResolvedValue(undefined)
     const bar = mountBar({ mobile: true })
     await input(bar).setValue("Add standup")
     const send = bar.get('[data-testid="chat-send"]')
@@ -971,8 +993,8 @@ describe("CommandBar on the phone (feature 0113)", () => {
     send.element.dispatchEvent(down)
     expect(down.defaultPrevented).toBe(true)
     await send.trigger("click")
-    expect(submitTurn).toHaveBeenCalledTimes(1)
-    expect(submitTurn).toHaveBeenCalledWith("Add standup", bar.props("pushUndo"))
+    expect(submitInput).toHaveBeenCalledTimes(1)
+    expect(submitInput).toHaveBeenCalledWith("Add standup", bar.props("pushUndo"))
   })
 
   it("keeps an open AI question visible at rest, and Clear while focused", async () => {
@@ -994,3 +1016,111 @@ describe("CommandBar on the phone (feature 0113)", () => {
   })
 })
 
+
+describe("CommandBar message queue (feature 0126)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    HTMLDialogElement.prototype.close = function () { this.open = false }
+    isProcessing.value = false
+    hasPendingRequest.value = false
+    pendingAsk.value = null
+    lastError.value = null
+    draftInput.value = ""
+    messages.value = [{ role: "user", content: "gym", ask: null, explanation: null, ts: 1 }]
+    queue.value = [{ id: 1, text: "standup 10:00" }, { id: 2, text: "call mom" }]
+    failedTurn.value = null
+    draftPredatesAsk.value = false
+    submitInput.mockReturnValue("sent")
+    page.props.ui_preferences = { theme: "classic" }
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ""
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal")
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close")
+  })
+
+  it("lists queued messages in order and removes the chosen one", async () => {
+    const bar = mountBar()
+    expect(bar.findAll(".queue-text").map((el) => el.text())).toEqual(["standup 10:00", "call mom"])
+    const remove = bar.findAll(".queue-remove")[1]
+    expect(remove.attributes("aria-label")).toBe("Remove queued message: call mom")
+    await remove.trigger("click")
+    expect(removeQueued).toHaveBeenCalledWith(2)
+  })
+
+  it("keeps the text and explains a full queue", async () => {
+    submitInput.mockReturnValue("full")
+    const bar = mountBar()
+    const field = bar.get('[data-testid="chat-input"]')
+    await field.setValue("sixth thought")
+    await field.trigger("keydown", { key: "Enter" })
+    expect(draftInput.value).toBe("sixth thought")
+    expect(bar.get('[data-testid="chat-queue-hint"]').text()).toContain("wait for the current item")
+    failedTurn.value = { text: "gym", intentAction: "continue", kind: "error" }
+    await nextTick()
+    expect(bar.get('[data-testid="chat-queue-hint"]').text()).toContain("Resolve the failed message")
+  })
+
+  it("says that text started before the question will be queued", async () => {
+    pendingAsk.value = "When?"
+    draftPredatesAsk.value = true
+    const bar = mountBar()
+    expect(bar.get('[data-testid="chat-queue-hint"]').text()).toContain("will be queued")
+    draftPredatesAsk.value = false
+    await nextTick()
+    expect(bar.find('[data-testid="chat-queue-hint"]').exists()).toBe(false)
+  })
+
+  it("offers Retry and Skip after an error, and only Retry when nothing waits", async () => {
+    failedTurn.value = { text: "gym", intentAction: "continue", kind: "error" }
+    const bar = mountBar()
+    await bar.get('[data-testid="chat-retry"]').trigger("click")
+    expect(retryFailed).toHaveBeenCalledWith(bar.props("pushUndo"))
+    await bar.get('[data-testid="chat-skip"]').trigger("click")
+    expect(skipFailed).toHaveBeenCalled()
+    queue.value = []
+    await nextTick()
+    expect(bar.find('[data-testid="chat-skip"]').exists()).toBe(false)
+    expect(bar.find('[data-testid="chat-retry"]').exists()).toBe(true)
+  })
+
+  it("offers only New chat when the transcript is full", async () => {
+    failedTurn.value = { text: "gym", intentAction: "continue", kind: "limit" }
+    const bar = mountBar()
+    expect(bar.find('[data-testid="chat-retry"]').exists()).toBe(false)
+    await bar.get('[data-testid="chat-new-thread"]').trigger("click")
+    expect(startNewChat).toHaveBeenCalledWith(bar.props("pushUndo"))
+  })
+
+  it("asks before Clear discards the queue and holds the queue meanwhile", async () => {
+    const bar = mountBar()
+    await bar.get('[data-testid="chat-clear"]').trigger("click")
+    expect(clearThread).not.toHaveBeenCalled()
+    expect(setQueueFrozen).toHaveBeenLastCalledWith(true)
+    const dialog = () => document.body.querySelector("dialog")
+    expect(dialog()?.textContent).toContain("2 queued messages will be discarded.")
+    ;(dialog()?.querySelector(".cancel-delete") as HTMLButtonElement).click()
+    await nextTick()
+    expect(setQueueFrozen).toHaveBeenLastCalledWith(false)
+    expect(dialog()).toBeNull()
+    await bar.get('[data-testid="chat-clear"]').trigger("click")
+    ;(dialog()?.querySelector(".confirm-delete") as HTMLButtonElement).click()
+    expect(clearThread).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows only a count on the phone at rest and the list while focused", async () => {
+    page.props.ui_preferences = { theme: "dark_4a" }
+    const bar = mountBar({ mobile: true })
+    expect(bar.get('[data-testid="chat-queue-count"]').text()).toBe("+2 queued")
+    expect(bar.find('[data-testid="chat-queue"]').exists()).toBe(false)
+    await bar.get('[data-testid="chat-input"]').trigger("focus")
+    expect(bar.find('[data-testid="chat-queue-count"]').exists()).toBe(false)
+    const remove = bar.get(".queue-remove")
+    const down = new Event("pointerdown", { bubbles: true, cancelable: true })
+    remove.element.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+  })
+})

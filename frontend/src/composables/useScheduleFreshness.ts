@@ -12,6 +12,8 @@ export interface ScheduleFreshnessOptions {
   resumeThrottleMs?: number
   pollIntervalMs?: number
   enabled?: Ref<boolean>
+  /** Repeats a failed reconcile. It keeps `busy` set, so no other refresh can run. */
+  resync?: () => Promise<boolean>
 }
 
 type RefreshSource = "resume" | "poll"
@@ -101,6 +103,7 @@ export function useScheduleFreshness(options: ScheduleFreshnessOptions): void {
   }
 
   function onOnline(): void {
+    void options.resync?.()
     void maybeRefresh("resume")
   }
 

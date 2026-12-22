@@ -1,4 +1,4 @@
-import { computed, getCurrentInstance, inject, onUnmounted, provide, readonly, shallowReadonly, ref, watch, type InjectionKey, type Ref } from "vue"
+import { computed, getCurrentInstance, inject, onUnmounted, provide, readonly, shallowReadonly, shallowRef, ref, watch, type InjectionKey, type Ref } from "vue"
 import { router } from "@inertiajs/vue3"
 import type { Schedule, TimeBlock } from "../types"
 import { readDate, type DateSource } from "../utils/dateSource"
@@ -34,6 +34,9 @@ export interface ScheduleRevisionState {
   phase: Readonly<Ref<MutationPhase>>
   busy: Readonly<Ref<boolean>>
   synchronizing: Readonly<Ref<boolean>>
+  /** A reconcile reload failed, so the writer stays locked until `resync` succeeds. */
+  stalled: Readonly<Ref<boolean>>
+  resync: () => Promise<boolean>
   capture: (date: string) => ScheduleRevisionCapture | null
   begin: (date: string, expectedRevision?: number, only?: string[]) => ScheduleRevisionCapture | null
   settle: (capture: ScheduleRevisionCapture, result: ApiResult, options?: ScheduleMutationOptions) => Promise<ApiResult>
@@ -88,6 +91,8 @@ export function createScheduleRevision(
   let disposed = false
   const coordinator = options.coordinator
   let activeCapture: ScheduleRevisionCapture | null = null
+  const stalledCapture = shallowRef<ScheduleRevisionCapture | null>(null)
+  const stalled = computed(() => stalledCapture.value !== null && phase.value !== "idle")
   const writeTickets = new Map<ScheduleRevisionCapture, ReturnType<ScheduleWriteCoordinator["track"]>>()
   let handoffGeneration: number | null = null
   let handoffReadInFlight: number | null = null
@@ -107,6 +112,7 @@ export function createScheduleRevision(
     contextGateGeneration = reason === "context" ? generation : null
     if (reason !== "date") userGeneration += 1
     activeCapture = null
+    stalledCapture.value = null
     revision.value = null
     schedule.value = null
     blocks.value = []
@@ -273,9 +279,26 @@ export function createScheduleRevision(
     if (success) ingestProps()
     return success && revision.value !== null && getSchedule()?.date === captured.date
   }
+  /** Repeat the reload that failed after an unknown or conflicting write. */
+  async function resync(): Promise<boolean> {
+    const captured = stalledCapture.value
+    if (!captured || !stalled.value || activeCapture || !isCurrent(captured)) return false
+    // Hold the lease as `settle` does, so the props cannot start a handoff.
+    activeCapture = captured
+    const reconciled = await reconcile(captured)
+    if (!isCurrent(captured)) return false
+    activeCapture = null
+    if (!reconciled) return false
+    stalledCapture.value = null
+    if (captured.userId !== undefined && revision.value !== null) {
+      coordinator?.acknowledge(captured.userId, captured.date, revision.value, true)
+    }
+    phase.value = "idle"
+    return true
+  }
   const state: ScheduleRevisionState = {
     revision: readonly(revision), schedule: readonly(schedule), blocks: shallowReadonly(blocks),
-    phase: readonly(phase), busy: readonly(busy), synchronizing: readonly(synchronizing),
+    phase: readonly(phase), busy: readonly(busy), synchronizing: readonly(synchronizing), stalled: readonly(stalled), resync,
     capture, isCurrent, accept, invalidate, reset,
     begin(requestDate, expectedRevision, only) {
       const captured = capture(requestDate)
@@ -285,6 +308,7 @@ export function createScheduleRevision(
         return null
       }
       activeCapture = captured
+      stalledCapture.value = null
       let release!: () => void
       const done = new Promise<void>((resolve) => { release = resolve })
       pendingWrites.set(captured, { done, release })
@@ -324,6 +348,7 @@ export function createScheduleRevision(
           authoritativeReload = reconciled
           if (isCurrent(captured)) {
             activeCapture = null
+            stalledCapture.value = reconciled ? null : captured
             phase.value = reconciled ? "idle" : conflict ? "conflict" : "synchronizing"
           }
           // A confirmed successful write remains successful after a failed

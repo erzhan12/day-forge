@@ -424,6 +424,22 @@ class TestValidation:
             },
         )
         assert resp.status_code == 400
+        # The client offers a new thread instead of a retry on this code.
+        assert resp.json()["code"] == "chat_transcript_limit"
+
+    @pytest.mark.django_db
+    def test_only_whole_transcript_limits_carry_the_limit_code(self, auth_client, settings):
+        settings.LLM_MAX_COMMAND_CHARS = 10
+        settings.LLM_CHAT_MAX_TOTAL_CHARS = 12
+        total = _post(
+            auth_client,
+            {"messages": [_user_turn("a" * 5), _assistant_turn("b" * 5), _user_turn("c" * 5)]},
+        )
+        assert total.status_code == 400
+        assert total.json()["code"] == "chat_transcript_limit"
+        single = _post(auth_client, {"messages": [_user_turn("a" * 11)]})
+        assert single.status_code == 400
+        assert "code" not in single.json()
 
     @pytest.mark.django_db
     def test_max_turns_boundary_equal_passes(

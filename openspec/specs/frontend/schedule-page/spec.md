@@ -79,6 +79,12 @@ Tests: frontend/tests/useScheduleRevision.test.ts::canonical schedule mutation o
 
 Tests: frontend/tests/useChat.test.ts::useChat::reconciles an unknown outcome once and keeps the writer busy until reload completes, frontend/tests/useScheduleRevision.test.ts::historical undo chain::invalidates history on unknown write result even when fresh GET has the same revision
 
+#### Scenario: Reconcile reload fails
+- **WHEN** the reload after an unknown or conflicting write fails
+- **THEN** writes stay locked, and Reload schedule or the browser coming online repeats the reload and unlocks them
+
+Tests: frontend/tests/chatQueue.test.ts::unconfirmed result::unlocks the schedule through resync after the reload failed as well
+
 ### Requirement: Confirmed success with an unusable body
 A successful write whose body cannot be accepted SHALL remain a success, SHALL reload the schedule, SHALL report `schedule_reconciled` or `schedule_sync_failed` with a refresh message, and SHALL NOT produce Undo metadata.
 Enforced: frontend/src/composables/useScheduleRevision.ts::createScheduleRevision

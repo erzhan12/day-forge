@@ -14,6 +14,8 @@ import NowLine from "../components/NowLine.vue"
 import UndoToast from "../components/UndoToast.vue"
 import CommandBar from "../components/CommandBar.vue"
 import ChatSidebar from "../components/ChatSidebar.vue"
+import DeleteConfirmationDialog from "../components/DeleteConfirmationDialog.vue"
+import { queuedDiscardMessage } from "../utils/chatQueue"
 import ExternalTasksSidebar from "../components/ExternalTasksSidebar.vue"
 import ExternalRail4a from "../components/ExternalRail4a.vue"
 import DraftBadge from "../components/DraftBadge.vue"
@@ -91,6 +93,7 @@ const {
   isGeneratingDraft, lastDraftError, scheduleDisabled,
   canUndo, currentToast, pushUndo, performUndo, snapshotBlocks, dismissToast,
   handleRegenerateClick, resetSession,
+  queuedCount, leaveBlocked, guardLeave, confirmLeave, cancelLeave,
 } = useSchedulePageController({
   getDate: () => props.date,
   getSchedule: () => props.schedule,
@@ -279,8 +282,11 @@ function handleFab() {
   addRequestId.value += 1
 }
 function logout() {
-  resetSession()
-  router.post("/accounts/logout/")
+  // Ask before the reset, which would already discard the queued messages.
+  if (guardLeave(logout)) {
+    resetSession()
+    router.post("/accounts/logout/")
+  }
 }
 // Stable integration-test seams; production consumers use the controllers.
 defineExpose({
@@ -567,6 +573,15 @@ defineExpose({
     <div v-if="layout !== '4a'" class="logout-footer">
       <button class="logout-btn" @click="logout">Logout</button>
     </div>
+
+    <DeleteConfirmationDialog
+      v-if="leaveBlocked"
+      heading="Discard queued messages?"
+      :message="queuedDiscardMessage(queuedCount)"
+      confirm-label="Discard and leave"
+      @confirm="confirmLeave"
+      @cancel="cancelLeave"
+    />
 
     <MobileFab v-if="mobileLayout" :disabled="scheduleDisabled" @click="handleFab" />
 

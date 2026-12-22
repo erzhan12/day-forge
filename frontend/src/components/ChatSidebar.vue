@@ -6,6 +6,8 @@
 // the page-owned `useChat` state, shared with the dock variant.
 
 import type { UndoAction } from "../types"
+import { computed } from "vue"
+import { useChat } from "../composables/useChat"
 import CommandBar from "./CommandBar.vue"
 
 defineProps<{
@@ -17,6 +19,17 @@ defineProps<{
 const emit = defineEmits<{ "focus-handled": [] }>()
 
 const open = defineModel<boolean>("open", { required: true })
+
+// The queue keeps moving while the panel is collapsed, so the rail shows what
+// waits and whether the chat needs the user.
+const { queue, failedTurn, pendingAsk, hasPendingRequest, isProcessing } = useChat()
+const needsAttention = computed(() => failedTurn.value !== null || pendingAsk.value !== null
+  || (hasPendingRequest.value && !isProcessing.value))
+const railLabel = computed(() => [
+  "Expand AI chat panel",
+  needsAttention.value ? "needs your reply" : "",
+  queue.value.length > 0 ? `${queue.value.length} queued` : "",
+].filter(Boolean).join(", "))
 
 function toggle(): void {
   open.value = !open.value
@@ -58,12 +71,13 @@ function toggle(): void {
       type="button"
       class="chat-sidebar-toggle chat-sidebar-toggle-rail"
       data-testid="chat-sidebar-toggle"
-      aria-label="Expand AI chat panel"
+      :aria-label="railLabel"
       aria-controls="chat-sidebar-body"
       :aria-expanded="open"
       @click="toggle"
     >
       ‹
+      <span v-if="needsAttention || queue.length > 0" class="chat-rail-badge" data-testid="chat-rail-badge" aria-hidden="true">{{ needsAttention ? "!" : queue.length }}</span>
     </button>
   </aside>
 </template>
@@ -90,6 +104,12 @@ function toggle(): void {
   align-items: center;
   justify-content: flex-start;
   padding-top: 8px;
+}
+
+.chat-rail-badge {
+  display: block;
+  font-size: 13px;
+  color: var(--text-primary);
 }
 
 .chat-sidebar-header {

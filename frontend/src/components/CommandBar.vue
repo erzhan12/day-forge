@@ -14,7 +14,7 @@
 // viewports preserves the thread.
 //
 // Keyboard (both variants):
-//   * Enter sends the turn
+//   * Enter sends the turn, or queues it while the chat cannot take it
 //   * Shift+Enter inserts a newline
 //   * Escape clears the input
 //   * `/` (when focus is outside form fields) moves focus into the textarea
@@ -28,6 +28,9 @@ import { useChatSuggestions } from "../composables/useChatSuggestions"
 import { layoutForTheme } from "../utils/layoutProfile"
 import ChatResultChip from "./ChatResultChip.vue"
 import BottomSheet from "./BottomSheet.vue"
+import DeleteConfirmationDialog from "./DeleteConfirmationDialog.vue"
+import { useScheduleRevision } from "../composables/useScheduleRevision"
+import { queuedDiscardMessage } from "../utils/chatQueue"
 import { useVisualViewportInset } from "../composables/useVisualViewportInset"
 
 type Variant = "dock" | "sidebar"
@@ -60,7 +63,15 @@ const {
   draftInput,
   setActiveDate,
   clearThread,
-  submitTurn,
+  submitInput,
+  queue,
+  failedTurn,
+  draftPredatesAsk,
+  removeQueued,
+  setQueueFrozen,
+  retryFailed,
+  skipFailed,
+  startNewChat,
   recoverPending,
   hasPendingRequest,
   pendingRequestText,
@@ -76,9 +87,51 @@ watch(
 )
 
 const scheduleDisabled = inject(ScheduleDisabledKey, null)
-const inputDisabled = computed(
+// Controls that start a request themselves.
+const actionDisabled = computed(
   () => isProcessing.value || Boolean(hasPendingRequest?.value) || Boolean(scheduleDisabled?.value),
 )
+// The composer stays usable in flight, because new text joins the queue. The
+// stored request and the busy schedule belong to that same turn then.
+const inputDisabled = computed(() => !isProcessing.value && actionDisabled.value)
+
+const revision = useScheduleRevision()
+const resyncing = ref(false)
+const showResync = computed(() => Boolean(revision?.stalled.value))
+async function reloadSchedule(): Promise<void> {
+  if (resyncing.value) return
+  resyncing.value = true
+  try { await revision?.resync() } finally { resyncing.value = false }
+}
+
+const queueFull = ref(false)
+watch(() => queue.value.length, () => { queueFull.value = false })
+const queueHint = computed(() => {
+  if (queueFull.value) {
+    if (failedTurn.value) return "Queue is full. Resolve the failed message or remove a queued one."
+    if (pendingAsk.value) return "Queue is full. Answer the question or remove a queued message."
+    return "Queue is full — wait for the current item."
+  }
+  if (pendingAsk.value && draftPredatesAsk.value) return "This text will be queued. Clear the field to answer the question."
+  return ""
+})
+
+const confirmingClear = ref(false)
+function requestClear(): void {
+  if (queue.value.length === 0) return clearThread()
+  confirmingClear.value = true
+  setQueueFrozen(true)
+}
+function cancelClear(): void {
+  confirmingClear.value = false
+  setQueueFrozen(false)
+}
+function confirmClear(): void {
+  confirmingClear.value = false
+  clearThread()
+}
+// A date or session reset can empty the queue while the dialog is open.
+watch(() => queue.value.length === 0, (empty) => { if (empty) confirmingClear.value = false })
 
 const confirmDescId = useId()
 const confirmingDiscard = ref(false)
@@ -141,14 +194,18 @@ const input = draftInput
 const activeTheme = useActiveTheme()
 const is4a = computed(() => layoutForTheme(activeTheme.value) === "4a")
 const suggestions = useChatSuggestions()
-watch([focused, suggestions, () => suggestions.value.length], () => { void measureChatExpand() })
+watch([focused, suggestions, () => suggestions.value.length, () => queue.value.length], () => { void measureChatExpand() })
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const statusEl = ref<HTMLElement | null>(null)
 const statusText = computed(() =>
-  isProcessing.value ? "AI request in progress."
-    : hasPendingRequest?.value ? "A previous AI request needs recovery."
-      : scheduleDisabled?.value ? "The schedule is busy."
-        : "")
+  [
+    isProcessing.value ? "AI request in progress."
+      : hasPendingRequest?.value ? "A previous AI request needs recovery."
+        : failedTurn.value ? "The last message failed."
+          : scheduleDisabled?.value ? "The schedule is busy."
+            : "",
+    queue.value.length > 0 ? `${queue.value.length} queued.` : "",
+  ].filter(Boolean).join(" "))
 
 // "Plan with AI" (feature 0106): focus the input, or the status region when
 // the input is disabled. Read on mount too, because the request can mount a
@@ -242,21 +299,13 @@ async function handleSubmit(): Promise<void> {
   if (inputDisabled.value) return
   const text = input.value.trim()
   if (!text) return
+  const outcome = submitInput(text, props.pushUndo)
+  queueFull.value = outcome === "full"
+  if (outcome !== "sent" && outcome !== "queued") return
   input.value = ""
   // Reset autogrow after clearing.
   await Promise.resolve()
   autosize()
-  try {
-    await submitTurn(text, props.pushUndo)
-  } catch (err) {
-    // Errors land inside the thread as a synthetic assistant message —
-    // the catch here only matters if `submitTurn` rejects synchronously
-    // (e.g. activeDate not set), which Schedule.vue's setActiveDate call
-    // makes unreachable in production. Log so a future regression in the
-    // Schedule.vue watcher surfaces in the dev console rather than
-    // silently dropping the user's input.
-    console.error("CommandBar: submitTurn rejected synchronously:", err)
-  }
 }
 
 function handleKeydown(e: KeyboardEvent): void {
@@ -274,13 +323,14 @@ function handleKeydown(e: KeyboardEvent): void {
 
 function handleInput(): void {
   if (lastError.value) lastError.value = null
+  queueFull.value = false
   autosize()
 }
 
-async function submitSuggestion(text: string): Promise<void> {
+// A chip is a complete command, never an answer, and leaves the draft alone.
+function submitSuggestion(text: string): void {
   if (inputDisabled.value) return
-  input.value = text
-  await handleSubmit()
+  queueFull.value = submitInput(text, props.pushUndo, { command: true }) === "full"
 }
 
 function handleGlobalKeydown(e: KeyboardEvent): void {
@@ -317,6 +367,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (confirmingClear.value) setQueueFrozen(false)
   sizeObserver?.disconnect()
   document.removeEventListener("keydown", handleGlobalKeydown)
   document.removeEventListener("visibilitychange", syncPlaceholderRotation)
@@ -363,13 +414,25 @@ onUnmounted(() => {
       :style="{ height: focused ? expandedHeight : '0px' }"
     >
       <div v-if="focused" ref="expandedEl" class="chat-expanded" @focusout="onExpandedFocusOut">
+      <ul v-if="queue.length > 0" class="queue" aria-label="Queued messages" data-testid="chat-queue">
+        <li v-for="item in queue" :key="item.id" class="queue-item">
+          <span class="queue-text">{{ item.text }}</span>
+          <button
+            type="button"
+            class="queue-remove"
+            :aria-label="`Remove queued message: ${item.text}`"
+            @pointerdown="mobile && $event.preventDefault()"
+            @click="removeQueued(item.id)"
+          >×</button>
+        </li>
+      </ul>
       <ChatResultChip
         v-if="is4a && suggestions.length > 0"
         show-suggestions
         mobile
         :suggestions="suggestions"
         :disabled="inputDisabled"
-        @suggestion="(text: string) => void submitSuggestion(text)"
+        @suggestion="(text: string) => submitSuggestion(text)"
       />
       </div>
     </div>
@@ -378,8 +441,41 @@ onUnmounted(() => {
       show-suggestions
       :suggestions="suggestions"
       :disabled="inputDisabled"
-      @suggestion="(text: string) => void submitSuggestion(text)"
+      @suggestion="(text: string) => submitSuggestion(text)"
     />
+    <ul v-if="!mobile && queue.length > 0" class="queue" aria-label="Queued messages" data-testid="chat-queue">
+      <li v-for="item in queue" :key="item.id" class="queue-item">
+        <span class="queue-text">{{ item.text }}</span>
+        <button
+          type="button"
+          class="queue-remove"
+          :aria-label="`Remove queued message: ${item.text}`"
+          @pointerdown="mobile && $event.preventDefault()"
+          @click="removeQueued(item.id)"
+        >×</button>
+      </li>
+    </ul>
+    <p v-if="mobile && !focused && queue.length > 0" class="queue-count" data-testid="chat-queue-count">+{{ queue.length }} queued</p>
+    <div v-if="failedTurn && !isProcessing" class="queue-paused" data-testid="chat-failed-turn">
+      <p>{{ failedTurn.kind === "limit" ? "The chat is too long to continue." : "Message failed." }} <span class="failed-text">{{ failedTurn.text }}</span></p>
+      <button
+        v-if="failedTurn.kind === 'limit'"
+        type="button"
+        class="recover-btn"
+        data-testid="chat-new-thread"
+        title="Clear the history, keep the queue, and send this message again."
+        :disabled="actionDisabled"
+        @click="startNewChat(props.pushUndo)"
+      >New chat</button>
+      <template v-else>
+        <button type="button" class="recover-btn" data-testid="chat-retry" :disabled="actionDisabled" @click="retryFailed(props.pushUndo)">Retry</button>
+        <button v-if="queue.length > 0" type="button" class="recover-btn" data-testid="chat-skip" :disabled="actionDisabled" @click="skipFailed">Skip</button>
+      </template>
+    </div>
+    <div v-if="showResync" class="queue-paused" data-testid="chat-resync">
+      <p>The schedule could not be refreshed, so changes are locked.</p>
+      <button type="button" class="recover-btn" :disabled="resyncing" @click="reloadSchedule">Reload schedule</button>
+    </div>
     <p v-if="hasPendingRequest && !isProcessing" class="recovery-request">Previous request: {{ pendingRequestText }}</p>
     <button
       v-if="hasPendingRequest && !isProcessing"
@@ -408,7 +504,7 @@ onUnmounted(() => {
       type="button"
       class="recover-btn"
       data-testid="chat-cancel-intent"
-      :disabled="inputDisabled"
+      :disabled="actionDisabled"
       @click="cancelPendingIntent(props.pushUndo)"
     >Cancel clarification</button>
     <p
@@ -418,6 +514,7 @@ onUnmounted(() => {
       tabindex="-1"
       data-testid="chat-status"
     >{{ statusText }}</p>
+    <p v-if="queueHint" class="queue-hint" data-testid="chat-queue-hint">{{ queueHint }}</p>
     <form class="command-row" @submit.prevent="handleSubmit">
       <button
         v-if="mobile"
@@ -466,7 +563,7 @@ onUnmounted(() => {
         :disabled="!isProcessing && (Boolean(scheduleDisabled) || Boolean(hasPendingRequest))"
         title="Clear thread"
         data-testid="chat-clear"
-        @click="clearThread"
+        @click="requestClear"
       >
         clear
       </button>
@@ -497,6 +594,14 @@ onUnmounted(() => {
     >
       {{ lastError }}
     </div>
+    <DeleteConfirmationDialog
+      v-if="confirmingClear"
+      heading="Clear the chat?"
+      :message="queuedDiscardMessage(queue.length)"
+      confirm-label="Clear"
+      @confirm="confirmClear"
+      @cancel="cancelClear"
+    />
     <BottomSheet
       v-if="mobile && infoOpen"
       title="AI privacy"
@@ -523,6 +628,76 @@ onUnmounted(() => {
   background: var(--bg-panel);
   color: var(--text-primary);
   cursor: pointer;
+}
+
+.queue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-height: 120px;
+  margin: 0 0 6px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.variant-dock .queue,
+.variant-dock .queue-paused,
+.variant-dock .queue-hint {
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.queue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 85%;
+  padding: 2px 2px 2px 8px;
+  border: 1px dashed var(--text-muted);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.queue-text {
+  min-width: 0;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.queue-remove {
+  flex: 0 0 auto;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.queue-count,
+.queue-hint,
+.queue-paused {
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.queue-paused p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.queue-paused .recover-btn + .recover-btn {
+  margin-left: 6px;
+}
+
+.failed-text {
+  font-style: italic;
 }
 
 .discard-confirm {
@@ -832,6 +1007,10 @@ html[data-theme="dark_4a"] .bubble,
 html[data-theme="dark_4a"] .clear-btn,
 html[data-theme="dark_4a"] .error-row,
 html[data-theme="dark_4a"] .recovery-request,
+html[data-theme="dark_4a"] .queue-item,
+html[data-theme="dark_4a"] .queue-count,
+html[data-theme="dark_4a"] .queue-hint,
+html[data-theme="dark_4a"] .queue-paused,
 html[data-theme="dark_4a"] .discard-confirm {
   font-size: 13px;
 }
@@ -935,10 +1114,22 @@ html[data-theme="dark_4a"] .discard-confirm {
 
   html[data-theme="dark_4a"] .command-bar--mobile .error-row,
   html[data-theme="dark_4a"] .command-bar--mobile .recovery-request,
+  html[data-theme="dark_4a"] .command-bar--mobile .queue-count,
+  html[data-theme="dark_4a"] .command-bar--mobile .queue-hint,
+  html[data-theme="dark_4a"] .command-bar--mobile .queue-paused,
   html[data-theme="dark_4a"] .command-bar--mobile .discard-confirm {
     max-width: none;
     margin: 0;
     padding: 8px 16px;
+  }
+
+  html[data-theme="dark_4a"] .command-bar--mobile .queue-remove {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  html[data-theme="dark_4a"] .command-bar--mobile .queue-item {
+    align-items: center;
   }
 
   html[data-theme="dark_4a"] .command-bar--mobile .spinner {

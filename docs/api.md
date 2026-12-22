@@ -128,6 +128,8 @@ Provider turns require the resolved provider API key (`LLM_API_KEY` for OpenRout
 
 Assistant asks may also include `applied_add_block_ids`, a list of positive plain-integer block IDs (maximum 100). It identifies adds accepted in that partial turn for replay handling; it is not a server-owned authorization claim.
 
+When the transcript as a whole is too long (`LLM_CHAT_MAX_TURNS` or `LLM_CHAT_MAX_TOTAL_CHARS`), the `400` also carries `code: "chat_transcript_limit"`. Retrying cannot succeed; the client offers a new thread. Other validation errors carry no `code`.
+
 Malformed `messages` (including non-object JSON roots) return `400` **before** `Schedule.get_or_create` and **before** the rate-limit counter is consumed. Prompt time and untimed-add placement use the user's persisted schedule `time_zone`; legacy `client_tz` fields are ignored.
 
 **Durable request contract**
