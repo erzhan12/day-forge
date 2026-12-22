@@ -24,5 +24,8 @@ describe("undoNotice (feature 0113)", () => {
     expect(undoNotice(true, "drag", 'Moved "Gym" to 11:00')).toEqual({
       description: "Block moved", type: "drag", silent: false,
     })
+    expect(undoNotice(true, "edit", 'Edited "Gym"')).toEqual({
+      description: "Block updated", type: "edit", silent: false,
+    })
   })
 })

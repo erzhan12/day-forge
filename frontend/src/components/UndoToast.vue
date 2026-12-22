@@ -180,6 +180,9 @@ onMounted(() => { void nextTick(restartProgress) })
   html[data-theme="dark_4a"] .undo-toast.undo-toast--mobile {
     --toast-duration: 5s;
     touch-action: none;
+    /* Above the header and FAB, below the sheets (60): a toast from the last
+     * edit must not cover the fields of the sheet opened next (0127). */
+    z-index: 50;
     left: 16px;
     right: calc(16px + 56px + 16px);
     bottom: calc(var(--chat-dock-height, calc(52px + var(--safe-bottom))) + 16px + 56px + 16px);

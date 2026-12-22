@@ -340,13 +340,15 @@ describe("TimelineMobile (feature 0113)", () => {
     vi.useRealTimers()
   })
 
-  it("opens the title-only edit sheet on a tap of the row, not of its controls", async () => {
+  it("opens the edit sheet on a tap of the row, not of its controls", async () => {
     const w = mountList([block(7, "Gym", "10:00", "11:00")])
     await w.get(".title").trigger("click")
     expect(w.find(".title-input").exists()).toBe(false)
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(true)
     expect((w.get('[data-testid="edit-block-title"]').element as HTMLInputElement).value).toBe("Gym")
-    expect(w.findAll('[data-testid="edit-block-form"] input')).toHaveLength(1)
+    expect((w.get('[data-testid="edit-block-start"]').element as HTMLInputElement).value).toBe("10:00")
+    expect((w.get('[data-testid="edit-block-end"]').element as HTMLInputElement).value).toBe("11:00")
+    expect((w.get('[data-testid="edit-block-category"]').element as HTMLSelectElement).value).toBe("work")
     await w.get('[data-testid="edit-block-cancel"]').trigger("click")
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(false)
 
@@ -364,7 +366,7 @@ describe("TimelineMobile (feature 0113)", () => {
     await w.get('[data-testid="edit-block-form"]').trigger("submit")
     await flushPromises()
     expect(mockUpdateBlock).toHaveBeenCalledWith(7, { title: "Gym time" })
-    expect(pushUndo).toHaveBeenCalledWith(expect.objectContaining({ type: "edit", silent: true }))
+    expect(pushUndo).toHaveBeenCalledWith(expect.objectContaining({ type: "edit", silent: false, description: "Block updated" }))
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(false)
   })
 
@@ -387,7 +389,7 @@ describe("TimelineMobile (feature 0113)", () => {
     await w.get('[data-testid="edit-block-title"]').setValue("Run")
     await w.get('[data-testid="edit-block-form"]').trigger("submit")
     await flushPromises()
-    expect(w.get('[role="alert"]').text()).toBe("Failed to update title")
+    expect(w.get('[role="alert"]').text()).toBe("Failed to update block")
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(true)
     expect(pushUndo).not.toHaveBeenCalled()
   })
@@ -400,3 +402,107 @@ describe("TimelineMobile (feature 0113)", () => {
   })
 })
 
+describe("edit sheet time and category (feature 0127)", () => {
+  const field = (w: ReturnType<typeof mountList>, name: string) => w.get(`[data-testid="edit-block-${name}"]`)
+  const value = (w: ReturnType<typeof mountList>, name: string) => (field(w, name).element as HTMLInputElement).value
+
+  async function openSheet(blocks: TimeBlock[]) {
+    const w = mountList(blocks)
+    await w.get(".title").trigger("click")
+    return w
+  }
+  async function submit(w: ReturnType<typeof mountList>) {
+    await field(w, "form").trigger("submit")
+    await flushPromises()
+  }
+
+  it("moves End with Start and saves times and category in one write", async () => {
+    mockUpdateBlock.mockResolvedValue(acceptedMutation([block(7, "Gym", "10:00", "11:30")], DATE, 2))
+    const w = await openSheet([block(7, "Gym", "10:00", "11:30")])
+    await field(w, "start").setValue("14:00")
+    expect(value(w, "end")).toBe("15:30")
+    await field(w, "category").setValue("health")
+    await submit(w)
+    expect(mockUpdateBlock).toHaveBeenCalledTimes(1)
+    expect(mockUpdateBlock).toHaveBeenCalledWith(7, { start_time: "14:00", end_time: "15:30", category: "health" })
+    expect(pushUndo).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(false)
+  })
+
+  it("changes End alone and keeps the new length for the next Start change", async () => {
+    const w = await openSheet([block(7, "Gym", "10:00", "11:00")])
+    await field(w, "end").setValue("10:20")
+    expect(value(w, "start")).toBe("10:00")
+    await field(w, "start").setValue("12:00")
+    expect(value(w, "end")).toBe("12:20")
+  })
+
+  it("keeps the length when Start passes through a late hour", async () => {
+    const w = await openSheet([block(7, "Gym", "10:00", "11:30")])
+    await field(w, "start").setValue("23:30")
+    expect(value(w, "end")).toBe("23:55")
+    await field(w, "start").setValue("12:00")
+    expect(value(w, "end")).toBe("13:30")
+  })
+
+  it("rounds an imported length up to the grid, and restores it when Start goes back", async () => {
+    const w = await openSheet([block(7, "Call", "10:07", "10:33")])
+    await field(w, "start").setValue("11:00")
+    expect(value(w, "end")).toBe("11:30")
+    await field(w, "start").setValue("10:07")
+    expect(value(w, "end")).toBe("10:33")
+  })
+
+  it("keeps the sheet open with the server's reason on an overlap", async () => {
+    mockUpdateBlock.mockResolvedValue({
+      ok: false, status: 400, errors: { time: "This block overlaps with an existing block." },
+    })
+    const w = await openSheet([block(7, "Gym", "10:00", "11:00")])
+    await field(w, "end").setValue("12:00")
+    await submit(w)
+    expect(w.get('[role="alert"]').text()).toBe("This block overlaps with an existing block.")
+    expect(value(w, "end")).toBe("12:00")
+    expect(pushUndo).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["start", "", "Set both start and end times."],
+    ["end", "09:00", "End time must be after start time."],
+    ["end", "11:03", "Times must be in 5-minute steps."],
+    ["end", "22:30", "Your day runs 05:00–22:00. Choose times inside it."],
+    ["start", "04:30", "Your day runs 05:00–22:00. Choose times inside it."],
+  ])("explains a bad time before any write: %s = %s", async (name, time, message) => {
+    const w = await openSheet([block(7, "Gym", "10:00", "11:00")])
+    await field(w, name).setValue(time)
+    await submit(w)
+    expect(w.get('[role="alert"]').text()).toBe(message)
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
+  })
+
+  it("does not write back times that changed under the open sheet", async () => {
+    mockUpdateBlock.mockResolvedValue(acceptedMutation([], DATE, 2))
+    const w = await openSheet([block(7, "Gym", "10:00", "11:00")])
+    await w.setProps({ blocks: [block(7, "Gym", "12:00", "13:00")] })
+    await field(w, "category").setValue("personal")
+    await submit(w)
+    expect(mockUpdateBlock).toHaveBeenCalledWith(7, { category: "personal" })
+  })
+
+  it("renames an imported off-grid block outside the window", async () => {
+    mockUpdateBlock.mockResolvedValue(acceptedMutation([], DATE, 2))
+    const w = await openSheet([block(7, "Call", "21:47", "22:13")])
+    expect((field(w, "form").element as HTMLFormElement).noValidate).toBe(true)
+    await field(w, "title").setValue("Late call")
+    await submit(w)
+    expect(mockUpdateBlock).toHaveBeenCalledWith(7, { title: "Late call" })
+  })
+
+  it("does not drop other edits when the title is blank", async () => {
+    const w = await openSheet([block(7, "Gym", "10:00", "11:00")])
+    await field(w, "title").setValue(" ")
+    await field(w, "category").setValue("personal")
+    await submit(w)
+    expect(w.get('[role="alert"]').text()).toBe("Title cannot be empty.")
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
+  })
+})

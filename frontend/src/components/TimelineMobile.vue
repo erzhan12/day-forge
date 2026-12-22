@@ -182,6 +182,7 @@ const mobileDrag = useMobileListDrag(
         :block="item.row.block"
         :date="date"
         :categories="categories"
+        :window="window"
         :now-minutes="nowMinutes ?? null"
         :now="current && current.id === item.row.block.id ? current : null"
         :dragging="mobileDrag.dragBlockId.value === item.row.block.id"

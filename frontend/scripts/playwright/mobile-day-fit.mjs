@@ -8,8 +8,8 @@
 //     right and 16 px above the dock;
 //   - FAB -> add sheet -> Save adds a block and shows `Block added`, which
 //     disappears after about 5 s; × shows `Block deleted` and its Undo
-//     restores the block; a row tap opens the title-only edit sheet and the
-//     rename lands in the list;
+//     restores the block; a row tap opens the edit sheet: a rename,
+//     a move and an overlap error are checked;
 //   - a focused chat field hides the FAB, shows the chips and adds no privacy
 //     line; ⓘ opens the full text; the gear menu opens.
 // Screenshots go to SCREENSHOT_DIR (default /workspace/pr8-screens).
@@ -158,6 +158,29 @@ try {
     await page.locator('[data-testid="edit-block-save"]').tap()
     await page.waitForSelector('[data-testid="edit-block-form"]', { state: "detached", timeout: ELEMENT_TIMEOUT_MS })
     check((await rowTitles()).includes("Gym time"), where("rename missing from the list"))
+    await page.locator('[data-testid="undo-toast"]', { hasText: "Block updated" })
+      .waitFor({ timeout: ELEMENT_TIMEOUT_MS }).catch(() => fail(where("no Block updated toast after a rename")))
+
+    // Edit sheet times and category (feature 0127): overlap is refused, a free slot is saved.
+    await page.locator('[data-testid="mobile-block-row"] .title', { hasText: "Gym time" }).tap()
+    await page.locator('[data-testid="edit-block-start"]').fill("14:30")
+    check(await page.locator('[data-testid="edit-block-end"]').inputValue() === "15:30", where("End did not follow Start"))
+    await page.locator('[data-testid="edit-block-save"]').tap()
+    await page.locator('[data-testid="edit-block-form"] [role="alert"]', { hasText: "overlaps" })
+      .waitFor({ timeout: ELEMENT_TIMEOUT_MS }).catch(() => fail(where("no overlap error in the edit sheet")))
+    check(await overflow() <= 0, where("page scrolls sideways with the edit sheet open"))
+    check(await page.locator('[data-testid="edit-block-end"]').evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    }), where("the Undo toast covers the edit sheet"))
+    await shot("5b-edit-overlap")
+    await page.locator('[data-testid="edit-block-start"]').fill("17:00")
+    await page.locator('[data-testid="edit-block-category"]').selectOption("personal")
+    await page.locator('[data-testid="edit-block-save"]').tap()
+    await page.waitForSelector('[data-testid="edit-block-form"]', { state: "detached", timeout: ELEMENT_TIMEOUT_MS })
+    check((await page.locator('[data-testid="mobile-block-row"]', { hasText: "Gym time" }).textContent())?.includes("17:00"),
+      where("the moved block does not show 17:00"))
+    await shot("5c-edit-saved")
 
     // Chat focus: FAB hidden, chips shown, no privacy line, no sideways scroll.
     await page.locator('[data-testid="chat-input"]').tap()
