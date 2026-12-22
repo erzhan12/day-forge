@@ -2,7 +2,7 @@
 // owner or ending its session clears the transcript, input, and request tokens.
 // UI cancellation drops a reply; the mutation owner still settles its write.
 
-import { computed, effectScope, ref, watch, type Ref } from "vue"
+import { computed, effectScope, ref, watch, type EffectScope, type Ref } from "vue"
 import type { TimeBlock, UndoAction } from "../types"
 import {
   isScheduleChangedConflict,
@@ -78,14 +78,17 @@ interface ChatState {
   /** Held while a dialog asks whether to discard the queue. */
   queueFrozen: Ref<boolean>
   userId?: number
+  scope: EffectScope
   unsubscribe?: () => void
 }
 
 function createChatState(): ChatState {
   const draftInput = ref("")
   const draftPredatesAsk = ref(false)
-  // Detached: the state outlives whichever component first asked for it.
-  effectScope(true).run(() => watch(draftInput, (text) => {
+  // Detached: the state outlives whichever component first asked for it,
+  // and stops when the schedule owner disposes.
+  const scope = effectScope(true)
+  scope.run(() => watch(draftInput, (text) => {
     if (!text.trim()) draftPredatesAsk.value = false
   }, { flush: "sync" }))
   return {
@@ -94,6 +97,7 @@ function createChatState(): ChatState {
     pendingAsk: ref<string | null>(null), apiHealthy: ref(true),
     draftInput, latestRequestId: 0, pendingRequest: ref(null), pendingIntent: ref(null),
     queue: ref([]), nextQueueId: 1, failedTurn: ref(null), draftPredatesAsk, queueFrozen: ref(false),
+    scope,
   }
 }
 
@@ -113,6 +117,7 @@ function stateFor(owner?: ScheduleRevisionState): ChatState {
       else clearSessionState(state!)
       state!.pendingRequest.value = null
       if (reason === "dispose") {
+        state!.scope.stop()
         state!.unsubscribe?.()
         state!.unsubscribe = undefined
         ownerStates.delete(owner)
@@ -658,7 +663,9 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
 // Test-only reset for direct composable tests that construct many owners.
 export function _resetChatStateForTests(): void {
   clearSessionState(lastAccessedState)
+  lastAccessedState.scope.stop()
   lastAccessedState.unsubscribe?.()
+  if (standaloneState !== lastAccessedState) standaloneState.scope.stop()
   ownerStates = new WeakMap()
   standaloneState = createChatState()
   lastAccessedState = standaloneState

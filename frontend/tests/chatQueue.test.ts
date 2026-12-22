@@ -428,4 +428,20 @@ describe("discarding the queue", () => {
     await nextTick()
     expect(unload()).toBe(false)
   })
+
+  it("stops the detached draft watcher when the schedule owner disposes", () => {
+    const { chat } = mountPage()
+    chat.draftInput.value = "draft"
+    chat.draftPredatesAsk.value = true
+    chat.draftInput.value = ""
+    expect(chat.draftPredatesAsk.value).toBe(false)
+
+    wrapper!.unmount()
+    wrapper = null
+
+    chat.draftInput.value = "draft"
+    chat.draftPredatesAsk.value = true
+    chat.draftInput.value = ""
+    expect(chat.draftPredatesAsk.value).toBe(true)
+  })
 })
