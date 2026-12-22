@@ -39,6 +39,12 @@ Tests: backend/tests/test_ai_views_chat.py::TestValidation::test_per_message_cap
 
 Tests: backend/tests/test_ai_views_chat.py::TestValidation::test_invalid_body_does_not_create_schedule, backend/tests/test_ai_views_chat.py::TestValidation::test_validation_failures_do_not_consume_rate_limit
 
+#### Scenario: Transcript limit code
+- **WHEN** the transcript exceeds `LLM_CHAT_MAX_TURNS` or `LLM_CHAT_MAX_TOTAL_CHARS`
+- **THEN** the 400 also carries `code: "chat_transcript_limit"`; other validation errors carry no code
+
+Tests: backend/tests/test_ai_views_chat.py::TestValidation::test_max_turns_cap, backend/tests/test_ai_views_chat.py::TestValidation::test_only_whole_transcript_limits_carry_the_limit_code
+
 ### Requirement: Assistant turn markers
 The system SHALL accept the optional `is_ask` and `is_error` booleans and the `applied_add_block_ids` list only on assistant turns, and SHALL reject other placements or types with 400. The markers are hints for the replay and relative-add guards, not an authorization boundary.
 Enforced: backend/ai/views.py::_validate_chat_messages
