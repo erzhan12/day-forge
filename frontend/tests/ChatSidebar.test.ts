@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mount, VueWrapper } from "@vue/test-utils"
-import { ref } from "vue"
+import { nextTick, ref } from "vue"
 import { clearLocalStorage } from "./helpers/storage"
 
 const setActiveDate = vi.fn()
@@ -15,6 +15,9 @@ const lastError = ref<string | null>(null)
 const pendingAsk = ref<string | null>(null)
 const apiHealthy = ref(true)
 const draftInput = ref("")
+const queue = ref<{ id: number; text: string }[]>([])
+const failedTurn = ref<{ text: string; intentAction: string; kind: string } | null>(null)
+const hasPendingRequest = ref(false)
 const messages = ref<
   Array<{
     role: "user" | "assistant"
@@ -33,6 +36,10 @@ vi.mock("../src/composables/useChat", () => ({
     pendingAsk,
     apiHealthy,
     draftInput,
+    queue,
+    failedTurn,
+    hasPendingRequest,
+    draftPredatesAsk: ref(false),
     setActiveDate,
     clearThread,
     submitTurn,
@@ -51,6 +58,9 @@ beforeEach(() => {
   apiHealthy.value = true
   draftInput.value = ""
   messages.value = []
+  queue.value = []
+  failedTurn.value = null
+  hasPendingRequest.value = false
 })
 
 afterEach(() => {
@@ -162,5 +172,20 @@ describe("ChatSidebar — toggle behavior", () => {
     const ta = wrapper.find("textarea.command-input")
       .element as HTMLTextAreaElement
     expect(ta.value).toBe("plan tomorrow")
+  })
+})
+
+describe("ChatSidebar — collapsed rail marker (feature 0126)", () => {
+  it("shows the queue length, then a marker when the chat needs the user", async () => {
+    wrapper = mountSidebar(false)
+    expect(wrapper.find('[data-testid="chat-rail-badge"]').exists()).toBe(false)
+    queue.value = [{ id: 1, text: "gym" }, { id: 2, text: "call mom" }]
+    await nextTick()
+    expect(wrapper.get('[data-testid="chat-rail-badge"]').text()).toBe("2")
+    pendingAsk.value = "When?"
+    await nextTick()
+    expect(wrapper.get('[data-testid="chat-rail-badge"]').text()).toBe("!")
+    expect(wrapper.get('[data-testid="chat-sidebar-toggle"]').attributes("aria-label"))
+      .toBe("Expand AI chat panel, needs your reply, 2 queued")
   })
 })

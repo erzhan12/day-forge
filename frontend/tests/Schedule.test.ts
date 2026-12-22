@@ -24,7 +24,7 @@ import { defineComponent, h, nextTick, reactive, ref, type Ref } from "vue"
 // --- mocks ---------------------------------------------------------------
 
 vi.mock("@inertiajs/vue3", () => ({
-  router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn() },
+  router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn(), on: () => () => {} },
   Link: { name: "Link", template: "<a><slot /></a>" },
   usePage: () => ({ props: {} }),
 }))
@@ -1415,12 +1415,13 @@ describe("Schedule.vue Dark 4a empty day and header (0106)", () => {
     const { useChat } = await import("../src/composables/useChat")
     const w = mountDay({ realChat: true })
     await flushPromises()
-    useChat(revisionOwner).isProcessing.value = true
+    // A write elsewhere on the page blocks the field; a chat turn does not.
+    const capture = revisionOwner.begin(useChat(revisionOwner).activeDate.value!)!
     await flushPromises()
     await w.get('[data-testid="empty-day-plan-with-ai"]').trigger("click")
     await flushPromises()
     expect(document.activeElement).toBe(w.get('[data-testid="chat-status"]').element)
-    useChat(revisionOwner).isProcessing.value = false
+    await revisionOwner.settle(capture, { ok: false, status: 400 })
   })
 })
 

@@ -29,7 +29,7 @@ part of `make e2e` or CI.
 
 ## Shared-user smoke scripts
 
-These 22 scripts exercise Day Forge through a real browser. They are smoke
+These 23 scripts exercise Day Forge through a real browser. They are smoke
 scenarios rather than an isolated test suite: several call the configured LLM
 or Todoist account, and all use the shared `playwright` Django user.
 
@@ -106,6 +106,7 @@ than a currency estimate because the configured model can change.
 | `ai-chat-clear-cancels-inflight` | 1 | 15–45s; includes controlled delays |
 | `ai-chat-date-change-resets-thread` | 2 | 30–90s |
 | `ai-chat-privacy-hint-always-on` | 0 | 5–15s; route is stubbed |
+| `ai-chat-queue` | 0 | 10–25s; route is stubbed; pins Classic, then Dark 4a, restores the theme |
 | `ai-chat-single-turn-apply` | 1 | 15–45s |
 | `ai-chat-token-race` | 0 | 10–20s; both routes are stubbed |
 | `ai-draft-409-on-non-empty` | 0 | 5–20s; pre-seeds today's row to suppress login auto-draft |

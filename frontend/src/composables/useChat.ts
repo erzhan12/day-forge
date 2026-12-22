@@ -2,7 +2,7 @@
 // owner or ending its session clears the transcript, input, and request tokens.
 // UI cancellation drops a reply; the mutation owner still settles its write.
 
-import { computed, ref, type Ref } from "vue"
+import { computed, effectScope, ref, watch, type Ref } from "vue"
 import type { TimeBlock, UndoAction } from "../types"
 import {
   isScheduleChangedConflict,
@@ -39,6 +39,26 @@ export interface AppliedBlockResult {
   change: "added" | "changed" | "removed"
 }
 
+/** Waiting messages only; the in-flight and the failed one do not count. */
+export const MAX_QUEUED_TURNS = 5
+
+export interface QueuedTurn {
+  id: number
+  text: string
+}
+
+/** A turn with a definite failure. The queue waits until the user resolves it. */
+export interface FailedTurn {
+  text: string
+  intentAction: "continue" | "cancel"
+  /** `limit`: the transcript is full, so only a new thread can help. */
+  kind: "error" | "limit"
+}
+
+const RECOVER_FIRST_MESSAGE = "Recover the previous AI request, or discard it, before sending another turn."
+
+export type SubmitOutcome = "sent" | "queued" | "full" | "blocked"
+
 interface ChatState {
   activeDate: Ref<string | null>
   messages: Ref<ChatMessage[]>
@@ -50,16 +70,30 @@ interface ChatState {
   latestRequestId: number
   pendingRequest: Ref<PendingChatRequest | null>
   pendingIntent: Ref<{ id: string; version: number; expires_at: string; ask: string } | null>
+  queue: Ref<QueuedTurn[]>
+  nextQueueId: number
+  failedTurn: Ref<FailedTurn | null>
+  /** The draft was started before the open question, so it is not its answer. */
+  draftPredatesAsk: Ref<boolean>
+  /** Held while a dialog asks whether to discard the queue. */
+  queueFrozen: Ref<boolean>
   userId?: number
   unsubscribe?: () => void
 }
 
 function createChatState(): ChatState {
+  const draftInput = ref("")
+  const draftPredatesAsk = ref(false)
+  // Detached: the state outlives whichever component first asked for it.
+  effectScope(true).run(() => watch(draftInput, (text) => {
+    if (!text.trim()) draftPredatesAsk.value = false
+  }, { flush: "sync" }))
   return {
     activeDate: ref<string | null>(null), messages: ref<ChatMessage[]>([]),
     isProcessing: ref(false), lastError: ref<string | null>(null),
     pendingAsk: ref<string | null>(null), apiHealthy: ref(true),
-    draftInput: ref(""), latestRequestId: 0, pendingRequest: ref(null), pendingIntent: ref(null),
+    draftInput, latestRequestId: 0, pendingRequest: ref(null), pendingIntent: ref(null),
+    queue: ref([]), nextQueueId: 1, failedTurn: ref(null), draftPredatesAsk, queueFrozen: ref(false),
   }
 }
 
@@ -96,6 +130,10 @@ function clearThreadState(state: ChatState): void {
   state.pendingAsk.value = null
   state.pendingIntent.value = null
   state.lastError.value = null
+  state.queue.value = []
+  state.failedTurn.value = null
+  state.draftPredatesAsk.value = false
+  state.queueFrozen.value = false
 }
 
 function clearSessionState(state: ChatState): void {
@@ -178,6 +216,13 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
   const state = stateFor(revision)
   lastAccessedState = state
   const { activeDate, messages, isProcessing, lastError, pendingAsk, apiHealthy, draftInput } = state
+  const { queue, failedTurn, draftPredatesAsk, queueFrozen } = state
+
+  // `executeTurn` ignores a call while the writer is busy. Check this before
+  // removing a message from the queue or the thread, or the message is lost.
+  function canStart(): boolean {
+    return Boolean(revision && !revision.busy.value) && !isProcessing.value && !state.pendingRequest.value
+  }
   function setActiveDate(date: string): void {
     if (activeDate.value === date) return
     clearThread()
@@ -201,14 +246,117 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     state.pendingRequest.value = readChatRequest(state.userId, activeDate.value)
   }
 
-  async function submitTurn(text: string, pushUndo: (a: UndoAction) => void): Promise<void> {
+  /** Send one turn now and wait for it. User input goes through `submitInput`. */
+  async function submitTurn(
+    text: string, pushUndo: (a: UndoAction) => void, intentAction: "continue" | "cancel" = "continue",
+  ): Promise<void> {
     restorePending()
     if (state.pendingRequest.value) {
-      lastError.value = "Recover the previous AI request, or discard it, before sending another turn."
-      draftInput.value = text
+      lastError.value = RECOVER_FIRST_MESSAGE
       return
     }
-    await executeTurn(text, pushUndo, false)
+    await executeTurn(text, pushUndo, false, intentAction)
+  }
+
+  function start(text: string, pushUndo: (a: UndoAction) => void, intentAction: "continue" | "cancel" = "continue"): void {
+    submitTurn(text, pushUndo, intentAction).catch((err: unknown) => {
+      console.error("useChat: turn rejected:", err)
+    })
+  }
+
+  function enqueue(text: string): SubmitOutcome {
+    if (queue.value.length >= MAX_QUEUED_TURNS) return "full"
+    queue.value = [...queue.value, { id: state.nextQueueId++, text }]
+    return "queued"
+  }
+
+  /**
+   * Single entry point for user input: send now, answer the open question, or
+   * queue. `command` marks text that is never an answer (a suggestion chip).
+   * The caller keeps its text unless the outcome is `sent` or `queued`.
+   */
+  function submitInput(text: string, pushUndo: (a: UndoAction) => void, options: { command?: boolean } = {}): SubmitOutcome {
+    const trimmed = text.trim()
+    if (!trimmed) return "blocked"
+    if (isProcessing.value) return enqueue(trimmed)
+    restorePending()
+    if (state.pendingRequest.value) {
+      lastError.value = RECOVER_FIRST_MESSAGE
+      return "blocked"
+    }
+    if (failedTurn.value && (failedTurn.value.kind === "limit" || queue.value.length > 0)) return enqueue(trimmed)
+    const answers = pendingAsk.value !== null && !options.command && !draftPredatesAsk.value
+    if (!answers && (pendingAsk.value !== null || queue.value.length > 0)) return enqueue(trimmed)
+    if (!canStart()) return "blocked"
+    start(trimmed, pushUndo)
+    return "sent"
+  }
+
+  /** True when nothing in the chat holds the queue; the page also checks its writer. */
+  const queueReady = computed(() => queue.value.length > 0 && !queueFrozen.value && !isProcessing.value
+    && !state.pendingRequest.value && pendingAsk.value === null && !failedTurn.value)
+
+  /** Send the first waiting message. Taking it and starting the turn is one synchronous step. */
+  function sendNextQueued(pushUndo: (a: UndoAction) => void): void {
+    if (!queueReady.value || !canStart()) return
+    const [next, ...rest] = queue.value
+    queue.value = rest
+    start(next.text, pushUndo)
+  }
+
+  function removeQueued(id: number): void {
+    queue.value = queue.value.filter((item) => item.id !== id)
+  }
+
+  function clearQueue(): void {
+    queue.value = []
+    queueFrozen.value = false
+  }
+
+  function setQueueFrozen(frozen: boolean): void {
+    queueFrozen.value = frozen
+  }
+
+  // Every started turn forgets `failedTurn`, so while it is set the failed
+  // user message and its error bubble are the last two messages.
+  function withoutFailedPair(): ChatMessage[] {
+    return messages.value.at(-1)?.isError ? messages.value.slice(0, -2) : messages.value
+  }
+
+  function skipFailed(): void {
+    if (!failedTurn.value) return
+    // The server validates the whole transcript, so a rejected message left
+    // in the thread could make every later turn fail as well.
+    messages.value = withoutFailedPair()
+    failedTurn.value = null
+    lastError.value = null
+  }
+
+  function retryFailed(pushUndo: (a: UndoAction) => void): void {
+    const failed = failedTurn.value
+    if (!failed || !canStart()) return
+    skipFailed()
+    // Nothing is left to cancel once the server has dropped the question.
+    if (failed.intentAction === "cancel" && !state.pendingIntent.value) return
+    start(failed.text, pushUndo, failed.intentAction)
+  }
+
+  /**
+   * Leave a full transcript: empty the thread, keep the queue, and send the
+   * failed message first. A saved question stays bound, because the server
+   * holds its context and the message may be its answer.
+   */
+  function startNewChat(pushUndo: (a: UndoAction) => void): void {
+    const failed = failedTurn.value
+    if (!failed || !canStart()) return
+    messages.value = []
+    failedTurn.value = null
+    lastError.value = null
+    if (!state.pendingIntent.value) {
+      pendingAsk.value = null
+      if (failed.intentAction === "cancel") return
+    }
+    start(failed.text, pushUndo, failed.intentAction)
   }
 
   async function recoverPending(pushUndo: (a: UndoAction) => void): Promise<void> {
@@ -277,6 +425,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     const myId = ++state.latestRequestId
     isProcessing.value = true
     lastError.value = null
+    failedTurn.value = null
 
     if (!recovering) messages.value = [
       ...withoutUnansweredUserTurn(messages.value),
@@ -320,7 +469,6 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
           }
           state.userId = capture.userId
           if (!storeChatRequest(pending)) {
-            draftInput.value = trimmed
             return { ok: false, status: 400, errors: { detail: "Cannot save AI recovery state. Enable session storage before sending." } }
           }
           state.pendingRequest.value = pending
@@ -399,6 +547,8 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
         },
       ]
       pendingAsk.value = ask
+      // Set here, not from a watcher: the server may repeat the same question.
+      draftPredatesAsk.value = ask !== null && draftInput.value.trim() !== ""
 
       if (applied) registerMutationUndo(result, pushUndo, {
         description: explanation || "AI chat",
@@ -416,6 +566,11 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       return
     }
 
+    failedTurn.value = {
+      text: pending?.body.messages.at(-1)?.content ?? trimmed,
+      intentAction: pending?.body.intent_action === "cancel" ? "cancel" : "continue",
+      kind: result.code === "chat_transcript_limit" ? "limit" : "error",
+    }
     // Failure path — keep the optimistically-appended user message and
     // append a synthetic assistant bubble carrying the error so the
     // user has a record they can edit and retry against.
@@ -424,7 +579,9 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       pendingAsk.value = null
     }
     if (isScheduleChangedConflict(result)) {
+      // The question is gone with its intent; the queue must not wait for it.
       state.pendingIntent.value = null
+      pendingAsk.value = null
       apiHealthy.value = true
       lastError.value = SCHEDULE_CHANGED_RETRY_MESSAGE
       messages.value = [
@@ -480,6 +637,18 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     recoverPending,
     discardPending,
     cancelPendingIntent,
+    queue,
+    failedTurn,
+    draftPredatesAsk,
+    queueReady,
+    submitInput,
+    sendNextQueued,
+    removeQueued,
+    clearQueue,
+    setQueueFrozen,
+    retryFailed,
+    skipFailed,
+    startNewChat,
     hasPendingIntent: computed(() => state.pendingIntent.value !== null),
     hasPendingRequest: computed(() => state.pendingRequest.value !== null),
     pendingRequestText: computed(() => state.pendingRequest.value?.body.messages.at(-1)?.content ?? ""),

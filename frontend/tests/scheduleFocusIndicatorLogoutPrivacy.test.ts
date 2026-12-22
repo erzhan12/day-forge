@@ -26,7 +26,7 @@ const page = reactive<{
 })
 
 vi.mock("@inertiajs/vue3", () => ({
-  router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn() },
+  router: { reload: vi.fn(), visit: vi.fn(), post: vi.fn(), on: () => () => {} },
   Link: { name: "Link", template: "<a><slot /></a>" },
   usePage: () => page,
 }))
