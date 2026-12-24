@@ -31,6 +31,11 @@ SUFFIX = ".sqlite3"
 PARTIAL = ".partial"
 STAMP = "%Y%m%dT%H%M%SZ"
 NAME = re.compile(r"^day_forge-\d{8}T\d{6}Z\.sqlite3$")
+# Files SQLite keeps next to a database; a killed run can leave them behind.
+SIDECARS = ("-journal", "-wal", "-shm")
+PARTIAL_NAME = re.compile(
+    r"(?P<partial>day_forge-\d{8}T\d{6}Z\.sqlite3\.\d+\.partial)(-journal|-wal|-shm)?"
+)
 
 
 class BackupError(Exception):
@@ -63,7 +68,8 @@ def backup_time(path):
 def verify(path):
     """Raise BackupError unless the file is an intact Day Forge database."""
     try:
-        connection = sqlite3.connect(f"file:{Path(path)}?mode=ro", uri=True)
+        # as_uri() quotes "?", "#" and "%", which would change the target.
+        connection = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     except sqlite3.Error as exc:
         raise BackupError(f"cannot open {path}: {exc}") from exc
     try:
@@ -101,7 +107,9 @@ def create_backup(source, directory, moment=None):
             try:
                 src.backup(dst)
                 # The copy inherits WAL mode; make it one self-contained file.
-                dst.execute("PRAGMA journal_mode=DELETE")
+                mode = dst.execute("PRAGMA journal_mode=DELETE").fetchone()
+                if mode != ("delete",):
+                    raise BackupError(f"journal_mode of {partial} is {mode}, not delete")
             finally:
                 dst.close()
         finally:
@@ -118,7 +126,8 @@ def create_backup(source, directory, moment=None):
         finally:
             os.close(handle)
     except BaseException:
-        partial.unlink(missing_ok=True)
+        for suffix in ("", *SIDECARS):
+            partial.with_name(partial.name + suffix).unlink(missing_ok=True)
         raise
     return final
 
@@ -130,27 +139,47 @@ def prune(directory, keep, now=None):
     """Keep the newest ``keep`` backups; remove older ones and stale partials.
 
     A partial file younger than an hour may belong to a run still in
-    progress, so it is left alone.
+    progress, so it and its sidecars are left alone. A file that cannot be
+    removed is logged and does not stop the rest.
     """
     if keep < 1:
         raise ValueError("keep must be at least 1")
     now = now or _utcnow()
+    # Collect everything first: a sidecar's age depends on its partial file.
+    expired = list_backups(directory)[:-keep]
+    expired += [
+        path for path in sorted(Path(directory).iterdir()) if _is_stale_partial(path, now)
+    ]
     removed = []
-    backups = list_backups(directory)
-    # A manual "once" and the daemon can prune at the same time: a file the
-    # other process already removed is not an error.
-    for path in backups[:-keep]:
-        path.unlink(missing_ok=True)
-        removed.append(path)
-    for path in Path(directory).glob(f"{PREFIX}*{SUFFIX}*{PARTIAL}"):
+    for path in expired:
         try:
-            mtime = path.stat().st_mtime
-        except FileNotFoundError:
-            continue
-        if now - datetime.datetime.fromtimestamp(mtime, datetime.UTC) > STALE_PARTIAL:
+            # A manual "once" and the daemon can prune at the same time: a file
+            # the other process already removed is not an error.
             path.unlink(missing_ok=True)
+        except OSError as exc:
+            _log_prune_failure(f"{path.name}: {exc}")
+        else:
             removed.append(path)
     return removed
+
+
+def _is_stale_partial(path, now):
+    match = PARTIAL_NAME.fullmatch(path.name)
+    if match is None:
+        return False
+    # A long copy keeps writing its partial file but may touch the journal only
+    # once, so a sidecar is as old as its partial while that file exists.
+    for candidate in (path.with_name(match["partial"]), path):
+        try:
+            mtime = candidate.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        return now - datetime.datetime.fromtimestamp(mtime, datetime.UTC) > STALE_PARTIAL
+    return False
+
+
+def _log_prune_failure(message):
+    print(f"[backup] prune failed: {message}", file=sys.stderr, flush=True)
 
 
 def next_due(directory, interval, now=None):
@@ -173,12 +202,15 @@ def is_fresh(directory, interval, now=None):
 
 def run_once(config):
     path = create_backup(config.source, config.directory)
-    removed = prune(config.directory, config.keep)
-    print(
-        f"[backup] wrote {path.name} ({path.stat().st_size} bytes); "
-        f"removed {len(removed)} old file(s)",
-        flush=True,
-    )
+    print(f"[backup] wrote {path.name} ({path.stat().st_size} bytes)", flush=True)
+    # The copy is good at this point: a prune error is logged, not reported as
+    # a failed backup. Pruning runs again with the next backup.
+    try:
+        removed = prune(config.directory, config.keep)
+    except OSError as exc:
+        _log_prune_failure(exc)
+    else:
+        print(f"[backup] removed {len(removed)} old file(s)", flush=True)
     return path
 
 

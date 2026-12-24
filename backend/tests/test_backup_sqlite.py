@@ -4,6 +4,9 @@ import datetime
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -238,3 +241,176 @@ def test_cli_once_reports_an_unwritable_directory(tmp_path, capsys):
     environ = {"BACKUP_SOURCE": str(source), "BACKUP_DIR": str(blocked / "backups")}
     assert backup.main(["once"], environ) == 1
     assert "[backup] failed:" in capsys.readouterr().err
+
+
+# ---- Follow-ups from #388 ---------------------------------------------------
+
+
+def _partial_name(moment, pid=11):
+    return f"{backup.backup_name(moment)}.{pid}{backup.PARTIAL}"
+
+
+def _age(path, hours):
+    then = time.time() - hours * 3600
+    os.utime(path, (then, then))
+
+
+@pytest.mark.parametrize("error", [backup.BackupError("bad copy"), SystemExit(0)])
+def test_interrupted_backup_removes_the_partial_and_its_sidecars(tmp_path, monkeypatch, error):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+
+    def interrupt(path):
+        # SQLite removes its own files on a Python exception, so plant them.
+        for suffix in ("-journal", "-wal", "-shm"):
+            path.with_name(path.name + suffix).write_bytes(b"")
+        raise error
+
+    monkeypatch.setattr(backup, "verify", interrupt)
+    with pytest.raises(type(error)):
+        backup.create_backup(source, tmp_path / "backups")
+    assert list((tmp_path / "backups").iterdir()) == []
+
+
+def test_prune_removes_stale_sidecars_and_nothing_else(seed):
+    base = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
+    finished = _touch_backup(seed, base)
+    stale = [seed / (_partial_name(base) + suffix) for suffix in ("", "-journal", "-wal", "-shm")]
+    orphan = seed / (_partial_name(base, pid=12) + "-journal")
+    kept = [
+        seed / "day_forge-manual.sqlite3",
+        seed / (_partial_name(base) + ".keep"),
+        seed / (_partial_name(base) + "-notes"),
+        seed / f"day_forge-manual.sqlite3.11{backup.PARTIAL}",
+    ]
+    for path in [*stale, orphan, *kept]:
+        path.write_bytes(b"")
+    for path in [finished, *stale, orphan, *kept]:
+        _age(path, hours=2)
+
+    removed = backup.prune(seed, keep=1)
+
+    assert set(removed) == {*stale, orphan}
+    assert set(seed.iterdir()) == {finished, *kept}
+
+
+def test_prune_keeps_the_old_journal_of_a_running_backup(seed):
+    base = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
+    partial = seed / _partial_name(base)
+    journal = seed / (_partial_name(base) + "-journal")
+    partial.write_bytes(b"")
+    journal.write_bytes(b"")
+    # A long copy keeps writing the partial but touches the journal only once.
+    _age(journal, hours=2)
+
+    assert backup.prune(seed, keep=1) == []
+    assert partial.exists() and journal.exists()
+
+
+def test_one_undeletable_entry_does_not_stop_the_rest_or_fail_the_backup(tmp_path, capsys):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    base = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
+    stuck = directory / backup.backup_name(base)
+    stuck.mkdir()  # unlink() fails on a directory, also for root
+    old = directory / backup.backup_name(base + datetime.timedelta(days=1))
+    old.write_bytes(b"")
+    stale = directory / _partial_name(base)
+    stale.write_bytes(b"")
+    _age(stale, hours=2)
+    environ = {
+        "BACKUP_SOURCE": str(source), "BACKUP_DIR": str(directory), "BACKUP_KEEP": "1",
+    }
+
+    assert backup.main(["once"], environ) == 0
+
+    assert stuck.exists() and not old.exists() and not stale.exists()
+    captured = capsys.readouterr()
+    assert "[backup] wrote day_forge-" in captured.out
+    assert "removed 2 old file(s)" in captured.out
+    assert f"[backup] prune failed: {stuck.name}:" in captured.err
+    assert "[backup] failed:" not in captured.err
+
+
+def test_prune_error_is_not_a_failed_backup(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+    environ = {"BACKUP_SOURCE": str(source), "BACKUP_DIR": str(tmp_path / "backups")}
+
+    def refuse(directory, keep):
+        raise PermissionError("cannot list")
+
+    monkeypatch.setattr(backup, "prune", refuse)
+    assert backup.main(["once"], environ) == 0
+    captured = capsys.readouterr()
+    assert "[backup] wrote day_forge-" in captured.out
+    assert "[backup] prune failed: cannot list" in captured.err
+
+
+def test_copy_rotated_away_during_prune_is_still_a_success(tmp_path, monkeypatch):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+    environ = {"BACKUP_SOURCE": str(source), "BACKUP_DIR": str(tmp_path / "backups")}
+
+    def rotate_everything(directory, keep):
+        removed = backup.list_backups(directory)
+        for path in removed:
+            path.unlink()
+        return removed
+
+    monkeypatch.setattr(backup, "prune", rotate_everything)
+    assert backup.main(["once"], environ) == 0
+
+
+@pytest.mark.parametrize("name", ["a?b.sqlite3", "a#b.sqlite3", "a%41b.sqlite3", "a b.sqlite3"])
+def test_verify_opens_names_with_uri_characters(seed, monkeypatch, name):
+    shutil.copy(seed.parent / "seed.sqlite3", seed / name)
+    backup.verify(seed / name)
+    monkeypatch.chdir(seed)
+    backup.verify(name)
+
+
+def test_copy_that_stays_in_wal_mode_is_rejected(tmp_path, monkeypatch):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+
+    class KeepsWal(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "PRAGMA journal_mode=DELETE":
+                sql = "PRAGMA journal_mode"
+            return super().execute(sql, *args)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(
+        backup.sqlite3, "connect",
+        lambda *args, **kwargs: connect(*args, factory=KeepsWal, **kwargs),
+    )
+    with pytest.raises(backup.BackupError, match="journal_mode"):
+        backup.create_backup(source, tmp_path / "backups")
+    assert list((tmp_path / "backups").iterdir()) == []
+
+
+def test_daemon_exits_cleanly_on_sigterm(tmp_path):
+    source = tmp_path / "day_forge.db"
+    _live_database(source).close()
+    daemon = subprocess.Popen(
+        [sys.executable, backup.__file__, "daemon"],
+        env={**os.environ, "BACKUP_SOURCE": str(source), "BACKUP_DIR": str(tmp_path / "backups")},
+        stdout=subprocess.PIPE, text=True,
+    )
+    watchdog = threading.Timer(30, daemon.kill)
+    watchdog.start()
+    try:
+        for line in daemon.stdout:
+            if line.startswith("[backup] wrote"):
+                break
+        daemon.terminate()
+        assert daemon.wait() == 0
+    finally:
+        watchdog.cancel()
+        daemon.kill()
+        daemon.wait()
+        daemon.stdout.close()
+    assert len(backup.list_backups(tmp_path / "backups")) == 1
