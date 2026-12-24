@@ -743,6 +743,7 @@ def finish(context, schedule, result, build_response, reload_context, probe=None
                 question=payload["ask"],
                 items=items,
                 accepted_changes=accepted,
+                source_task=result.source_task.stored() if result.source_task else None,
                 expires_at=timezone.now() + datetime.timedelta(minutes=15),
             )
         payload["pending_intent"] = wire(row)

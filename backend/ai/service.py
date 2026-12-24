@@ -75,6 +75,7 @@ from ai.schemas import (
     validate_chat_response_envelope,
     validate_draft_response,
 )
+from ai.source_task import SourceTask
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +184,10 @@ class AIChatResult:
     # Soft explicit-time notes for each server-confirmed add, by action index,
     # so the explanation can name only the adds the planner applied (YER-233).
     confirmed_notes: tuple[tuple[str, ...], ...] = ()
+    # Feature 0130: the task item this turn adds. Set only by the view.
+    source_task: SourceTask | None = None
+    # The explanation was replaced by the server and claims the add succeeded.
+    server_explained: bool = False
 
 
 @dataclass
@@ -439,7 +444,9 @@ async def run_draft(
     )
 
 
-async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> AIChatResult:
+async def run_chat(
+    messages, schedule, blocks, rules, now, categories=None, *, source_turn=False
+) -> AIChatResult:
     """Multi-turn chat (feature 0007).
 
     ``messages`` is the FULL client-supplied transcript ordered
@@ -485,7 +492,14 @@ async def run_chat(messages, schedule, blocks, rules, now, categories=None) -> A
             content = content.replace(title, "[private block]")
         return content
 
-    provider_messages = [{**message, "content": redact(message["content"])} for message in messages]
+    # A source turn (feature 0130) holds only an item title the user chose to
+    # send. Masking it would turn "Gym bag" into "[private block] bag" beside a
+    # calendar block "Gym".
+    provider_messages = (
+        messages
+        if source_turn
+        else [{**message, "content": redact(message["content"])} for message in messages]
+    )
     prior_transcript = serialise_prior_turns(provider_messages[:-1])
     latest_user_turn = provider_messages[-1]["content"]
     # Feature 0083 Addendum D: rewrite the LLM-bound copy only, when the

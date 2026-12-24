@@ -252,6 +252,49 @@ class TimeBlock(models.Model):
             raise ValidationError("start_time must be before end_time.")
 
 
+class BlockTaskLink(models.Model):
+    """One external task item placed on one day as a block (feature 0130).
+
+    A link is live only while ``block`` names a current block of its schedule.
+    Deleting the block clears it; adding the item again reuses the row. Undo
+    gives every block a new ID, so a signed restore proof carries this row's
+    primary key (``schedules.provenance``) and restore attaches it again.
+
+    ``db_constraint=False``: ``SET_NULL`` is done by Django, so an older image
+    after a rollback would fail on the foreign key when it deletes a linked
+    block. Readers therefore treat a dangling ID as "no block".
+    """
+
+    class Provider(models.TextChoices):
+        TODOIST = "todoist", "Todoist"
+        HABITICA = "habitica", "Habitica"
+
+    schedule = models.ForeignKey(
+        Schedule, related_name="task_links", on_delete=models.CASCADE, db_constraint=False
+    )
+    block = models.OneToOneField(
+        TimeBlock,
+        related_name="task_link",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
+    provider = models.CharField(max_length=8, choices=Provider.choices)
+    external_id = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["schedule", "provider", "external_id"],
+                name="unique_schedule_task_link",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.provider}:{self.external_id} on schedule {self.schedule_id}"
+
+
 class PersonalExportToken(models.Model):
     """One revocable, read-only credential per user for the daily export API.
 

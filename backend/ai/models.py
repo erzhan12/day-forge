@@ -126,6 +126,8 @@ class PendingIntent(models.Model):
     question = models.TextField()
     items = models.JSONField(default=list)
     accepted_changes = models.JSONField(default=list)
+    # Feature 0130: {"provider", "id"} of the task item the saved add came from.
+    source_task = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
 

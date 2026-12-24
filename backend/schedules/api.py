@@ -45,8 +45,9 @@ from schedules.planning import (
     plan_commands,
     snapshot_from_blocks,
 )
-from schedules.provenance import origin_from_restore_proof
+from schedules.provenance import identity_from_restore_proof
 from schedules.serialization import serialize_block
+from schedules.task_links import live_links, reattach_links
 from schedules.window import get_schedule_window
 
 logger = logging.getLogger(__name__)
@@ -301,7 +302,8 @@ def block_detail(request, pk):
         persist_command_diff(ctx.schedule, ctx.blocks, plan.diff)
         if plan.diff.updates:
             ctx.schedule.mark_active_on_edit()
-        return serialize_block(target)
+        links = live_links(ctx.schedule, [target])
+        return serialize_block(target, link_id=links[0].pk if links else None)
 
     result = execute_schedule_mutation(request.user.pk, schedule_id, expected_revision, apply)
     return JsonResponse({**result.value, **result.snapshot})
@@ -494,15 +496,20 @@ def restore_blocks(request, date):
     def apply(ctx):
         fresh = ordered_categories(request.user)
         fresh_commands = []
+        link_ids = []
         for index, (command, proof, block_id) in enumerate(commands):
-            origin = TimeBlock.Origin.UNKNOWN
+            origin, link_id = TimeBlock.Origin.UNKNOWN, None
             if proof is not None:
-                origin = origin_from_restore_proof(proof, ctx.schedule.id, block_id, command.title)
-                if origin is None:
+                identity = identity_from_restore_proof(
+                    proof, ctx.schedule.id, block_id, command.title
+                )
+                if identity is None:
                     return JsonResponse(
                         {"errors": {"restore_proof": f"Invalid restore proof (block {index})."}},
                         status=400,
                     )
+                origin, link_id = identity
+            link_ids.append(link_id)
             fresh_commands.append(
                 CreateCommand(
                     command.title,
@@ -522,7 +529,10 @@ def restore_blocks(request, date):
             )
         except CommandError as exc:
             return _plan_error_response(exc, overlap_message="Restored blocks would overlap.")
-        persist_command_diff(ctx.schedule, ctx.blocks, plan.diff, restore=True)
+        created = persist_command_diff(ctx.schedule, ctx.blocks, plan.diff, restore=True)
+        if created:
+            # The planner keeps command order; an unchanged day creates nothing.
+            reattach_links(ctx.schedule, zip(created, link_ids, strict=True))
 
     result = execute_schedule_mutation(
         request.user.pk, None, expected_revision, apply, date=parsed_date
