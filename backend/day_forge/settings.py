@@ -82,8 +82,10 @@ DATABASES = {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": PROJECT_ROOT / "db" / "day_forge.db",
         # Seconds a writer waits for SQLite's single writer lock before
-        # "database is locked". Kept short on purpose: under ASGI, sync views
-        # share one thread, so a long wait stalls every request in the worker.
+        # "database is locked". 5 is also sqlite3's default; it is pinned here
+        # so that raising it is a deliberate change. Kept short on purpose:
+        # under ASGI, sync views share one thread, so a long wait stalls every
+        # request in the worker.
         # Transactions stay DEFERRED: reads must not reserve the writer. Writes
         # reserve it first (the schedule executor, common.db.write_transaction).
         "OPTIONS": {"timeout": 5},

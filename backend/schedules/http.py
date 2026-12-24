@@ -34,8 +34,9 @@ def swap_ordering_field(
     The user row lock serializes read-modify-write reorder operations for a
     single account, and locking the two target rows serializes the swap
     against a concurrent detail-view delete — both on databases that support
-    ``select_for_update`` (no-op on SQLite, where ``atomic()`` alone gives
-    all-or-nothing).
+    ``select_for_update``. That is a no-op on SQLite, where the writer is
+    reserved up front instead: by ``BEGIN IMMEDIATE`` when this is the
+    outermost transaction, otherwise by the caller's User lock.
     """
     with write_transaction():
         User.objects.select_for_update().get(pk=user.pk)
@@ -48,7 +49,7 @@ def swap_ordering_field(
             # delete could half-apply a swap. With it, a concurrent delete of a
             # target either blocks until the swap commits or makes this get()
             # raise DoesNotExist -> clean 404, never a half-applied swap. No-op
-            # on SQLite (whole-db write lock via atomic()).
+            # on SQLite, where the writer is already reserved (see above).
             row_a = model.objects.select_for_update().get(pk=id_a, user=user)
             row_b = model.objects.select_for_update().get(pk=id_b, user=user)
         except model.DoesNotExist:

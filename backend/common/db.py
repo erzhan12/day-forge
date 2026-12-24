@@ -27,6 +27,8 @@ def write_transaction(using=DEFAULT_DB_ALIAS):
         with transaction.atomic(using=using):
             yield
         return
+    # transaction_mode is filled from OPTIONS when the connection opens, so a
+    # fresh connection must be opened before the mode is read or replaced.
     connection.ensure_connection()
     # Django's SQLite backend issues "BEGIN <transaction_mode>" when the
     # outermost atomic() is entered; restore the configured mode right after,
