@@ -455,11 +455,35 @@ def relative_guard_add_items(actions):
     return items
 
 
+def settle_duration(item):
+    """Drop a new proposal's duration when its own interval disagrees (YER-254).
+
+    The interval is what a confirmation writes. With both kept, no reply could
+    match the item, so every "yes" would fail the scope check. Only for a newly
+    saved question: in a continuation the duration may be the user's own.
+    """
+    known = item["known_fields"]
+    interval = _interval_minutes(known)
+    if (
+        item["type"] != "add"
+        or "duration_minutes" not in known
+        or interval is None
+        or interval <= 0
+        or known["duration_minutes"] == interval
+    ):
+        return item
+    return {
+        **item,
+        "known_fields": {key: value for key, value in known.items() if key != "duration_minutes"},
+    }
+
+
 def reopen_placement(item):
     """A saved complete add awaiting confirmation, with its times reopened.
 
     Title and category stay known; the rejected interval keeps only its
-    duration. Any other item is returned unchanged.
+    duration, which wins over a saved one that disagrees (YER-254). Any other
+    item is returned unchanged.
     """
     known = item["known_fields"]
     if (
@@ -468,7 +492,8 @@ def reopen_placement(item):
         or not {"start_time", "end_time"} <= set(known)
     ):
         return item
-    reopened = relative_guard_add_items([{"type": "add", **known}])[0]
+    identity = {key: value for key, value in known.items() if key != "duration_minutes"}
+    reopened = relative_guard_add_items([{"type": "add", **identity}])[0]
     return {**item, **reopened}
 
 
@@ -676,6 +701,8 @@ def finish(context, schedule, result, build_response, reload_context, probe=None
         after_schedule, after_blocks, fingerprint = reload_context()
         categories = {category.slug for category in after_schedule._categories}
         items = validate_items(next_items, {block.pk for block in after_blocks}, categories)
+        if not continuing:
+            items = [settle_duration(item) for item in items]
         accepted = list(context.row.accepted_changes) if continuing else []
         # Identity comes from committed rows, never assistant text or title matching.
         if payload.get("applied"):

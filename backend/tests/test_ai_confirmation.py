@@ -31,6 +31,12 @@ from ai.confirmation import (
         "ок",
         "давай",
         "добавь всё равно",
+        "всё равно",
+        "все равно",
+        "go ahaed",
+        "yes, go",
+        "ok fine",
+        "fine, add it",
     ],
 )
 def test_confirmations(text):
@@ -54,13 +60,23 @@ def test_confirmations(text):
         "anyhow",
         "add IT",
         "do it",
+        "go",
+        "Fine!",
+        "ahead",
+        "равно",
+        "add Go",
+        "add fine",
+        "ahead go",
+        "равно всё",
     ],
 )
 def test_not_confirmations(text):
     assert not is_confirmation(text)
 
 
-@pytest.mark.parametrize("title", ["anyway", "Anyway", "Yes", "ok", "Add anyway"])
+@pytest.mark.parametrize(
+    "title", ["anyway", "Anyway", "Yes", "ok", "Add anyway", "Go", "Fine", "Равно"]
+)
 def test_confirmation_titles(title):
     assert is_confirmation_title(title)
 

@@ -402,10 +402,10 @@ Tests: backend/tests/test_ai_views_chat.py::TestReplayGuard::test_pending_ask_wi
 Tests: backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_applies_the_asked_numbered_title, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_fail_closed_does_not_count_english3_as_applied_english4, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_ask_text_is_only_evidence_for_a_confirmation, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_guard_ask_in_chain_is_never_confirmed, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_after_confirmation_title_ask_uses_the_earlier_ask
 
 #### Scenario: Confirmation word as a title
-- **WHEN** the latest turn is a confirmation and an add is titled only with confirmation words, such as "anyway"
-- **THEN** the turn is skipped with a question that quotes no title and does not block the next confirmation
+- **WHEN** the latest turn is a confirmation and an add is titled only with confirmation words, such as "anyway", or "Go" after "go ahead"
+- **THEN** the turn is skipped with a question that quotes no title and does not block the next confirmation; a lone reply "Go" is not a confirmation and may name a block
 
-Tests: backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_word_is_never_a_title, backend/tests/test_ai_pending_intents.py::test_confirmation_typo_does_not_become_an_anyway_block, backend/tests/test_ai_dialogue_corpus.py::test_recorded_ai_dialogue_corpus
+Tests: backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_confirmation_word_is_never_a_title, backend/tests/test_ai_replay_guard.py::TestConfirmationAfterAsk::test_lone_weak_word_can_name_a_block, backend/tests/test_ai_pending_intents.py::test_confirmation_typo_does_not_become_an_anyway_block, backend/tests/test_ai_dialogue_corpus.py::test_recorded_ai_dialogue_corpus
 
 ### Requirement: Relative add guard
 The system SHALL NOT auto-place an add requested before or after an existing block. Such a turn SHALL return a server question unless each checked add is timed on the correct side of the one resolved anchor and any stated gap, or a clock reply with every add timed answers a question with no single anchor. "One after another" is not a relation.
