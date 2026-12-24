@@ -34,7 +34,7 @@ Tests: backend/tests/test_task_sync.py::test_undo_restores_a_block_with_its_sync
 Tests: backend/tests/test_task_sync.py::test_another_users_block_is_not_found, backend/tests/test_task_sync.py::test_an_unlinked_block_and_other_methods_are_refused
 
 ### Requirement: Items that cannot follow
-A Habitica daily SHALL be scored only from a block of the user's current day. A repeating Todoist task SHALL be closed at most once per link, and MUST NOT be reopened after it moved to its next date. Both cases SHALL report `skipped` with a reason, not an error.
+A Habitica daily SHALL be scored only from a block of the user's current day. A repeating Todoist task SHALL be closed at most once per link, MUST NOT be closed when it is due after the block's day, and MUST NOT be reopened after it moved to its next date. These cases SHALL report `skipped` with a reason, not an error.
 Enforced: backend/habitica_sync/service.py::set_task_completed, backend/todoist_sync/service.py::set_task_completed
 
 #### Scenario: Daily on another day
@@ -49,13 +49,19 @@ Tests: backend/tests/test_task_sync.py::test_a_daily_is_scored_only_from_todays_
 
 Tests: backend/tests/test_task_sync.py::test_a_repeating_task_is_closed_once
 
+#### Scenario: Occurrence finished in Todoist
+- **WHEN** a repeating task is due after the block's day in the user's time zone and the block is checked
+- **THEN** nothing is closed and the reason is `recurring_moved`
+
+Tests: backend/tests/test_task_sync.py::test_an_occurrence_finished_in_todoist_leaves_the_next_one_open
+
 ### Requirement: Failures keep the block
-A provider failure SHALL leave the block unchanged and be stored on the link as `failed` with a reason, for that checkbox state only. When the answer to a write is lost, the item's state MUST count as unknown, so that a later request reads it again.
+A provider failure SHALL leave the block unchanged and be stored on the link as `failed` with a reason, for that checkbox state only. Only a request with `retry` SHALL repeat it. When the answer to a write is lost, the item's state MUST count as unknown, so that a later request reads it again.
 Enforced: backend/schedules/task_sync.py::_sync, backend/schedules/task_links.py::sync_state
 
 #### Scenario: Provider refuses
 - **WHEN** the provider answers 401, 404, 429 or 500, times out, or no account is connected
-- **THEN** the block stays completed, the link is `failed` with the reason, and a later request succeeds
+- **THEN** the block stays completed, the link is `failed` with the reason, a plain request returns the stored failure, and a request with `retry` succeeds
 
 Tests: backend/tests/test_task_sync.py::test_a_failure_keeps_the_block_done_until_retry, backend/tests/test_task_sync.py::test_a_disconnected_account_is_named
 

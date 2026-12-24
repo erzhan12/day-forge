@@ -15,12 +15,12 @@ API host, parameterised as ``settings.TODOIST_BASE_URL`` — never the
 import logging
 import urllib.parse
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 
 import requests
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from schedules.window import user_local_date
+from schedules.window import user_local_date, user_time_zone_readonly
 
 from todoist_sync.schemas import NormalizedTask
 
@@ -352,11 +352,20 @@ def _task_request(token: str, method: str, task_id: str, action: str = ""):
     return response
 
 
+def _due_day(value: str, user) -> date:
+    """The user's calendar day of a due value; one with an offset is converted."""
+    due = datetime.fromisoformat(value)
+    if due.tzinfo is not None:
+        due = due.astimezone(user_time_zone_readonly(user))
+    return due.date()
+
+
 def set_task_completed(
     account,
     task_id: str,
     completed: bool,
     *,
+    day: date,
     closed_due: str | None,
     before_write: Callable[[str | None], None],
 ) -> bool:
@@ -366,7 +375,9 @@ def set_task_completed(
     leaves the task open, and reopening does not bring the old date back.
     ``closed_due`` is the due value this link closed before: a different value
     now means that occurrence is already done, so closing again would complete
-    the next one. ``before_write`` receives the due value to remember (``None``
+    the next one. The same holds for a due value after ``day``, the block's day:
+    an item is added on its due day or later, so its occurrence was completed or
+    postponed in Todoist itself. ``before_write`` receives the due value to remember (``None``
     for a plain task) right before the write, whose result can be lost.
     """
     if task_id in (".", ".."):
@@ -378,13 +389,14 @@ def set_task_completed(
             raise TodoistNotFoundError("Todoist task not found")
         due = task.get("due") or {}
         due_value = str(due["date"]) if due.get("is_recurring") else None
-        moved = due_value is not None and closed_due is not None and due_value != closed_due
+        closed_here = closed_due is not None and due_value != closed_due
+        moved = due_value is not None and (closed_here or _due_day(due_value, account.user) > day)
         if bool(task.get("checked") or task.get("completed_at")) == completed:
-            # An open recurring task whose occurrence was closed cannot be
-            # unchecked; one that was never closed is simply open.
+            # A recurring task that moved on stays open but cannot get its old
+            # date back; one that did not move is simply open.
             return completed or not moved
         if completed and moved:
-            return True
+            return closed_here
         before_write(due_value if completed else None)
         _task_request(token, "POST", task_id, "/close" if completed else "/reopen")
         return True

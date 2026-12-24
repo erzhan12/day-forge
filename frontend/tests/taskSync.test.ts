@@ -119,6 +119,7 @@ describe("Task sync", () => {
     expect(syncs).toHaveLength(0)
     await status().get("button").trigger("click")
     expect(syncs).toHaveLength(1)
+    expect(requestJsonMock.mock.calls.map((call) => call[2])).toEqual([undefined, { retry: true }])
     expect(status().attributes("data-state")).toBe("syncing")
     await answer("synced")
     expect(badge().exists()).toBe(true)

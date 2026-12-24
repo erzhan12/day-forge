@@ -10,6 +10,7 @@ import uuid
 from datetime import timedelta
 
 from common.db import write_transaction
+from common.http import parse_json_object
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured
@@ -24,8 +25,8 @@ from todoist_sync import service as todoist
 from todoist_sync.models import TodoistAccount
 
 from schedules.models import BlockTaskLink
-from schedules.task_links import serialize_task_link
-from schedules.window import user_local_date
+from schedules.task_links import serialize_task_link, sync_state
+from schedules.window import user_local_date_readonly
 
 logger = logging.getLogger(__name__)
 
@@ -65,16 +66,19 @@ def _own_link(user, block_id: int) -> BlockTaskLink | None:
     return link if link is not None and link.block is not None else None
 
 
-def _claim(user, block_id: int) -> tuple[BlockTaskLink | None, bool]:
-    """The link, and whether this request may now call the provider."""
+def _claim(user, block_id: int, *, retry: bool) -> tuple[BlockTaskLink | None, bool]:
+    """The link, and whether this request may now call the provider.
+
+    A stored failure needs ``retry``: a page that shows an older ``pending``
+    must not repeat it by itself.
+    """
     with write_transaction():
         link = _own_link(user, block_id)
         now = timezone.now()
-        if (
-            link is None
-            or link.synced_completed == link.block.is_completed
-            or (link.lease_until is not None and link.lease_until > now)
-        ):
+        if link is None:
+            return None, False
+        state = sync_state(link, link.block.is_completed, now)
+        if state != "pending" and not (retry and state == "failed"):
             return link, False
         link.lease_token = uuid.uuid4()
         link.lease_until = now + timedelta(seconds=_lease_seconds(link.provider))
@@ -104,6 +108,7 @@ def _apply(user, link: BlockTaskLink, completed: bool) -> str | None:
                 account,
                 link.external_id,
                 completed,
+                day=link.schedule.date,
                 closed_due=link.provider_due,
                 before_write=before_close,
             )
@@ -117,7 +122,7 @@ def _apply(user, link: BlockTaskLink, completed: bool) -> str | None:
             account,
             link.external_id,
             completed,
-            is_today=link.schedule.date == user_local_date(user),
+            is_today=link.schedule.date == user_local_date_readonly(user),
             before_write=lambda: _write(link, synced_completed=None),
         )
     finally:
@@ -152,7 +157,10 @@ def sync_block_task(request: HttpRequest, pk: int) -> JsonResponse:
     A provider failure is part of the state, not an HTTP error. ``pending``
     in the reply means the checkbox changed meanwhile: the client asks again.
     """
-    link, claimed = _claim(request.user, pk)
+    data, error = parse_json_object(request, allow_empty=True)
+    if error is not None:
+        return error
+    link, claimed = _claim(request.user, pk, retry=data.get("retry") is True)
     if claimed:
         _sync(request.user, link)
         link = _own_link(request.user, pk)

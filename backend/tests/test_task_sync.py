@@ -11,9 +11,9 @@ from django.utils import timezone
 from habitica_sync.models import HabiticaAccount
 from schedules import task_sync
 from schedules.categories import ordered_categories
-from schedules.models import BlockTaskLink, Schedule, TimeBlock
+from schedules.models import BlockTaskLink, Schedule, TimeBlock, UserScheduleSettings
 from schedules.task_links import link_block
-from schedules.window import user_local_date
+from schedules.window import get_schedule_settings, user_local_date
 from todoist_sync.models import TodoistAccount
 
 pytestmark = pytest.mark.django_db
@@ -53,7 +53,7 @@ class Provider:
     def apply(self, action):
         due = self.task["due"]
         if action == "close" and due and due["is_recurring"]:
-            due["date"] = "2027-01-16"
+            due["date"] = "2099-01-16"
         elif action in ("close", "reopen"):
             self.task["checked"] = action == "close"
         elif action in ("up", "down"):
@@ -97,8 +97,14 @@ def tick(block, completed):
     TimeBlock.objects.filter(pk=block.pk).update(is_completed=completed)
 
 
-def sync(client, block):
-    response = client.post(f"/api/blocks/{block.pk}/sync-task/")
+def post_sync(client, block, **body):
+    return client.post(
+        f"/api/blocks/{block.pk}/sync-task/", json.dumps(body), content_type="application/json"
+    )
+
+
+def sync(client, block, **body):
+    response = post_sync(client, block, **body)
     assert response.status_code == 200, response.content
     link = response.json()["task_link"]
     assert link["block_id"] == block.pk
@@ -135,8 +141,8 @@ def test_an_item_already_in_the_wanted_state_is_only_read(auth_client, linked, p
 
 
 def test_a_repeating_task_is_closed_once(auth_client, linked, provider):
-    provider.task["due"] = {"date": "2027-01-15", "is_recurring": True}
     block = linked()
+    provider.task["due"] = {"date": str(block.schedule.date), "is_recurring": True}
     tick(block, True)
     assert sync(auth_client, block) == ("synced", None)
     tick(block, False)
@@ -146,14 +152,42 @@ def test_a_repeating_task_is_closed_once(auth_client, linked, provider):
     assert provider.calls.count("close") == 1 and "reopen" not in provider.calls
 
 
-def test_a_lost_answer_does_not_close_the_next_occurrence(auth_client, linked, provider):
-    provider.task["due"] = {"date": "2027-01-15", "is_recurring": True}
-    provider.fail["close"] = requests.Timeout()
+@pytest.mark.parametrize(
+    ("days", "time", "closes"),
+    [
+        (0, "", True),
+        (-3, "", True),
+        (1, "", False),
+        (1, "T09:00:00", False),
+        (1, "T02:00:00Z", True),  # still the block's evening in New York
+        (1, "T12:00:00Z", False),
+    ],
+)
+def test_an_occurrence_finished_in_todoist_leaves_the_next_one_open(
+    auth_client, user, linked, provider, days, time, closes
+):
+    get_schedule_settings(user)
+    UserScheduleSettings.objects.filter(user=user).update(time_zone="America/New_York")
     block = linked()
+    due = block.schedule.date + datetime.timedelta(days=days)
+    provider.task["due"] = {"date": f"{due}{time}", "is_recurring": True}
+    tick(block, True)
+    expected = ("synced", None) if closes else ("skipped", "recurring_moved")
+    assert sync(auth_client, block) == expected
+    assert provider.calls == (["GET", "close"] if closes else ["GET"])
+    if not closes:
+        tick(block, False)
+        assert sync(auth_client, block) == expected
+
+
+def test_a_lost_answer_does_not_close_the_next_occurrence(auth_client, linked, provider):
+    block = linked()
+    provider.task["due"] = {"date": str(block.schedule.date), "is_recurring": True}
+    provider.fail["close"] = requests.Timeout()
     tick(block, True)
     assert sync(auth_client, block) == ("failed", "unavailable")
     provider.fail.clear()
-    assert sync(auth_client, block) == ("synced", None)
+    assert sync(auth_client, block, retry=True) == ("synced", None)
     assert provider.calls == ["GET", "close", "GET"]
 
 
@@ -204,7 +238,10 @@ def test_a_failure_keeps_the_block_done_until_retry(
     block.refresh_from_db()
     assert block.is_completed is True
     provider.fail.clear()
-    assert sync(auth_client, block) == ("synced", None)
+    calls = len(provider.calls)
+    assert sync(auth_client, block) == ("failed", reason)
+    assert len(provider.calls) == calls, "only Retry repeats a stored failure"
+    assert sync(auth_client, block, retry=True) == ("synced", None)
 
 
 def test_unchecking_after_a_refused_read_needs_no_request(auth_client, linked, provider):
@@ -253,7 +290,7 @@ def test_two_tabs_write_once(auth_client, linked, provider):
 def test_an_abandoned_request_frees_the_link(auth_client, linked, provider):
     block = linked()
     tick(block, True)
-    link, claimed = task_sync._claim(block.schedule.user, block.pk)
+    link, claimed = task_sync._claim(block.schedule.user, block.pk, retry=False)
     assert claimed and shown(auth_client, block) == "syncing"
     BlockTaskLink.objects.update(lease_until=timezone.now())
     assert shown(auth_client, block) == "pending"
@@ -295,12 +332,28 @@ def test_another_users_block_is_not_found(auth_client, linked, provider, django_
     block = linked()
     tick(block, True)
     Schedule.objects.update(user=django_user_model.objects.create(username="other"))
-    assert auth_client.post(f"/api/blocks/{block.pk}/sync-task/").status_code == 404
+    assert post_sync(auth_client, block).status_code == 404
     assert provider.calls == []
+
+
+def test_a_sync_does_not_create_schedule_settings(auth_client, user, linked, provider):
+    block = linked("habitica")
+    UserScheduleSettings.objects.filter(user=user).delete()
+    tick(block, True)
+    assert sync(auth_client, block) == ("synced", None)
+    assert not UserScheduleSettings.objects.filter(user=user).exists()
+
+
+def test_a_malformed_body_is_refused(auth_client, linked, provider):
+    block = linked()
+    response = auth_client.post(
+        f"/api/blocks/{block.pk}/sync-task/", "[]", content_type="application/json"
+    )
+    assert response.status_code == 400
 
 
 def test_an_unlinked_block_and_other_methods_are_refused(auth_client, client, linked, provider):
     block = linked()
     assert auth_client.get(f"/api/blocks/{block.pk}/sync-task/").status_code == 405
     BlockTaskLink.objects.all().delete()
-    assert auth_client.post(f"/api/blocks/{block.pk}/sync-task/").status_code == 404
+    assert post_sync(auth_client, block).status_code == 404

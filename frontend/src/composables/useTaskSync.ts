@@ -43,7 +43,8 @@ const SKIP_HINTS: Record<string, string> = {
  *
  *  The server decides what is out of step: any accepted snapshot whose link is
  *  `pending` starts one request, whoever changed the checkbox (a click, Undo,
- *  the AI chat). A failure is repeated only by Retry. */
+ *  the AI chat). A failure is repeated only by Retry: without `retry` the
+ *  server answers with the stored failure, so an old snapshot is harmless. */
 export function provideTaskSync(
   revision: ScheduleRevisionState,
   options: {
@@ -64,7 +65,7 @@ export function provideTaskSync(
     revision.taskLinks.value.find((link) => link.provider === provider && link.external_id === id)
   const blockOf = (blockId: number) => revision.blocks.value.find((block) => block.id === blockId)
 
-  async function sync(link: TaskLink): Promise<void> {
+  async function sync(link: TaskLink, byUser = false): Promise<void> {
     const blockId = link.block_id
     const completed = blockOf(blockId)?.is_completed
     if (completed === undefined || inFlight.has(blockId)) return
@@ -72,7 +73,7 @@ export function provideTaskSync(
     timers.delete(blockId)
     unanswered.delete(blockId)
     inFlight.add(blockId)
-    const result = await requestJson(`/api/blocks/${blockId}/sync-task/`, "POST")
+    const result = await requestJson(`/api/blocks/${blockId}/sync-task/`, "POST", byUser ? { retry: true } : undefined)
     inFlight.delete(blockId)
     if (disposed) return
     const next = result.data?.task_link as TaskLink | undefined
@@ -129,7 +130,7 @@ export function provideTaskSync(
 
   function retry(blockId: number): void {
     const link = linkOf(blockId)
-    if (link) void sync(link)
+    if (link) void sync(link, true)
   }
 
   function isItemDone(provider: TaskProvider, id: string): boolean {

@@ -37,7 +37,7 @@ Create/PATCH retain the changed block fields at the top level; DELETE retains `o
 - `pending`: nobody has sent this state yet; the client calls `sync-task`.
 - `syncing`: a request is running, possibly from another tab.
 - `failed`: the last attempt for this state failed. `sync_reason` is `credentials`, `disconnected`, `not_found`, `rate_limited` or `unavailable`. Only the user repeats it.
-- `skipped`: the item cannot follow. `sync_reason` is `daily_other_day` (a Habitica daily counts only on the current day) or `recurring_moved` (Todoist has moved a repeating task to its next date).
+- `skipped`: the item cannot follow. `sync_reason` is `daily_other_day` (a Habitica daily counts only on the current day) or `recurring_moved` (the repeating Todoist task is due after the block's day, because that occurrence was completed or postponed).
 
 Each serialized block also carries an opaque signed `restore_proof`. Keep it with the block snapshot for Undo; do not construct or modify it. The server owns stored origin, which is not a writable API field. Calendar-import and legacy/unverified block titles are masked in AI schedule context and draft history; scheduling times, category and completion remain available. Matching protected titles are masked in the provider-bound chat transcript. User-written rules, templates and copied text remain separate AI inputs; see `/privacy/`.
 
@@ -96,9 +96,9 @@ The planner validates the entire final schedule, so an atomic swap can succeed a
 
 ### `POST /api/blocks/{id}/sync-task/`
 
-Brings the Todoist or Habitica item of a linked block to the state of the block's checkbox (feature 0130). No body and no `expected_revision`: the target is the block's current `is_completed`, and the schedule revision does not change. Returns `200 {"task_link": {...}}` with the link in the `task_links` format, also when the provider failed. `sync: "pending"` in the reply means the checkbox changed during the request, so the client calls again. A block without a link, or another user's block, returns 404.
+Brings the Todoist or Habitica item of a linked block to the state of the block's checkbox (feature 0130). No `expected_revision`: the target is the block's current `is_completed`, and the schedule revision does not change. Returns `200 {"task_link": {...}}` with the link in the `task_links` format, also when the provider failed. `sync: "pending"` in the reply means the checkbox changed during the request, so the client calls again. A block without a link, or another user's block, returns 404.
 
-One request per link runs at a time; a second one gets `syncing` without a provider call. The server reads the item before it writes, so an item that already matches is not written again.
+One request per link runs at a time; a second one gets `syncing` without a provider call. A stored failure for the current checkbox state is returned as it is; send `{"retry": true}` to try again. Otherwise the body can be empty. The server reads the item before it writes, so an item that already matches is not written again.
 
 ### `POST /api/schedules/{date}/blocks/restore/`
 
