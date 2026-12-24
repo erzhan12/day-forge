@@ -2,6 +2,7 @@
 
 import logging
 import urllib.parse
+from collections.abc import Callable
 from datetime import date
 
 import requests
@@ -35,6 +36,14 @@ class HabiticaProviderError(HabiticaError):
     """Anything else from the REST layer."""
 
 
+class HabiticaNotFoundError(HabiticaProviderError):
+    """The account has no such task (404)."""
+
+
+class HabiticaRateLimitError(HabiticaProviderError):
+    """Too many requests (429)."""
+
+
 def _headers(api_user_id: str, token: str) -> dict[str, str]:
     """Habitica auth headers. Never log the token."""
     return {
@@ -48,6 +57,10 @@ def _headers(api_user_id: str, token: str) -> dict[str, str]:
 def _raise_for_status(response: requests.Response) -> None:
     if response.status_code in (401, 403):
         raise HabiticaAuthError("Habitica authentication failed")
+    if response.status_code == 404:
+        raise HabiticaNotFoundError("Habitica task not found")
+    if response.status_code == 429:
+        raise HabiticaRateLimitError("Habitica rate limit reached")
     if not (200 <= response.status_code < 300):
         raise HabiticaProviderError("Habitica provider error")
 
@@ -246,6 +259,59 @@ def complete_task(account, task_id: str) -> None:
     except ImproperlyConfigured:
         raise
     except Exception as e:
+        raise HabiticaProviderError("Habitica provider error") from e
+    finally:
+        del token
+
+
+def _task_request(account, token: str, method: str, task_id: str, action: str = ""):
+    response = requests.request(
+        method,
+        f"{settings.HABITICA_BASE_URL}/tasks/{urllib.parse.quote(task_id, safe='')}{action}",
+        headers=_headers(account.api_user_id, token),
+        timeout=settings.HABITICA_REQUEST_TIMEOUT,
+        # See verify_credentials: x-api-key must not follow a redirect.
+        allow_redirects=False,
+        **({"json": {}} if method == "POST" else {}),
+    )
+    _raise_for_status(response)
+    return response
+
+
+def set_task_completed(
+    account, task_id: str, completed: bool, *, is_today: bool, before_write: Callable[[], None]
+) -> bool:
+    """Bring one todo or daily to ``completed``; ``False`` when it cannot follow.
+
+    Habitica scores a daily for its current day only, so a daily is left alone
+    unless ``is_today``. The task is read first, because scoring a task that is
+    already in the wanted state is an error there. ``before_write`` runs right
+    before the score request, whose result can be lost.
+    """
+    if task_id in (".", ".."):
+        raise ValueError("invalid task id")
+    token = account.get_token()
+    try:
+        task = _task_request(account, token, "GET", task_id).json()["data"]
+        if task["type"] == "daily" and not is_today:
+            return False
+        if bool(task.get("completed")) == completed:
+            return True
+        before_write()
+        try:
+            _task_request(
+                account, token, "POST", task_id, "/score/up" if completed else "/score/down"
+            )
+        except HabiticaAuthError as e:
+            # The read has just accepted these credentials. Habitica also
+            # answers 401 when the task reached the wanted state meanwhile.
+            raise HabiticaProviderError("Habitica refused the score") from e
+        return True
+    except HabiticaError:
+        raise
+    except requests.Timeout as e:
+        raise HabiticaTimeoutError("Habitica request timed out") from e
+    except (requests.RequestException, KeyError, TypeError, ValueError) as e:
         raise HabiticaProviderError("Habitica provider error") from e
     finally:
         del token

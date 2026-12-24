@@ -1,6 +1,6 @@
 import { computed, onUnmounted, provide, ref, watch } from "vue"
 import { router } from "@inertiajs/vue3"
-import type { Schedule, TaskLink, TimeBlock } from "../types"
+import type { Schedule, TaskLink, TaskProvider, TimeBlock } from "../types"
 import { useSchedule } from "./useSchedule"
 import { provideScheduleRevision, refreshSchedule } from "./useScheduleRevision"
 import { useScheduleFreshness, SCHEDULE_FRESHNESS_POLL_INTERVAL_MS } from "./useScheduleFreshness"
@@ -8,6 +8,7 @@ import { useUndo } from "./useUndo"
 import { useChat } from "./useChat"
 import { useDraft } from "./useDraft"
 import { provideAddToDay } from "./useAddToDay"
+import { provideTaskSync } from "./useTaskSync"
 import { ScheduleDisabledKey, ScheduleUndoKey } from "./scheduleContext"
 
 export interface SchedulePageControllerOptions {
@@ -21,13 +22,15 @@ export interface SchedulePageControllerOptions {
   getMutationsDisabled?: () => boolean
   /** Toast lifetime; the phone layout uses 5 s (feature 0113). */
   getToastDurationMs?: () => number
+  /** A linked item was brought to the state of its block. */
+  onTaskSynced?: (provider: TaskProvider) => void
 }
 
 /** Owns the page's canonical writer, undo history, and AI request lifecycle. */
 export function useSchedulePageController(options: SchedulePageControllerOptions) {
   const {
     getDate, getSchedule, getBlocks: getInitialBlocks, getTaskLinks, getUserId,
-    getTimeZone, getAutoDraftPending, getMutationsDisabled, getToastDurationMs,
+    getTimeZone, getAutoDraftPending, getMutationsDisabled, getToastDurationMs, onTaskSynced,
   } = options
   const scheduleRevision = provideScheduleRevision(getDate, getSchedule, {
     getContextKey: getTimeZone,
@@ -59,6 +62,7 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
   provide(ScheduleUndoKey, { pushUndo })
 
   provideAddToDay(scheduleRevision, pushUndo)
+  const { isItemDone } = provideTaskSync(scheduleRevision, { pushUndo, isDisabled: scheduleDisabled, onTaskSynced })
 
   // The queue is sent from here, not from CommandBar: a collapsed sidebar
   // unmounts CommandBar. Never make this watcher `flush: "sync"`: a turn ends
@@ -143,7 +147,7 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
     scheduleRevision, canonicalBlocks, canonicalSchedule, getBlocks,
     reorderBlocks, isGeneratingDraft, lastDraftError, scheduleDisabled,
     canUndo, currentToast, pushUndo, performUndo, snapshotBlocks, dismissToast,
-    handleRegenerateClick, resetSession,
+    handleRegenerateClick, resetSession, isItemDone,
     queuedCount, leaveBlocked: computed(() => pendingLeave.value !== null),
     guardLeave, confirmLeave, cancelLeave,
   }

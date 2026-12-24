@@ -3,6 +3,7 @@ import type { HabiticaTask } from "../types/habitica"
 import { lockLeavingTaskRow } from "../utils/taskRowLeave"
 import { useAddToDay } from "../composables/useAddToDay"
 import AddToDayButton from "./AddToDayButton.vue"
+import { useTaskSync } from "../composables/useTaskSync"
 
 defineProps<{
   tasks: HabiticaTask[]
@@ -11,11 +12,22 @@ defineProps<{
 }>()
 
 const addToDay = useAddToDay()
+const taskSync = useTaskSync()
 
 const emit = defineEmits<{
   (e: "retry"): void
   (e: "complete", taskId: string): void
 }>()
+
+// A linked item is completed through its block, which then syncs the item.
+async function onComplete(event: Event, id: string) {
+  if (!taskSync?.isLinked("habitica", id)) {
+    emit("complete", id)
+    return
+  }
+  const checkbox = event.target as HTMLInputElement
+  if (!(await taskSync.completeItem("habitica", id))) checkbox.checked = false
+}
 </script>
 
 <template>
@@ -51,7 +63,8 @@ const emit = defineEmits<{
           class="habitica-complete df-checkbox"
           data-testid="habitica-complete"
           :aria-label="`Complete Habitica task: ${task.title}`"
-          @change="emit('complete', task.id)"
+          :disabled="taskSync?.isLinked('habitica', task.id) && taskSync.isDisabled.value"
+          @change="onComplete($event, task.id)"
         />
         <span :id="`habitica-title-${task.id}`" class="habitica-task-title df-task-title">{{ task.title }}</span>
         <AddToDayButton

@@ -1,4 +1,4 @@
-import { computed, inject, nextTick, onUnmounted, provide, ref, type InjectionKey, type Ref } from "vue"
+import { inject, nextTick, onUnmounted, provide, ref, type InjectionKey, type Ref } from "vue"
 import type { SourceTask, TaskProvider, UndoAction } from "../types"
 import { MAX_QUEUED_TURNS, useChat } from "./useChat"
 import type { ScheduleRevisionState } from "./useScheduleRevision"
@@ -13,8 +13,6 @@ export interface AddToDayContext {
   stateOf: (provider: TaskProvider, id: string) => AddToDayState
   /** Send the item to the AI chat at once, or show its block when it has one. */
   activate: (provider: TaskProvider, id: string, title: string) => void
-  /** Block ID to provider, for the link badge. */
-  linkedProviders: Readonly<Ref<ReadonlyMap<number, TaskProvider>>>
   flashingBlockId: Readonly<Ref<number | null>>
 }
 
@@ -36,14 +34,11 @@ function scrollToBlock(blockId: number): void {
   block?.scrollIntoView?.({ block: "center", behavior: reduced ? "auto" : "smooth" })
 }
 
-/** Provide the "Add to day" button and the link badge with the page's state. */
+/** Provide the "Add to day" button with the page's state. */
 export function provideAddToDay(revision: ScheduleRevisionState, pushUndo: (action: UndoAction) => void): void {
   const { queue, isProcessing, activeSource, pendingSource, hasPendingRequest, submitInput } = useChat(revision)
   const flashingBlockId = ref<number | null>(null)
   let flashTimer: ReturnType<typeof setTimeout> | undefined
-
-  const linkedProviders = computed(() =>
-    new Map(revision.taskLinks.value.map((link) => [link.block_id, link.provider])))
 
   function linkedBlockId(provider: TaskProvider, id: string): number | undefined {
     return revision.taskLinks.value.find((link) => link.provider === provider && link.external_id === id)?.block_id
@@ -83,7 +78,7 @@ export function provideAddToDay(revision: ScheduleRevisionState, pushUndo: (acti
   }
 
   onUnmounted(() => clearTimeout(flashTimer))
-  provide(AddToDayKey, { stateOf, activate, linkedProviders, flashingBlockId })
+  provide(AddToDayKey, { stateOf, activate, flashingBlockId })
 }
 
 export function useAddToDay(): AddToDayContext | undefined {

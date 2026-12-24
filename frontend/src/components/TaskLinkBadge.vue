@@ -1,14 +1,13 @@
 <script setup lang="ts">
 // Marks a block added from a Todoist or Habitica item (feature 0130). The two
 // providers differ by shape as well as by colour.
-import { computed, ref } from "vue"
+import { ref } from "vue"
 import type { TaskProvider } from "../types"
 import HintTip from "./HintTip.vue"
 
-const props = defineProps<{ provider: TaskProvider }>()
+defineProps<{ provider: TaskProvider; label: string }>()
 
 const badge = ref<HTMLElement | null>(null)
-const label = computed(() => `Linked to ${props.provider === "todoist" ? "Todoist" : "Habitica"}`)
 </script>
 
 <template>
