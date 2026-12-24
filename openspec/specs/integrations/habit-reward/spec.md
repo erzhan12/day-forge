@@ -93,6 +93,12 @@ Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_nothing_older_th
 
 Tests: backend/tests/test_habit_reward_sync.py::TestRun::test_overlapping_run_is_skipped_and_an_old_lease_expires
 
+#### Scenario: Settings changed during a run
+- **WHEN** the user disconnects, saves a new key or resumes a pair while a run is active
+- **THEN** that run sends nothing more for it
+
+Tests: backend/tests/test_habit_reward_sync.py::TestChangesDuringARun::test_disconnecting_stops_the_next_send, backend/tests/test_habit_reward_sync.py::TestChangesDuringARun::test_a_new_key_stops_sending_with_the_old_one, backend/tests/test_habit_reward_sync.py::TestChangesDuringARun::test_a_pair_resumed_meanwhile_waits_for_the_next_run
+
 ### Requirement: Failures
 Transient habit-reward failures SHALL be repeated on the next run; 409 SHALL count as done. A refused key SHALL pause the account, any other refusal only the pair. Without a fresh Habitica read nothing SHALL be sent. Redirects MUST NOT be followed.
 Enforced: backend/habit_reward_sync/client.py::complete_habit, backend/habit_reward_sync/sync.py::_send_due, backend/habit_reward_sync/sync.py::_run

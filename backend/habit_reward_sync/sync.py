@@ -152,6 +152,12 @@ def _update_account(account: HabitRewardAccount, **fields) -> None:
         raise _LeaseLost
 
 
+def _require_lease(account: HabitRewardAccount) -> None:
+    held = HabitRewardAccount.objects.filter(pk=account.pk, lease_token=account.lease_token)
+    if not held.exists():
+        raise _LeaseLost
+
+
 def _active_links(user):
     return HabitRewardLink.objects.filter(user=user, pause_reason="")
 
@@ -238,8 +244,11 @@ def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> s
         return ""
     api_key = account.get_api_key()
     for delivery in due:
-        # The pair may have been removed or paused since the list was read.
-        if not _active_links(account.user).filter(pk=delivery.link_id).exists():
+        # The user may have changed something since Habitica was read. A pair that
+        # was resumed or reconnected meanwhile is reconciled by the next run.
+        _require_lease(account)
+        link = _active_links(account.user).filter(pk=delivery.link_id, active_since__lte=read_at)
+        if not link.exists():
             continue
         try:
             done = client.complete_habit(api_key, delivery.link.habit_id, delivery.target_date)
@@ -273,6 +282,8 @@ def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> s
 def _run(account: HabitRewardAccount) -> str:
     task_types = set(_active_links(account.user).values_list("task_type", flat=True))
     if not task_types:
+        # Habitica is not read, so its day is no longer known.
+        _update_account(account, habitica_day=None)
         return ""
     # Without a saved zone the date of a mark would be a guess.
     if not UserScheduleSettings.objects.filter(user=account.user).exists():

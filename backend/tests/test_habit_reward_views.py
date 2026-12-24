@@ -204,6 +204,15 @@ class TestNewDay:
         world.at(22, "08:21")
         assert flag(22) is False
 
+    def test_runs_without_a_pair_do_not_keep_an_old_day(self, flag, account, world):  # noqa: F811
+        from habit_reward_sync import sync
+
+        HabitRewardAccount.objects.update(habitica_day=datetime.date(2026, 12, 20))
+        world.at(22, "08:00")
+        sync.sync_account(account.pk)
+        pair(account)
+        assert flag(22) is False
+
     def test_day_start_delays_the_new_day(self, flag, account, world):  # noqa: F811
         pair(account)
         world.at(22, "02:00")
