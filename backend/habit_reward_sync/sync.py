@@ -13,7 +13,6 @@ from datetime import date, datetime, timedelta, tzinfo
 from common.db import write_transaction
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.db import DatabaseError
 from django.utils import timezone
 from habitica_sync import service as habitica
 from habitica_sync.models import HabiticaAccount
@@ -52,11 +51,13 @@ def is_enabled() -> bool:
 # ── Clicks in Day Forge ─────────────────────────────────────────────────────
 
 
-def record_daily_click(user, task_id: str, started_at: datetime) -> None:
-    """Remember that Day Forge has just ticked a Daily for the user's today.
+def record_daily_click(user, task_id: str) -> None:
+    """Remember that Day Forge is about to tick a Daily for the user's today.
 
     Without this a turnover later the same day would make the tick look like an
-    answer about yesterday. Never fails the click itself.
+    answer about yesterday. Call it before the request to Habitica, whose answer
+    can be lost: if no tick follows, the next runs find none and cancel the
+    delivery. Never fails the click itself.
     """
     if not is_enabled():
         return
@@ -67,12 +68,14 @@ def record_daily_click(user, task_id: str, started_at: datetime) -> None:
         if not links.exists():
             return
         today = user_local_date_readonly(user)
+        now = timezone.now()
+        # One request, with a connect and a read timeout.
+        latest = now + timedelta(seconds=2 * settings.HABITICA_REQUEST_TIMEOUT)
         with write_transaction():
             link = links.first()
             if link is not None:
-                span = (started_at - CLOCK_SKEW, timezone.now() + CLOCK_SKEW)
-                _mark(link, today, *span)
-    except DatabaseError as e:
+                _mark(link, today, now - CLOCK_SKEW, latest + CLOCK_SKEW)
+    except Exception as e:
         logger.warning("habit-reward click was not recorded: %s", type(e).__name__)
 
 

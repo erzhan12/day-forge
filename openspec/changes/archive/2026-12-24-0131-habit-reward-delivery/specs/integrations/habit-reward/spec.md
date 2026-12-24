@@ -52,7 +52,7 @@ Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_yesterday_prompt
 - **WHEN** a Daily is ticked from Day Forge and Habitica's day turns over later that day
 - **THEN** it counts for today only
 
-Tests: backend/tests/test_habit_reward_sync.py::TestClickInDayForge::test_counts_for_today_despite_a_later_turnover
+Tests: backend/tests/test_habit_reward_sync.py::TestClickInDayForge::test_counts_for_today_despite_a_later_turnover, backend/tests/test_habit_reward_sync.py::TestClickInDayForge::test_a_lost_answer_still_counts_for_today
 
 #### Scenario: Night
 - **WHEN** an item is marked after midnight

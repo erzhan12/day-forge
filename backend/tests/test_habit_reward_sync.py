@@ -15,7 +15,7 @@ import requests
 from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
-from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from habit_reward_sync import client, crypto, sync
 from habit_reward_sync.checks import error_invalid_encryption_key
@@ -336,6 +336,44 @@ class TestClickInDayForge:
         assert world.sent == [(7, "2026-12-22")]
         assert states(link) == {(22, "done")}
 
+    def test_a_lost_answer_still_counts_for_today(self, world, account):
+        from django.test import Client
+
+        pair(account)
+        browser = Client()
+        browser.force_login(account.user)
+        real_post = world.post
+
+        def lost(url, **kwargs):
+            world.now += datetime.timedelta(seconds=10)
+            real_post(url, **kwargs)
+            raise requests.ReadTimeout("synthetic")
+
+        world.at(22, "09:00")
+        requests.post = lost  # restored by the ``world`` fixture
+        assert browser.post(f"/api/habitica/tasks/{DAILY}/complete/").status_code == 504
+        requests.post = real_post
+        world.at(22, "09:02")
+        world.turn_over()
+        world.at(22, "09:10")
+        sync.sync_account(account.pk)
+        assert world.sent == [(7, "2026-12-22")]
+
+    def test_a_click_that_ticked_nothing_is_cancelled(self, world, account):
+        link = pair(account)
+        world.at(21, "23:59:55")
+        sync.record_daily_click(account.user, DAILY)
+        assert states(link) == {(21, "waiting")}
+        world.at(22, "00:10")
+        sync.sync_account(account.pk)
+        assert world.sent == []
+        assert states(link) == {(21, "cancelled")}
+
+    def test_a_paused_pair_records_nothing(self, world, account, click):
+        pair(account, pause_reason="inactive")
+        click()
+        assert not HabitRewardDelivery.objects.exists()
+
     def test_click_during_a_read_is_not_cancelled(self, world, account, click):
         link = pair(account)
         world.at(22, "09:00")
@@ -368,7 +406,7 @@ class TestClickInDayForge:
         pair(account)
 
         def broken(*args):
-            raise DatabaseError("synthetic")
+            raise RuntimeError("synthetic")
 
         monkeypatch.setattr(sync, "_mark", broken)
         click()

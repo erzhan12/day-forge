@@ -118,12 +118,11 @@ def _apply(user, link: BlockTaskLink, completed: bool) -> str | None:
             todoist_cache.invalidate_tasks(account)
         return None if followed else "recurring_moved"
     account = HabiticaAccount.objects.get(user=user)
-    scored_at = None
 
     def before_score() -> None:
-        nonlocal scored_at
         _write(link, synced_completed=None)
-        scored_at = timezone.now()
+        if completed:
+            record_daily_click(user, link.external_id)
 
     try:
         followed = habitica.set_task_completed(
@@ -135,9 +134,6 @@ def _apply(user, link: BlockTaskLink, completed: bool) -> str | None:
         )
     finally:
         habitica_cache.invalidate_tasks(account)
-    # Only when this request ticked the item, not when it already was.
-    if completed and scored_at is not None:
-        record_daily_click(user, link.external_id, scored_at)
     return None if followed else "daily_other_day"
 
 
