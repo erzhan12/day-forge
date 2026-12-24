@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   activeDate: string
   timeZone?: string; todayDate?: string
   todoistTasks: TodoistTask[]; todoistLoading: boolean; todoistError: string | null; showTodoist?: boolean
-  habiticaTasks: HabiticaTask[]; habiticaLoading: boolean; habiticaError: string | null; showHabitica?: boolean
+  habiticaTasks: HabiticaTask[]; habiticaLoading: boolean; habiticaError: string | null; showHabitica?: boolean; habiticaNewDayDue?: boolean
   showCalendars?: boolean; events: NormalizedEvent[]; eventsLoading: boolean; eventErrors: ProviderErrorBanner[]; accountErrors: GoogleAccountError[]; externalConnected: boolean; nowMinutes: number | null
 }>(), { showTodoist: false, showHabitica: false, showCalendars: false })
 
@@ -276,7 +276,7 @@ const calendarSummary = computed((): { counter: string; counterLabel: string; pe
         <template v-if="habiticaPeek" #peek>
           <span :role="habiticaPeek.tone === 'status' ? 'status' : undefined" :aria-live="habiticaPeek.tone === 'live' ? 'polite' : undefined">{{ habiticaPeek.text }}</span>
         </template>
-        <HabiticaTasksSection :tasks="habiticaTasks" :loading="habiticaLoading" :error="habiticaError" @retry="emit('habiticaRetry')" @complete="completeHabitica" />
+        <HabiticaTasksSection :tasks="habiticaTasks" :new-day-due="habiticaNewDayDue" :loading="habiticaLoading" :error="habiticaError" @retry="emit('habiticaRetry')" @complete="completeHabitica" />
       </RailSection>
       <RailSection
         v-if="showCalendars"

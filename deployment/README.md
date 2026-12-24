@@ -286,7 +286,9 @@ On the droplet, pin the previous image tag in `.env` (`DOCKER_IMAGE=...`) and ru
 Images older than the scheduled backups (issue #223) do not contain
 `scripts/backup_sqlite.py`, so the `backup` service restarts in a loop on them.
 After rolling back that far, run `docker compose stop backup`; the next deploy
-starts it again.
+starts it again. The same holds for `habit_reward` on images older than feature
+0131's second part, which lack `scripts/habit_reward_worker.py`: run
+`docker compose stop habit_reward`.
 
 Check schema compatibility before returning an older image. An image rollback
 does not reverse migrations or undo writes made after deployment. Do not run a
@@ -533,7 +535,7 @@ copies are self-contained files (no `-wal`).
    docker exec day_forge_backup cp /app/db/backups/<file> /app/db/backups/day_forge-restore.sqlite3
    docker exec day_forge_backup python scripts/backup_sqlite.py once
    ```
-3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup`. Only these two open the database; `mcp` reaches it through the web API.
+3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup habit_reward`. Only these three open the database; `mcp` reaches it through the web API.
 4. Replace the database and drop its WAL files. `data/` belongs to uid 1000
    (the container user, see 3b), so run the block as that user:
    ```bash
@@ -541,9 +543,36 @@ copies are self-contained files (no `-wal`).
    sudo -u '#1000' sh -c 'cp backups/day_forge-restore.sqlite3 day_forge.db.restore && mv day_forge.db.restore day_forge.db && rm -f day_forge.db-wal day_forge.db-shm'
    ```
 5. Start again: `docker compose up -d`. The web entrypoint applies any newer
-   migrations. Writes made after the copy's time are lost; see Rollback.
+   migrations. The older copy may lack recent habit-reward deliveries; sending
+   them again is safe, because habit-reward answers 409 for a completed day. Writes made after the copy's time are lost; see Rollback.
 6. When the app works, delete `backups/day_forge-restore.sqlite3`; rotation
    never removes it.
 
 `backend/tests/test_backup_sqlite.py` rehearses this restore on a WAL database
 whose newest commit exists only in the `-wal` file.
+
+## habit-reward worker
+
+The `habit_reward` service (`day_forge_habit_reward`) runs from the web image
+and starts with every deploy. Every 5 minutes it runs
+`manage.py sync_habit_reward` as a short process (about 85 MB while it runs),
+which sends completions of paired Habitica items to habit-reward. Without
+`HABIT_REWARD_ENCRYPTION_KEY` it only idles. The container turns `unhealthy`
+when no run has succeeded for 15 minutes; Docker does not restart it.
+
+First start:
+
+1. Check that the droplet has at least 150 MB available: `free -m`.
+2. Add the `HABIT_REWARD_ENCRYPTION_KEY` secret and run the **Deploy** workflow.
+3. In Settings → Integrations → habit-reward, save the API key from the
+   habit-reward Telegram bot and pair one test habit. A completion there cannot
+   be undone, so tick the item once and check the result before adding the rest.
+
+```bash
+# Status and recent runs (problems per account are on the Settings page)
+ssh <user>@<host> 'docker ps --filter name=day_forge_habit_reward --format "{{.Status}}"; docker logs --tail 20 day_forge_habit_reward'
+# Run now
+ssh <user>@<host> 'docker exec day_forge_habit_reward python manage.py sync_habit_reward'
+# Stop sending until the next deploy
+ssh <user>@<host> 'cd <DEPLOY_PATH> && docker compose stop habit_reward'
+```

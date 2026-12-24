@@ -5,6 +5,7 @@ from calendar_sync import views as calendar_views
 from django.contrib import admin
 from django.urls import path
 from gcal_sync import views as gcal_views
+from habit_reward_sync import views as habit_reward_views
 from habitica_sync import views as habitica_views
 from schedules import api as schedules_api
 from schedules import category_api
@@ -161,6 +162,18 @@ urlpatterns = [
         "api/calendar/travel-rules/<int:pk>/",
         calendar_travel_rules.travel_rule_detail,
         name="travel_rule_detail",
+    ),
+    # API: habit-reward (feature 0131)
+    path("api/habit-reward/account/", habit_reward_views.account, name="habit_reward_account"),
+    path("api/habit-reward/items/", habit_reward_views.items, name="habit_reward_items"),
+    path("api/habit-reward/links/", habit_reward_views.links, name="habit_reward_links"),
+    path(
+        "api/habit-reward/links/<int:pk>/", habit_reward_views.link_detail, name="habit_reward_link"
+    ),
+    path(
+        "api/habit-reward/links/<int:pk>/resume/",
+        habit_reward_views.resume_link,
+        name="habit_reward_resume",
     ),
     # API: Google Calendar (feature 0022)
     # WHOOP (feature 0107): one-time OAuth connect; session only.

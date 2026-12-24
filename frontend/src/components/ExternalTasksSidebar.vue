@@ -15,6 +15,7 @@ const props = withDefaults(
     habiticaLoading: boolean
     habiticaError: string | null
     showHabitica?: boolean
+    habiticaNewDayDue?: boolean
     showExtra?: boolean
   }>(),
   { showTodoist: false, showHabitica: false, showExtra: false },
@@ -118,6 +119,7 @@ function toggle(): void {
         <HabiticaTasksSection
           class="external-tasks-section-body"
           :tasks="habiticaTasks"
+          :new-day-due="habiticaNewDayDue"
           :loading="habiticaLoading"
           :error="habiticaError"
           @retry="emit('habiticaRetry')"

@@ -27,6 +27,18 @@ beforeEach(() => {
   requestJson.mockReset()
 })
 
+describe("useHabitica new day", () => {
+  it("follows the server's flag and drops it with the date", async () => {
+    requestJson.mockResolvedValueOnce({ ok: true, status: 200, data: { tasks: [], new_day_due: true } })
+    const { state, fetchTasks } = useHabitica()
+    await fetchTasks(TODAY)
+    expect(state.newDayDue).toBe(true)
+    requestJson.mockResolvedValueOnce({ ok: true, status: 200, data: { tasks: [], new_day_due: false } })
+    await fetchTasks("2026-07-23")
+    expect(state.newDayDue).toBe(false)
+  })
+})
+
 describe("useHabitica connected-state elevation", () => {
   it("resolves disconnected on 503 without elevating connected", async () => {
     requestJson.mockResolvedValue({ ok: false, status: 503, data: { meta: { account_state: "disconnected", resource_state: "unavailable" } }, errors: {} })

@@ -7,6 +7,7 @@ import { useTaskSync } from "../composables/useTaskSync"
 
 defineProps<{
   tasks: HabiticaTask[]
+  newDayDue?: boolean
   loading: boolean
   error: string | null
 }>()
@@ -48,6 +49,10 @@ async function onComplete(event: Event, id: string) {
         Retry
       </button>
     </div>
+
+    <p v-if="newDayDue" class="habitica-new-day" data-testid="habitica-new-day">
+      Open Habitica to start the new day. Until then, yesterday's ticked Dailies stay ticked there.
+    </p>
 
     <!-- Always mounted so the last completed row can still play its leave
          animation; `.habitica-list:empty` hides it once nothing is left. -->
@@ -132,6 +137,13 @@ async function onComplete(event: Event, id: string) {
   background: transparent;
   color: var(--danger-text);
   cursor: pointer;
+}
+
+.habitica-new-day {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .habitica-list {

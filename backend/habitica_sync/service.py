@@ -388,3 +388,36 @@ def fetch_activity_history(account, task_types: set[str]) -> ActivityHistory:
         raise HabiticaProviderError("Habitica provider error") from e
     finally:
         del token
+
+
+@dataclass(frozen=True)
+class PairableItem:
+    """A Habit or Daily whose completions Day Forge can follow."""
+
+    id: str
+    title: str
+    type: str
+
+
+def fetch_pairable_items(account) -> list[PairableItem]:
+    """List the user's own Dailies, and the Habits that have a "+"."""
+    token = account.get_token()
+    try:
+        items = []
+        for task_type in ("daily", "habit"):
+            params = {"type": f"{task_type}s", "history": "false"}
+            for task in _read(account, token, "/tasks/user", params):
+                if (task.get("group") or {}).get("id"):
+                    continue
+                if task_type == "habit" and task.get("up") is False:
+                    continue
+                items.append(PairableItem(str(task["id"]), str(task["text"]), task_type))
+        return items
+    except HabiticaError:
+        raise
+    except requests.Timeout as e:
+        raise HabiticaTimeoutError("Habitica request timed out") from e
+    except (requests.RequestException, AttributeError, LookupError, TypeError, ValueError) as e:
+        raise HabiticaProviderError("Habitica provider error") from e
+    finally:
+        del token

@@ -5,6 +5,8 @@ import { useTaskCompletion } from "./useTaskCompletion"
 
 interface HabiticaState {
   tasks: HabiticaTask[]
+  /** Habitica still shows an earlier day; only opening its app starts the new one. */
+  newDayDue: boolean
   loading: boolean
   error: string | null
   connected: boolean
@@ -21,16 +23,18 @@ function errorMessage(status: number | undefined): string | null {
 
 export function useHabitica(getContext: () => string = () => "") {
   const state = reactive<HabiticaState>({
-    tasks: [], loading: false, error: null, connected: false, statusKnown: false,
+    tasks: [], newDayDue: false, loading: false, error: null, connected: false, statusKnown: false,
     accountState: "unknown", resourceState: "idle",
   })
   let resetCompletion = () => {}
   let reconcileRows = (rows: HabiticaTask[]) => rows
   const controller = useDatedResource(state, getContext, {
     url: (date, refresh) => `/api/habitica/tasks/${date}/${refresh ? "?refresh=1" : ""}`,
-    decode: (data) => Array.isArray(data?.tasks) ? data.tasks as HabiticaTask[] : undefined,
-    clear: () => { state.tasks = []; resetCompletion() },
-    commit: (tasks) => { state.tasks = reconcileRows(tasks) },
+    decode: (data) => Array.isArray(data?.tasks)
+      ? { tasks: data.tasks as HabiticaTask[], newDayDue: data.new_day_due === true }
+      : undefined,
+    clear: () => { state.tasks = []; state.newDayDue = false; resetCompletion() },
+    commit: ({ tasks, newDayDue }) => { state.tasks = reconcileRows(tasks); state.newDayDue = newDayDue },
     errorMessage,
     fallbackError: "Habitica fetch failed",
     accountUrl: "/api/habitica/account/",

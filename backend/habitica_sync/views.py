@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
-from habit_reward_sync.sync import record_daily_click
+from habit_reward_sync.sync import new_day_due, record_daily_click
 from schedules.ratelimit import (
     connect_rate_limit_key,
     consume_rate_limit,
@@ -152,6 +152,17 @@ def account(request: HttpRequest) -> JsonResponse:
     return JsonResponse(_account_status_payload(acc))
 
 
+def _tasks_response(user, tasks: list, *, is_today: bool) -> JsonResponse:
+    return JsonResponse(
+        {
+            "tasks": tasks,
+            # Not cached: it changes with the clock and the habit-reward worker.
+            "new_day_due": is_today and new_day_due(user),
+            "meta": resource_meta("connected", "ready"),
+        }
+    )
+
+
 @login_required
 @require_http_methods(["GET"])
 def tasks(request: HttpRequest, date: str) -> JsonResponse:
@@ -186,7 +197,7 @@ def tasks(request: HttpRequest, date: str) -> JsonResponse:
             filter_scope=filter_scope,
         )
         if cached is not None:
-            return JsonResponse({"tasks": cached, "meta": resource_meta("connected", "ready")})
+            return _tasks_response(request.user, cached, is_today=parsed_date == local_today)
 
     try:
         tasks_list = service.fetch_tasks_for_date(
@@ -213,7 +224,7 @@ def tasks(request: HttpRequest, date: str) -> JsonResponse:
         time_zone=time_zone,
         filter_scope=filter_scope,
     )
-    return JsonResponse({"tasks": payload, "meta": resource_meta("connected", "ready")})
+    return _tasks_response(request.user, payload, is_today=parsed_date == local_today)
 
 
 @login_required

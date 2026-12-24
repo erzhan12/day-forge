@@ -1123,9 +1123,14 @@ Success:
       "due_date": null,
       "completed": false
     }
-  ]
+  ],
+  "new_day_due": false
 }
 ```
+
+`new_day_due` is `true` only for today, when the last habit-reward check (at
+most 20 minutes old) saw that Habitica has not started its new day yet. It needs
+an active habit-reward pair and is not cached.
 
 Errors: `400` bad date, `401` invalid stored credentials, `502` provider
 failure/malformed envelope, `503` no Habitica account, `504` timeout, `500`
@@ -1148,6 +1153,68 @@ Successful complete invalidates the Habitica task cache by bumping
 `Invalid task id.` (checked before the account lookup; no upstream call),
 `401` invalid stored credentials, `502` provider failure, `503` no Habitica
 account, `504` timeout, `500` misconfigured encryption key.
+
+## habit-reward — feature 0131
+
+Pairs Habitica Habits and Dailies with habit-reward habits by ID. A server job
+(`sync_habit_reward`, every 5 minutes) sends the completions; these endpoints
+only manage the key and the pairs. Session authentication only. The API key is
+encrypted with `HABIT_REWARD_ENCRYPTION_KEY` and never returned.
+
+Every successful request except `items` returns the whole status:
+
+```json
+{
+  "enabled": true,
+  "connected": true,
+  "paused": false,
+  "problem": null,
+  "habitica_zone_differs": false,
+  "reward_time_zone": null,
+  "last_checked_at": "2026-12-24T09:00:00+00:00",
+  "links": [
+    {
+      "id": 1,
+      "task_id": "habitica-task-id",
+      "task_type": "daily",
+      "habit_id": 7,
+      "pause_reason": null,
+      "last": {
+        "date": "2026-12-24",
+        "state": "done",
+        "problem": null,
+        "habit_name": "Read",
+        "streak": 3
+      }
+    }
+  ]
+}
+```
+
+- `enabled` is `false` when the server has no encryption key.
+- `paused` is `true` after habit-reward refused the key; a new key ends it.
+- `problem`: `credentials`, `unavailable`, `no_time_zone`,
+  `habitica_disconnected`, `habitica_credentials`, `habitica_unavailable`,
+  `configuration`, `internal` or `null`.
+- `reward_time_zone` is set only when it differs from the saved zone.
+- `pause_reason`: `missing`, `not_found`, `inactive`, `rejected` or `null`.
+- `last` is the newest delivery or `null`; `state` is `waiting`, `done` or
+  `cancelled`.
+
+| Endpoint | Body | Effect |
+|----------|------|--------|
+| `GET /api/habit-reward/account/` | — | The status. |
+| `POST /api/habit-reward/account/` | `{"api_key": "..."}` | Stores the key without a test request. Connecting again after a disconnect does not send marks made in between. |
+| `DELETE /api/habit-reward/account/` | — | Deletes the key and keeps the pairs. Idempotent. |
+| `GET /api/habit-reward/items/` | — | `{"items": [{"id", "title", "type"}]}`: the user's own Dailies and the Habits with "+", read live. Titles are not stored. |
+| `POST /api/habit-reward/links/` | `{"task_id": "...", "habit_id": 7}` | Pairs an item from now on. At most 100 pairs. |
+| `POST /api/habit-reward/links/{id}/resume/` | — | Ends a pair's pause from now on; what it missed is not sent. |
+| `DELETE /api/habit-reward/links/{id}/` | — | Removes the pair. Idempotent. |
+
+Errors: `400` validation or an item Habitica does not have, `404` unknown pair
+on resume, `409` a second pair for the same item or habit ID, too many pairs, or
+no Habitica account, `502` Habitica failure (also refused credentials), `503`
+feature off, `500` misconfigured encryption key.
 
 ## Travel-time rules — feature 0026
 
