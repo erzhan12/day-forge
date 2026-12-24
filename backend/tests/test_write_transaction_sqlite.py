@@ -141,6 +141,27 @@ def test_write_transaction_restores_mode_when_begin_fails(transactional_db):
     assert connection.transaction_mode == configured
 
 
+def test_write_transaction_restores_mode_when_the_body_fails(transactional_db):
+    connection.ensure_connection()
+    configured = connection.transaction_mode
+
+    with pytest.raises(RuntimeError, match="body failed"):
+        with write_transaction():
+            # Restored right after BEGIN, not only when the block exits.
+            assert connection.transaction_mode == configured
+            User.objects.create_user(username="rolled-back")
+            raise RuntimeError("body failed")
+    assert connection.transaction_mode == configured
+    assert not User.objects.filter(username="rolled-back").exists()
+
+
+def test_sqlite_busy_timeout_stays_short(settings):
+    # Sync views share one thread under ASGI, so a longer wait stalls every
+    # request. Checked on settings: sqlite3's own default is also 5 seconds,
+    # so the connection would not show a deleted option.
+    assert settings.DATABASES["default"]["OPTIONS"]["timeout"] == 5
+
+
 # ---- Read-then-write sites outside the executor -----------------------------
 
 

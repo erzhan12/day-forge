@@ -494,6 +494,11 @@ The copies live on the same disk as the database, so they protect against bad
 writes and a broken file, not against losing the droplet. Pull one off the host
 from time to time (below).
 
+Old copies are removed after each new one. If that fails, the new copy still
+counts as a good backup: the only sign is a `prune failed` line in
+`docker logs day_forge_backup`, the container stays healthy, and copies can
+pile up on the disk.
+
 ```bash
 # Status and recent runs
 ssh <user>@<host> 'docker ps --filter name=day_forge_backup --format "{{.Status}}"; docker logs --tail 20 day_forge_backup'
@@ -507,7 +512,11 @@ ssh <user>@<host> 'docker exec day_forge_backup cat /app/db/backups/<file>' > <f
 ```
 
 A deploy restarts the daemon without forcing a backup, so take one with `once`
-before a release that migrates the database.
+before a release that migrates the database. Manual copies count toward the 14
+kept, so each one pushes out the oldest copy.
+
+`depends_on: service_healthy` only orders startup: backups wait for web when
+the stack starts, and keep running if web turns unhealthy later.
 
 Never `cp` the live `day_forge.db`: committed data can still be in
 `day_forge.db-wal`, and a copy taken during a write can be torn. The backup
@@ -516,16 +525,24 @@ copies are self-contained files (no `-wal`).
 ### Restore
 
 1. Check the copy you want: `docker exec day_forge_backup python scripts/backup_sqlite.py verify /app/db/backups/<file>`.
-2. Take a fresh copy of the current state first (`... backup_sqlite.py once`), so the restore can be undone.
+2. Set the chosen copy aside under a name that rotation ignores, then take a
+   fresh copy of the current state, so the restore can be undone. In the other
+   order, `once` can rotate the chosen copy away.
+   ```bash
+   docker exec day_forge_backup cp /app/db/backups/<file> /app/db/backups/day_forge-restore.sqlite3
+   docker exec day_forge_backup python scripts/backup_sqlite.py once
+   ```
 3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup`. Only these two open the database; `mcp` reaches it through the web API.
 4. Replace the database and drop its WAL files. `data/` belongs to uid 1000
    (the container user, see 3b), so run the block as that user:
    ```bash
    cd <DEPLOY_PATH>/data
-   sudo -u '#1000' sh -c 'cp backups/<file> day_forge.db.restore && mv day_forge.db.restore day_forge.db && rm -f day_forge.db-wal day_forge.db-shm'
+   sudo -u '#1000' sh -c 'cp backups/day_forge-restore.sqlite3 day_forge.db.restore && mv day_forge.db.restore day_forge.db && rm -f day_forge.db-wal day_forge.db-shm'
    ```
 5. Start again: `docker compose up -d`. The web entrypoint applies any newer
    migrations. Writes made after the copy's time are lost; see Rollback.
+6. When the app works, delete `backups/day_forge-restore.sqlite3`; rotation
+   never removes it.
 
 `backend/tests/test_backup_sqlite.py` rehearses this restore on a WAL database
 whose newest commit exists only in the `-wal` file.
