@@ -89,7 +89,13 @@ def test_one_add_creates_a_linked_block_and_replay_adds_no_second(auth_client, d
     assert response.status_code == 200, response.content
     created = TimeBlock.objects.get()
     assert data["task_links"] == [
-        {"block_id": created.pk, "provider": "todoist", "external_id": "8bXyz_1"}
+        {
+            "block_id": created.pk,
+            "provider": "todoist",
+            "external_id": "8bXyz_1",
+            "sync": "synced",
+            "sync_reason": None,
+        }
     ]
     assert data["explanation"] == "Model text." and data["pending_intent"] is None
     again = auth_client.post(URL, json.dumps(body), content_type="application/json")

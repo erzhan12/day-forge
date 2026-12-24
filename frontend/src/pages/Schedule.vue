@@ -93,7 +93,7 @@ const {
   scheduleRevision, canonicalBlocks, canonicalSchedule, getBlocks, reorderBlocks,
   isGeneratingDraft, lastDraftError, scheduleDisabled,
   canUndo, currentToast, pushUndo, performUndo, snapshotBlocks, dismissToast,
-  handleRegenerateClick, resetSession,
+  handleRegenerateClick, resetSession, isItemDone,
   queuedCount, leaveBlocked, guardLeave, confirmLeave, cancelLeave,
 } = useSchedulePageController({
   getDate: () => props.date,
@@ -105,6 +105,7 @@ const {
   getAutoDraftPending: () => props.auto_draft_pending && categoryCatalogValid.value,
   getMutationsDisabled: () => !categoryCatalogValid.value,
   getToastDurationMs: () => mobileLayout.value ? MOBILE_TOAST_DURATION_MS : TOAST_DURATION_MS,
+  onTaskSynced: (provider) => { if (tasksBranch.value) refreshTaskSource(provider) },
 })
 
 // One saved-zone clock supplies presentation, notifications and the PiP owner.
@@ -177,7 +178,7 @@ const {
   googleCalendar, todoist, habitica,
   mergedExternalEvents, externalConnected, externalLoading, externalErrorBanners,
   retryExternalFetch, retryTodoistTasks, completeTodoistTask,
-  retryHabiticaTasks, completeHabiticaTask, refreshExternalTasks, refreshExternalCalendars,
+  retryHabiticaTasks, completeHabiticaTask, refreshExternalTasks, refreshTaskSource, refreshExternalCalendars,
   externalCalendarInSidebar, externalCalendarInCenter, externalCalendarVisible,
   tasksBranch, calendarsBranch, externalPollActive, leftSidebarVisible,
 } = useExternalSources({
@@ -186,6 +187,9 @@ const {
   isWide, sidebarOpen: externalTasksSidebarOpen, placement: externalCalendarPlacement,
   pollIntervalSeconds: toRef(props, "external_tasks_poll_interval"),
 })
+// A linked item leaves its panel with the block's checkbox and comes back with it.
+const todoistTasks = computed(() => todoist.state.tasks.filter((task) => !isItemDone("todoist", task.id)))
+const habiticaTasks = computed(() => habitica.state.tasks.filter((task) => !isItemDone("habitica", task.id)))
 const { addDialogEvent, addDialogRule, travelRulesError, handleAddToSchedule, closeAddDialog } = useEventImport({
   date: toRef(props, "date"), timeZone: scheduleTimeZone,
   userId: toRef(props, "auth_user_id"), bootstrap: toRef(props, "integration_bootstrap"),
@@ -609,10 +613,10 @@ defineExpose({
       :show-todoist="todoist.state.statusKnown && todoist.state.connected"
       :show-habitica="habitica.state.statusKnown && habitica.state.connected"
       :show-calendars="externalConnected && externalCalendarInSidebar"
-      :todoist-tasks="todoist.state.tasks"
+      :todoist-tasks="todoistTasks"
       :todoist-loading="todoist.state.loading"
       :todoist-error="todoist.state.error"
-      :habitica-tasks="habitica.state.tasks"
+      :habitica-tasks="habiticaTasks"
       :habitica-loading="habitica.state.loading"
       :habitica-error="habitica.state.error"
       :events="mergedExternalEvents"
@@ -635,10 +639,10 @@ defineExpose({
       :show-todoist="todoist.state.statusKnown && todoist.state.connected"
       :show-habitica="habitica.state.statusKnown && habitica.state.connected"
       :show-extra="externalConnected && externalCalendarInSidebar"
-      :todoist-tasks="todoist.state.tasks"
+      :todoist-tasks="todoistTasks"
       :todoist-loading="todoist.state.loading"
       :todoist-error="todoist.state.error"
-      :habitica-tasks="habitica.state.tasks"
+      :habitica-tasks="habiticaTasks"
       :habitica-loading="habitica.state.loading"
       :habitica-error="habitica.state.error"
       @todoist-retry="retryTodoistTasks"

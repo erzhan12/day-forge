@@ -283,6 +283,20 @@ class BlockTaskLink(models.Model):
     provider = models.CharField(max_length=8, choices=Provider.choices)
     external_id = models.CharField(max_length=64)
 
+    # Sync state, owned by ``schedules.task_sync``. Every column is nullable, so
+    # an older image can still insert rows after a rollback.
+    #
+    # The completion the item is known to have; ``None`` while a write to the
+    # provider has started but its result is unknown.
+    synced_completed = models.BooleanField(null=True, blank=True)
+    # Why the last attempt did not reach the item, and the state it aimed for.
+    sync_outcome = models.CharField(max_length=16, null=True, blank=True)
+    attempted_completed = models.BooleanField(null=True, blank=True)
+    # A recurring Todoist task's due value before this link closed it.
+    provider_due = models.CharField(max_length=64, null=True, blank=True)
+    lease_token = models.UUIDField(null=True, blank=True)
+    lease_until = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         constraints = [
             models.UniqueConstraint(

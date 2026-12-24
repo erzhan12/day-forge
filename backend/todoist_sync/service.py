@@ -1,7 +1,7 @@
 """Todoist REST client wrapper for the todoist_sync app.
 
-**Service-boundary owns the secret.** ``fetch_tasks_for_date`` and
-``complete_task`` are the only two functions that call
+**Service-boundary owns the secret.** ``fetch_tasks_for_date``,
+``complete_task`` and ``set_task_completed`` are the only functions that call
 ``account.get_token()``. Views pass the ``TodoistAccount`` instance
 through; they never touch the plaintext. This keeps the decryption
 surface to a single file and makes the "token never logged" test
@@ -14,6 +14,7 @@ API host, parameterised as ``settings.TODOIST_BASE_URL`` — never the
 
 import logging
 import urllib.parse
+from collections.abc import Callable
 from datetime import date
 
 import requests
@@ -62,6 +63,14 @@ class TodoistProviderError(TodoistError):
     """Anything else from the REST layer — wrap to keep views simple."""
 
 
+class TodoistNotFoundError(TodoistProviderError):
+    """The account has no such task (404)."""
+
+
+class TodoistRateLimitError(TodoistProviderError):
+    """Too many requests (429)."""
+
+
 # ----- HTTP helpers ------------------------------------------------------
 
 def _headers(token: str) -> dict[str, str]:
@@ -76,6 +85,10 @@ def _raise_for_status(response: requests.Response) -> None:
     """
     if response.status_code in (401, 403):
         raise TodoistAuthError("Todoist authentication failed")
+    if response.status_code == 404:
+        raise TodoistNotFoundError("Todoist task not found")
+    if response.status_code == 429:
+        raise TodoistRateLimitError("Todoist rate limit reached")
     if not (200 <= response.status_code < 300):
         raise TodoistProviderError("Todoist provider error")
 
@@ -321,6 +334,65 @@ def complete_task(account, task_id: str) -> None:
         # maps it to a config-shaped 500, not a provider-failure 502.
         raise
     except Exception as e:
+        raise TodoistProviderError("Todoist provider error") from e
+    finally:
+        del token
+
+
+# ----- set_task_completed ------------------------------------------------
+
+def _task_request(token: str, method: str, task_id: str, action: str = ""):
+    response = requests.request(
+        method,
+        f"{settings.TODOIST_BASE_URL}/tasks/{urllib.parse.quote(task_id, safe='')}{action}",
+        headers=_headers(token),
+        timeout=settings.TODOIST_REQUEST_TIMEOUT,
+    )
+    _raise_for_status(response)
+    return response
+
+
+def set_task_completed(
+    account,
+    task_id: str,
+    completed: bool,
+    *,
+    closed_due: str | None,
+    before_write: Callable[[str | None], None],
+) -> bool:
+    """Close or reopen one task; ``False`` when it cannot follow the block.
+
+    Closing a recurring task moves its due value to the next occurrence and
+    leaves the task open, and reopening does not bring the old date back.
+    ``closed_due`` is the due value this link closed before: a different value
+    now means that occurrence is already done, so closing again would complete
+    the next one. ``before_write`` receives the due value to remember (``None``
+    for a plain task) right before the write, whose result can be lost.
+    """
+    if task_id in (".", ".."):
+        raise ValueError("invalid task id")
+    token = account.get_token()
+    try:
+        task = _task_request(token, "GET", task_id).json()
+        if task.get("is_deleted"):
+            raise TodoistNotFoundError("Todoist task not found")
+        due = task.get("due") or {}
+        due_value = str(due["date"]) if due.get("is_recurring") else None
+        moved = due_value is not None and closed_due is not None and due_value != closed_due
+        if bool(task.get("checked") or task.get("completed_at")) == completed:
+            # An open recurring task whose occurrence was closed cannot be
+            # unchecked; one that was never closed is simply open.
+            return completed or not moved
+        if completed and moved:
+            return True
+        before_write(due_value if completed else None)
+        _task_request(token, "POST", task_id, "/close" if completed else "/reopen")
+        return True
+    except TodoistError:
+        raise
+    except requests.Timeout as e:
+        raise TodoistTimeoutError("Todoist request timed out") from e
+    except (requests.RequestException, KeyError, TypeError, ValueError, AttributeError) as e:
         raise TodoistProviderError("Todoist provider error") from e
     finally:
         del token

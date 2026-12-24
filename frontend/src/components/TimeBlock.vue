@@ -11,7 +11,9 @@ import { useActiveTheme } from "../composables/useActiveTheme"
 import DeleteConfirmationDialog from "./DeleteConfirmationDialog.vue"
 import BlockTooltip from "./BlockTooltip.vue"
 import TaskLinkBadge from "./TaskLinkBadge.vue"
+import TaskSyncStatus from "./TaskSyncStatus.vue"
 import { useAddToDay } from "../composables/useAddToDay"
+import { useTaskSync } from "../composables/useTaskSync"
 import {
   formatDurationMinutes,
   formatRemainingMinutes,
@@ -66,7 +68,8 @@ const checkboxStyle = computed(() => ({
 const undo = inject(ScheduleUndoKey, undefined)
 
 const addToDay = useAddToDay()
-const linkedProvider = computed(() => addToDay?.linkedProviders.value.get(props.block.id))
+const taskSync = useTaskSync()
+const link = computed(() => taskSync?.syncOf(props.block.id) ?? null)
 
 const drag = inject(ScheduleDragKey, undefined)
 
@@ -405,11 +408,21 @@ async function handleDelete() {
       </span>
       <slot name="after-title" />
       <TaskLinkBadge
-        v-if="linkedProvider"
-        :provider="linkedProvider"
+        v-if="link?.state === 'linked'"
+        :provider="link.provider"
+        :label="link.label"
         @mouseenter="hideTooltip"
         @mouseleave="showTooltip"
         @focusin.stop="hideTooltip"
+      />
+      <TaskSyncStatus
+        v-else-if="link"
+        :sync="link"
+        :compact="compact || mobile"
+        @mouseenter="hideTooltip"
+        @mouseleave="showTooltip"
+        @focusin.stop="hideTooltip"
+        @retry="taskSync?.retry(block.id)"
       />
       <button
         class="delete-btn"
@@ -476,6 +489,11 @@ async function handleDelete() {
 
 .time-block.completed {
   opacity: 0.6;
+}
+
+/* A sync error must stay readable on a completed card. */
+.time-block.completed:has(.task-sync.failed) {
+  opacity: 1;
 }
 
 /* "In your day" was pressed: one ring around the linked block. It is drawn

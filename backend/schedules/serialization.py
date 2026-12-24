@@ -36,7 +36,7 @@ def serialize_day(schedule, blocks) -> dict:
     link_ids = {link.block_id: link.pk for link in links}
     return {
         "blocks": [serialize_block(block, link_id=link_ids.get(block.pk)) for block in blocks],
-        "task_links": serialize_task_links(links),
+        "task_links": serialize_task_links(links, blocks),
     }
 
 

@@ -58,6 +58,7 @@ def linked_title(payload):
 def test_links_travel_flat_beside_blocks(auth_client, day):
     _, block = day
     wire = [{"block_id": block.pk, "provider": TODO, "external_id": ITEM}]
+    wire[0] |= {"sync": "synced", "sync_reason": None}
     props = page(auth_client)
     assert props["task_links"] == wire
     assert not any(isinstance(value, (dict, list)) for value in props["blocks"][0].values())

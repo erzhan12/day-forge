@@ -29,7 +29,7 @@ const props = defineProps<{
 
 const editing = ref(false)
 const rowEl = ref<HTMLElement | null>(null)
-const CONTROLS = ".check-hit, .delete-btn, .drag-handle, [data-testid=\"sheet-backdrop\"]"
+const CONTROLS = ".check-hit, .delete-btn, .drag-handle, .task-sync, [data-testid=\"sheet-backdrop\"]"
 
 const rowStyle = computed((): StyleValue | undefined => {
   const y = (props.dragging ? props.dragOffsetY ?? 0 : 0) + (props.shiftY ?? 0)

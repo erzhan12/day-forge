@@ -3,6 +3,7 @@ import type { TodoistTask } from "../types/todoist"
 import { lockLeavingTaskRow } from "../utils/taskRowLeave"
 import { useAddToDay } from "../composables/useAddToDay"
 import AddToDayButton from "./AddToDayButton.vue"
+import { useTaskSync } from "../composables/useTaskSync"
 
 defineProps<{
   tasks: TodoistTask[]
@@ -11,11 +12,22 @@ defineProps<{
 }>()
 
 const addToDay = useAddToDay()
+const taskSync = useTaskSync()
 
 const emit = defineEmits<{
   (e: "retry"): void
   (e: "complete", taskId: string): void
 }>()
+
+// A linked item is completed through its block, which then syncs the item.
+async function onComplete(event: Event, id: string) {
+  if (!taskSync?.isLinked("todoist", id)) {
+    emit("complete", id)
+    return
+  }
+  const checkbox = event.target as HTMLInputElement
+  if (!(await taskSync.completeItem("todoist", id))) checkbox.checked = false
+}
 </script>
 
 <template>
@@ -41,7 +53,8 @@ const emit = defineEmits<{
           class="todoist-complete df-checkbox"
           data-testid="todoist-complete"
           :aria-label="`Complete task: ${task.title}`"
-          @change="emit('complete', task.id)"
+          :disabled="taskSync?.isLinked('todoist', task.id) && taskSync.isDisabled.value"
+          @change="onComplete($event, task.id)"
         />
         <span :id="`todoist-title-${task.id}`" class="todoist-task-title df-task-title">{{ task.title }}</span>
         <AddToDayButton

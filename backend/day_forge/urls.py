@@ -12,6 +12,7 @@ from schedules import export_api as schedules_export_api
 from schedules import export_token_api as schedules_export_token_api
 from schedules import legal_views as schedules_legal_views
 from schedules import settings_api as schedule_settings_api
+from schedules import task_sync as schedules_task_sync
 from schedules import views as schedules_views
 from templates_mgr import api as templates_api
 from templates_mgr import views as templates_views
@@ -39,6 +40,11 @@ urlpatterns = [
         name="create_block",
     ),
     path("api/blocks/<int:pk>/", schedules_api.block_detail, name="block_detail"),
+    path(
+        "api/blocks/<int:pk>/sync-task/",
+        schedules_task_sync.sync_block_task,
+        name="sync_block_task",
+    ),
     path("api/blocks/reorder/", schedules_api.reorder_blocks, name="reorder_blocks"),
     path(
         "api/user/schedule-settings/",

@@ -82,7 +82,7 @@ beforeEach(() => {
         const id = 100 + blocks.length
         blocks = [...blocks, block(id, body.source_task?.title)]
         const source = body.source_task ?? { provider: "todoist", id: "1" }
-        links = [...links, { block_id: id, provider: source.provider, external_id: source.id }]
+        links = [...links, { block_id: id, provider: source.provider, external_id: source.id, sync: "synced", sync_reason: null }]
         return done(body.expected_revision + 1, { blocks, task_links: links, applied: true, explanation: "Added.", ask: null })
       },
       ask: (source = null) => done(body.expected_revision, {
@@ -227,7 +227,7 @@ describe("Add to day", () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
     const { button, label } = mountPage({
-      blocks: [block(5), block(6)], links: [{ block_id: 6, provider: "todoist", external_id: "1" }],
+      blocks: [block(5), block(6)], links: [{ block_id: 6, provider: "todoist", external_id: "1", sync: "synced", sync_reason: null }],
     })
     expect(label()).toBe("In your day")
     await button().trigger("click")
@@ -243,7 +243,7 @@ describe("Add to day", () => {
 
   it("comes back when the block is gone", async () => {
     const { label, controller } = mountPage({
-      blocks: [block(5)], links: [{ block_id: 5, provider: "todoist", external_id: "1" }],
+      blocks: [block(5)], links: [{ block_id: 5, provider: "todoist", external_id: "1", sync: "synced", sync_reason: null }],
     })
     const captured = controller.scheduleRevision.begin(DAY)!
     await controller.scheduleRevision.settle(captured, { ok: true, status: 200, data: {

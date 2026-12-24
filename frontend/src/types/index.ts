@@ -18,6 +18,9 @@ export interface TaskLink {
   block_id: number
   provider: TaskProvider
   external_id: string
+  /** How the item stands to the block's checkbox, as the server knows it. */
+  sync: "synced" | "pending" | "syncing" | "failed" | "skipped"
+  sync_reason: string | null
 }
 
 /** The task item whose title a chat turn adds to the day. */

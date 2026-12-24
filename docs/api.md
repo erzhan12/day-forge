@@ -24,14 +24,20 @@ Successful mutation responses include a canonical snapshot captured inside the t
 {
   "schedule": {"id": 12, "date": "2026-10-11", "status": "active", "revision": 8},
   "blocks": [{"id": 42, "title": "Standup", "start_time": "09:00", "end_time": "09:15", "category": "work", "is_completed": false, "sort_order": 0}],
-  "task_links": [{"block_id": 42, "provider": "todoist", "external_id": "6X7rM8997g3RQmvh"}],
+  "task_links": [{"block_id": 42, "provider": "todoist", "external_id": "6X7rM8997g3RQmvh", "sync": "synced", "sync_reason": null}],
   "revision": 8
 }
 ```
 
 Create/PATCH retain the changed block fields at the top level; DELETE retains `ok: true`. Reorder/restore return the snapshot directly. AI replies add their documented action/ask/outcome fields. Do not replace state from an obsolete response or from another account/date. A successful no-op retains revision; accepted block or status changes advance it once. Forward edits promote draft/reviewed to active. Restore preserves status, and draft generation stays draft.
 
-`task_links` lists the day's blocks that were added from a Todoist or Habitica item (feature 0130); the schedule page has the same `task_links` prop. One item has at most one block per day. Deleting the block removes the entry and does not touch the item; Undo brings it back.
+`task_links` lists the day's blocks that were added from a Todoist or Habitica item (feature 0130); the schedule page has the same `task_links` prop. One item has at most one block per day. Deleting the block removes the entry and does not touch the item; Undo brings it back. `sync` says how the item stands to the block's checkbox:
+
+- `synced`: the item matches the block.
+- `pending`: nobody has sent this state yet; the client calls `sync-task`.
+- `syncing`: a request is running, possibly from another tab.
+- `failed`: the last attempt for this state failed. `sync_reason` is `credentials`, `disconnected`, `not_found`, `rate_limited` or `unavailable`. Only the user repeats it.
+- `skipped`: the item cannot follow. `sync_reason` is `daily_other_day` (a Habitica daily counts only on the current day) or `recurring_moved` (Todoist has moved a repeating task to its next date).
 
 Each serialized block also carries an opaque signed `restore_proof`. Keep it with the block snapshot for Undo; do not construct or modify it. The server owns stored origin, which is not a writable API field. Calendar-import and legacy/unverified block titles are masked in AI schedule context and draft history; scheduling times, category and completion remain available. Matching protected titles are masked in the provider-bound chat transcript. User-written rules, templates and copied text remain separate AI inputs; see `/privacy/`.
 
@@ -87,6 +93,12 @@ Send JSON `{"expected_revision": 8}` with CSRF. The block must belong to the aut
 Body: `expected_revision` and a nonempty `updates` list, at most 100 items. Each item has distinct plain-integer `id`, `start_time`, `end_time`, and `sort_order` (0–10000). All IDs must belong to one owned schedule. Changed boundaries enforce the grid and day window; unchanged imported boundaries remain valid.
 
 The planner validates the entire final schedule, so an atomic swap can succeed although an intermediate sequential update would overlap. Success: 200 mutation snapshot. Bad shape, duplicate IDs, mixed days, invalid interval/order or final overlap returns 400; missing/foreign IDs return 404. Failure changes no rows.
+
+### `POST /api/blocks/{id}/sync-task/`
+
+Brings the Todoist or Habitica item of a linked block to the state of the block's checkbox (feature 0130). No body and no `expected_revision`: the target is the block's current `is_completed`, and the schedule revision does not change. Returns `200 {"task_link": {...}}` with the link in the `task_links` format, also when the provider failed. `sync: "pending"` in the reply means the checkbox changed during the request, so the client calls again. A block without a link, or another user's block, returns 404.
+
+One request per link runs at a time; a second one gets `syncing` without a provider call. The server reads the item before it writes, so an item that already matches is not written again.
 
 ### `POST /api/schedules/{date}/blocks/restore/`
 

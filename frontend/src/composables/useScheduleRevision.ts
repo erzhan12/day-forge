@@ -34,6 +34,8 @@ export interface ScheduleRevisionState {
   blocks: Readonly<Ref<TimeBlock[]>>
   /** Always from the same response as `blocks`. */
   taskLinks: Readonly<Ref<TaskLink[]>>
+  /** Update one link's sync state, which changes without a new revision. */
+  updateTaskLink: (link: unknown) => void
   phase: Readonly<Ref<MutationPhase>>
   busy: Readonly<Ref<boolean>>
   synchronizing: Readonly<Ref<boolean>>
@@ -67,10 +69,11 @@ function validBlocks(value: unknown): value is TimeBlock[] {
     && typeof block.category === "string" && typeof block.is_completed === "boolean"
     && Number.isSafeInteger(block.sort_order))
 }
+const LINK_SYNC_STATES = ["synced", "pending", "syncing", "failed", "skipped"]
 function readTaskLinks(value: unknown): TaskLink[] {
   return Array.isArray(value) ? value.filter((link): link is TaskLink => Boolean(link) && typeof link === "object"
     && Number.isSafeInteger(link.block_id) && ["todoist", "habitica"].includes(link.provider)
-    && typeof link.external_id === "string") : []
+    && typeof link.external_id === "string" && LINK_SYNC_STATES.includes(link.sync)) : []
 }
 function cloneBlocks(blocks: readonly TimeBlock[]): TimeBlock[] { return blocks.map((block) => ({ ...block })) }
 function sameBlocks(a: readonly TimeBlock[], b: readonly TimeBlock[]): boolean {
@@ -316,6 +319,10 @@ export function createScheduleRevision(
   const state: ScheduleRevisionState = {
     revision: readonly(revision), schedule: readonly(schedule), blocks: shallowReadonly(blocks),
     taskLinks: shallowReadonly(taskLinks),
+    updateTaskLink(value) {
+      const [next] = readTaskLinks([value])
+      if (next) taskLinks.value = taskLinks.value.map((link) => link.block_id === next.block_id ? next : link)
+    },
     phase: readonly(phase), busy: readonly(busy), synchronizing: readonly(synchronizing), stalled: readonly(stalled), resync,
     capture, isCurrent, accept, invalidate, reset,
     begin(requestDate, expectedRevision, only) {

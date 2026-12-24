@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from "vue"
 import type { NormalizedEvent, ProviderErrorBanner } from "../types/calendar"
 import type { ExternalCalendarPlacement } from "../utils/externalCalendarPlacementStorage"
+import type { TaskProvider } from "../types"
 import { useCalendar } from "./useCalendar"
 import { useExternalSourcePoll } from "./useExternalSourcePoll"
 import { useGoogleCalendar } from "./useGoogleCalendar"
@@ -143,9 +144,13 @@ export function useExternalSources(options: ExternalSourcesOptions) {
   function completeHabiticaTask(taskId: string) {
     if (habitica.state.connected) void habitica.completeTask(taskId)
   }
+  function refreshTaskSource(provider: TaskProvider, date = options.date.value) {
+    const source = provider === "todoist" ? todoist : habitica
+    if (source.state.statusKnown && source.state.connected) void source.refreshTasks(date)
+  }
   function refreshExternalTasks(date = options.date.value) {
-    if (todoist.state.statusKnown && todoist.state.connected) void todoist.refreshTasks(date)
-    if (habitica.state.statusKnown && habitica.state.connected) void habitica.refreshTasks(date)
+    refreshTaskSource("todoist", date)
+    refreshTaskSource("habitica", date)
   }
   function refreshExternalCalendars(date = options.date.value) {
     if (calendar.state.statusKnown && calendar.state.connected) void calendar.refreshEvents(date)
@@ -183,7 +188,7 @@ export function useExternalSources(options: ExternalSourcesOptions) {
     calendar, googleCalendar, todoist, habitica,
     mergedExternalEvents, externalConnected, externalLoading, externalErrorBanners,
     retryExternalFetch, retryTodoistTasks, completeTodoistTask,
-    retryHabiticaTasks, completeHabiticaTask, refreshExternalTasks, refreshExternalCalendars,
+    retryHabiticaTasks, completeHabiticaTask, refreshExternalTasks, refreshTaskSource, refreshExternalCalendars,
     externalCalendarInSidebar, externalCalendarInCenter, externalCalendarVisible,
     tasksBranch, calendarsBranch, externalPollActive, leftSidebarVisible,
   }

@@ -188,6 +188,9 @@ class TestPrivacyDisclosures:
         assert "not added to AI prompts until you add a task to your day" in body
         assert "sends its title to the AI provider" in body
 
+    def test_discloses_that_a_linked_block_changes_the_task(self, body):
+        assert "also through the block you added it as, sends that change" in body
+
     def test_states_ai_messages_are_logged_verbatim(self, body):
         assert "verbatim" in body
 
