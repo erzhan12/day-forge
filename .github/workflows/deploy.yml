@@ -147,6 +147,7 @@ jobs:
           WHOOP_OAUTH_CLIENT_SECRET: ${{ secrets.WHOOP_OAUTH_CLIENT_SECRET }}
           WHOOP_OAUTH_REDIRECT_URI: ${{ secrets.WHOOP_OAUTH_REDIRECT_URI }}
           WHOOP_OAUTH_TOKEN_KEY: ${{ secrets.WHOOP_OAUTH_TOKEN_KEY }}
+          HABIT_REWARD_ENCRYPTION_KEY: ${{ secrets.HABIT_REWARD_ENCRYPTION_KEY }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
@@ -248,6 +249,11 @@ jobs:
           for _name, _value in _whoop.items():
               if _value is not None:
                   lines.append(dotenv_line(_name, _value))
+          # Optional habit-reward (feature 0131): unset -> the feature is off and
+          # boot unaffected. Omitted here means erased on the droplet.
+          _habit_reward = optional("HABIT_REWARD_ENCRYPTION_KEY")
+          if _habit_reward is not None:
+              lines.append(dotenv_line("HABIT_REWARD_ENCRYPTION_KEY", _habit_reward))
           # Optional Anthropic (feature 0116): unset -> OpenRouter on LLM_API_KEY.
           # Never require(): production may stay OpenRouter-only. Wholesale .env
           # rewrite — omitted here means erased on the droplet.

@@ -48,6 +48,7 @@ Add an **A record**: host `dayforge` → the droplet's public IP. (Subdomain of
 | `LLM_MODEL` | OpenRouter model id (command/chat) |
 | `LLM_DRAFT_MODEL` | OpenRouter model id (draft) |
 | `ANTHROPIC_API_KEY` | **Optional.** Direct Anthropic key when Django admin **LLM provider configuration** uses provider `anthropic`. Unset ⇒ deploy unchanged; OpenRouter stays on `LLM_API_KEY`. Deploy never fails when this secret is empty. Wholesale `.env` rewrite — omit in CI erases any previous value on the droplet. |
+| `HABIT_REWARD_ENCRYPTION_KEY` | **Optional.** Fernet key for the stored habit-reward API keys (feature 0131), generated like the ones above. Unset ⇒ the feature is off and the deploy is unchanged. Wholesale `.env` rewrite: omit in CI erases it on the droplet. |
 | `DJANGO_SUPERUSER_USERNAME` / `_EMAIL` / `_PASSWORD` | admin login — `$` and `'` are fine (CI writes single-quoted `.env` with `\'` escaping) |
 
 > `CALDAV_ENCRYPTION_KEY` is **required** for a `DEBUG=0` boot even if nobody uses

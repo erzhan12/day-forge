@@ -17,6 +17,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
+from habit_reward_sync.sync import record_daily_click
 from habitica_sync import cache as habitica_cache
 from habitica_sync import service as habitica
 from habitica_sync.models import HabiticaAccount
@@ -117,13 +118,19 @@ def _apply(user, link: BlockTaskLink, completed: bool) -> str | None:
             todoist_cache.invalidate_tasks(account)
         return None if followed else "recurring_moved"
     account = HabiticaAccount.objects.get(user=user)
+
+    def before_score() -> None:
+        _write(link, synced_completed=None)
+        if completed:
+            record_daily_click(user, link.external_id)
+
     try:
         followed = habitica.set_task_completed(
             account,
             link.external_id,
             completed,
             is_today=link.schedule.date == user_local_date_readonly(user),
-            before_write=lambda: _write(link, synced_completed=None),
+            before_write=before_score,
         )
     finally:
         habitica_cache.invalidate_tasks(account)

@@ -24,7 +24,7 @@ durable request identity from the proposed server-owned pending intent.
 | [export.md](.claude/rules/export.md) | Daily export and the personal export token |
 | [ai-safety.md](.claude/rules/ai-safety.md) | AI requests, pending intent, replay guard, privacy |
 | [frontend-undo.md](.claude/rules/frontend-undo.md) | Page ownership, Undo, Inertia release, theme bootstrap |
-| [integrations.md](.claude/rules/integrations.md) | Calendar, Google, Todoist, Habitica, WHOOP, external rail |
+| [integrations.md](.claude/rules/integrations.md) | Calendar, Google, Todoist, Habitica, WHOOP, habit-reward, external rail |
 | [ui.md](.claude/rules/ui.md) | PiP, notifications, Dark 4a, Settings typography |
 | [testing.md](.claude/rules/testing.md) | Playwright smoke, seeders, SQLite lock tests |
 | [project.md](.claude/rules/project.md) | Environment variables, legal pages, key-rotation notes |

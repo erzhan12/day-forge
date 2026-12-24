@@ -5,6 +5,7 @@ paths:
   - "backend/todoist_sync/**"
   - "backend/habitica_sync/**"
   - "backend/whoop_sync/**"
+  - "backend/habit_reward_sync/**"
   - "backend/common/integration_*.py"
   - "backend/tests/test_calendar_*.py"
   - "backend/tests/test_caldav_*.py"
@@ -12,6 +13,7 @@ paths:
   - "backend/tests/test_todoist_*.py"
   - "backend/tests/test_habitica_*.py"
   - "backend/tests/test_whoop_*.py"
+  - "backend/tests/test_habit_reward_*.py"
   - "backend/tests/test_travel_rules.py"
   - "backend/tests/test_integration_*.py"
   - "backend/tests/test_from_event.py"
@@ -60,5 +62,7 @@ paths:
 - The external task rail groups connected Todoist and Habitica sources. Silent polling fans out only to relevant connected sources while visible and enabled by `EXTERNAL_TASKS_POLL_INTERVAL_SECONDS`; `0` disables it. The interval controls upstream request load. A completion rollback restores only the removed task into the current list, never a stale whole-list snapshot. External task text remains outside AI prompts, except the title of an item the user adds with "Add to day" (see `ai-safety.md`).
 - A block added from an item keeps the item's completion in step (`backend/schedules/task_sync.py`, `frontend/src/composables/useTaskSync.ts`). The block's checkbox is the source of truth and the server derives the link's `sync` state; the page starts a request only for `pending`, and the server repeats a stored failure only with `retry`. Sync state changes without a new schedule revision, because a revision bump would drop Undo.
 - Provider facts behind that code: Habitica answers 401 when it scores a task that is already in the wanted state, and scores a daily for its current day only. Closing a recurring Todoist task moves its due date and leaves it open; reopening it does nothing; closing a completed task is a 404. A repeating task due after the block's day was already completed or postponed in Todoist, so closing it would complete the next occurrence. So always read the item first, and clear `synced_completed` before a write, whose answer can be lost.
+- habit-reward (`backend/habit_reward_sync/`, feature 0131) receives completions of paired Habitica Habits and Dailies. An API key cannot take a completion back, so a doubtful mark is not sent: it must be 2 minutes old and still stand in the history read by the same run. `HabitRewardDelivery` is unique per pair and date, and the date never changes once stored.
+- Habitica history facts behind it: a missed Daily gets an entry with `completed: false` at the day turnover, so only `completed: true` counts. "-" on a Habit raises `scoredDown` and moves the entry's time, but never lowers `scoredUp`. The "yesterday" prompt ticks Dailies just before the turnover, so a tick followed by a turnover on the same day belongs to the day before, unless Day Forge made it. Code that ticks a Daily in Habitica must therefore call `record_daily_click` before the request, because the answer can be lost. Turnover times are in `history.exp` of `GET /user`; Habitica runs the turnover only on `POST /cron`, which Day Forge never sends because it applies damage.
 - Calendar provider requests span the saved-zone local day converted to UTC, including daylight-saving transitions. Timed events carry UTC instants; all-day events carry inclusive start and exclusive end dates. Import computes local block times for the viewed day before POST. Travel rules match keyword rules first, then calendar-only rules, in ascending order within each class. Rule and travel-rule swaps use their atomic swap endpoints rather than two PATCH requests. See [R08](../../docs/REFACTORING_R08.md).
 - External calendar `ee-item--past` uses the saved-zone civil date from `useNowMinutes.todayDate` (`nowDate` is null off-today and cannot classify a yesterday view after midnight). Schedule passes `todayDate` into every `ExternalEventsPanel`. A panel must not cache a one-shot `todayString()` for its lifetime; if `todayDate` is omitted, re-sample `todayString(timeZone)` when `nowMinutes` ticks. See feature 0112 and issue #229.

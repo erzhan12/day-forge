@@ -1,0 +1,296 @@
+"""Send completions of paired Habitica items to habit-reward (feature 0131).
+
+A completion in habit-reward cannot be taken back with an API key, so every
+doubt is resolved towards not sending: a mark must be ``SETTLE`` old and must
+still stand in the history read by the same run. No transaction is open while
+either service answers.
+"""
+
+import logging
+import uuid
+from datetime import date, datetime, timedelta, tzinfo
+
+from common.db import write_transaction
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
+from habitica_sync import service as habitica
+from habitica_sync.models import HabiticaAccount
+from schedules.models import UserScheduleSettings
+from schedules.window import (
+    resolve_time_zone,
+    user_local_date_readonly,
+    user_time_zone_readonly,
+)
+
+from habit_reward_sync import client
+from habit_reward_sync.marks import HabiticaDay, daily_mark_date, daily_marks, habit_marks
+from habit_reward_sync.models import HabitRewardAccount, HabitRewardDelivery, HabitRewardLink
+
+logger = logging.getLogger(__name__)
+
+SETTLE = timedelta(minutes=2)
+# habit-reward accepts a completion up to this many days back.
+MAX_AGE_DAYS = 7
+MAX_SENDS_PER_RUN = 20
+# Our clock and Habitica's may differ by this much around a click.
+CLOCK_SKEW = timedelta(seconds=5)
+
+State = HabitRewardDelivery.State
+TaskType = HabitRewardLink.TaskType
+
+
+class _LeaseLost(Exception):
+    """Another run took the account over."""
+
+
+def is_enabled() -> bool:
+    return bool(settings.HABIT_REWARD_ENCRYPTION_KEY)
+
+
+# ── Clicks in Day Forge ─────────────────────────────────────────────────────
+
+
+def record_daily_click(user, task_id: str) -> None:
+    """Remember that Day Forge is about to tick a Daily for the user's today.
+
+    Without this a turnover later the same day would make the tick look like an
+    answer about yesterday. Call it before the request to Habitica, whose answer
+    can be lost: if no tick follows, the next runs find none and cancel the
+    delivery. Never fails the click itself.
+    """
+    if not is_enabled():
+        return
+    try:
+        links = HabitRewardLink.objects.filter(
+            user=user, task_id=task_id, task_type=TaskType.DAILY, pause_reason=""
+        )
+        if not links.exists():
+            return
+        today = user_local_date_readonly(user)
+        now = timezone.now()
+        # One request, with a connect and a read timeout.
+        latest = now + timedelta(seconds=2 * settings.HABITICA_REQUEST_TIMEOUT)
+        with write_transaction():
+            link = links.first()
+            if link is not None:
+                _mark(link, today, now - CLOCK_SKEW, latest + CLOCK_SKEW)
+    except Exception as e:
+        logger.warning("habit-reward click was not recorded: %s", type(e).__name__)
+
+
+def _mark(link: HabitRewardLink, target_date: date, first: datetime, last: datetime) -> None:
+    """Record a standing mark for a date. A date that was sent stays sent."""
+    delivery, created = HabitRewardDelivery.objects.get_or_create(
+        link=link,
+        target_date=target_date,
+        defaults={"first_marked_at": first, "last_marked_at": last},
+    )
+    if created:
+        return
+    delivery.first_marked_at = min(delivery.first_marked_at, first)
+    delivery.last_marked_at = max(delivery.last_marked_at, last)
+    if delivery.state == State.CANCELLED:
+        delivery.state = State.WAITING
+        delivery.problem = ""
+    delivery.save(update_fields=["first_marked_at", "last_marked_at", "state", "problem"])
+
+
+# ── One run ─────────────────────────────────────────────────────────────────
+
+
+def _lease_duration() -> timedelta:
+    # Each request has a connect and a read timeout.
+    return timedelta(
+        seconds=2 * 3 * settings.HABITICA_REQUEST_TIMEOUT
+        + 2 * MAX_SENDS_PER_RUN * settings.HABIT_REWARD_REQUEST_TIMEOUT
+        + 60
+    )
+
+
+def _claim(account_id: int) -> HabitRewardAccount | None:
+    with write_transaction():
+        account = HabitRewardAccount.objects.filter(pk=account_id, is_paused=False).first()
+        now = timezone.now()
+        if account is None or (account.lease_until is not None and account.lease_until > now):
+            return None
+        account.lease_token = uuid.uuid4()
+        account.lease_until = now + _lease_duration()
+        account.save(update_fields=["lease_token", "lease_until"])
+        return account
+
+
+def _update_account(account: HabitRewardAccount, **fields) -> None:
+    """Write while this run holds the lease. A new API key drops the lease."""
+    updated = HabitRewardAccount.objects.filter(
+        pk=account.pk, lease_token=account.lease_token
+    ).update(**fields)
+    if not updated:
+        raise _LeaseLost
+
+
+def _active_links(user):
+    return HabitRewardLink.objects.filter(user=user, pause_reason="")
+
+
+def _reconcile_link(
+    link: HabitRewardLink, history: list, day: HabiticaDay, read_at: datetime
+) -> None:
+    """Bring the link's deliveries in line with the marks that stand now."""
+    since = max(link.active_since, read_at - timedelta(days=MAX_AGE_DAYS + 2))
+    deliveries = list(link.deliveries.filter(last_marked_at__gte=since))
+    if link.task_type == TaskType.HABIT:
+        marks = [
+            (target, moment)
+            for target, moment in habit_marks(history, since, link.active_since, day).items()
+        ]
+    else:
+        marks = []
+        for moment in daily_marks(history, since):
+            known = next(
+                (d for d in deliveries if d.first_marked_at <= moment <= d.last_marked_at), None
+            )
+            marks.append((known.target_date if known else daily_mark_date(moment, day), moment))
+    for target, moment in marks:
+        _mark(link, target, moment, moment)
+    # A click recorded while Habitica was being read is missing from the
+    # history. It is not due yet either, so the next run decides about it.
+    link.deliveries.filter(state=State.WAITING, last_marked_at__lte=read_at - SETTLE).exclude(
+        target_date__in={target for target, _ in marks}
+    ).update(state=State.CANCELLED, problem="")
+
+
+def _reconcile(
+    account: HabitRewardAccount,
+    habitica_account: HabiticaAccount,
+    history: habitica.ActivityHistory,
+    zone: tzinfo,
+    read_at: datetime,
+) -> None:
+    day = HabiticaDay(zone, history.day_start, history.turnovers)
+    offset = read_at.astimezone(zone).utcoffset()
+    with write_transaction():
+        _update_account(
+            account,
+            habitica_zone_differs=offset != timedelta(minutes=-history.timezone_offset),
+        )
+        for link in _active_links(account.user):
+            task_type, entries = history.tasks.get(link.task_id, (None, []))
+            if (
+                link.habitica_user_id != habitica_account.api_user_id
+                or task_type != link.task_type
+            ):
+                link.pause_reason = "missing"
+                link.save(update_fields=["pause_reason"])
+                continue
+            _reconcile_link(link, entries, day, read_at)
+
+
+def _due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime):
+    """Waiting deliveries that may be sent now, oldest date first."""
+    waiting = HabitRewardDelivery.objects.filter(
+        link__in=_active_links(account.user), state=State.WAITING
+    )
+    reward_zone = resolve_time_zone(account.reward_time_zone) if account.reward_time_zone else zone
+    today = timezone.now().astimezone(reward_zone).date()
+    oldest = today - timedelta(days=MAX_AGE_DAYS)
+    waiting.filter(target_date__lt=oldest).update(state=State.CANCELLED, problem="expired")
+    return waiting.filter(
+        target_date__gte=oldest, target_date__lte=today, last_marked_at__lte=read_at - SETTLE
+    ).select_related("link").order_by("target_date", "pk")[:MAX_SENDS_PER_RUN]
+
+
+def _save_result(account: HabitRewardAccount, delivery: HabitRewardDelivery, **fields) -> None:
+    with write_transaction():
+        _update_account(account, last_checked_at=timezone.now())
+        HabitRewardDelivery.objects.filter(pk=delivery.pk).update(**fields)
+
+
+def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> str:
+    """Send what is due; return the account's problem, or empty."""
+    due = list(_due(account, zone, read_at))
+    if not due:
+        return ""
+    api_key = account.get_api_key()
+    for delivery in due:
+        # The pair may have been removed or paused since the list was read.
+        if not _active_links(account.user).filter(pk=delivery.link_id).exists():
+            continue
+        try:
+            done = client.complete_habit(api_key, delivery.link.habit_id, delivery.target_date)
+        except client.RewardAuthError:
+            _save_result(account, delivery, problem="credentials")
+            _update_account(account, is_paused=True)
+            return "credentials"
+        except client.RewardUnavailableError as e:
+            logger.info("habit-reward delivery %s will be repeated: %s", delivery.pk, e)
+            _save_result(account, delivery, problem="unavailable")
+            return "unavailable"
+        except client.RewardRefusedError as e:
+            logger.warning("habit-reward delivery %s: %s", delivery.pk, e)
+            _save_result(account, delivery, problem=e.reason)
+            HabitRewardLink.objects.filter(pk=delivery.link_id).update(pause_reason=e.reason)
+            continue
+        _save_result(
+            account,
+            delivery,
+            state=State.DONE,
+            problem="",
+            habit_name=done.habit_name,
+            streak=done.streak,
+            sent_at=timezone.now(),
+        )
+        if done.time_zone:
+            _update_account(account, reward_time_zone=done.time_zone)
+    return ""
+
+
+def _run(account: HabitRewardAccount) -> str:
+    task_types = set(_active_links(account.user).values_list("task_type", flat=True))
+    if not task_types:
+        return ""
+    # Without a saved zone the date of a mark would be a guess.
+    if not UserScheduleSettings.objects.filter(user=account.user).exists():
+        return "no_time_zone"
+    zone = user_time_zone_readonly(account.user)
+    habitica_account = HabiticaAccount.objects.filter(user=account.user).first()
+    if habitica_account is None:
+        return "habitica_disconnected"
+    read_at = timezone.now()
+    try:
+        history = habitica.fetch_activity_history(habitica_account, task_types)
+    except habitica.HabiticaAuthError:
+        return "habitica_credentials"
+    except habitica.HabiticaError:
+        return "habitica_unavailable"
+    _reconcile(account, habitica_account, history, zone, read_at)
+    return _send_due(account, zone, read_at)
+
+
+def sync_account(account_id: int) -> str | None:
+    """Run one account's sync. ``None`` when it is paused or already running."""
+    account = _claim(account_id)
+    if account is None:
+        return None
+    try:
+        try:
+            problem = _run(account)
+        except _LeaseLost:
+            raise
+        except ImproperlyConfigured:
+            problem = "configuration"
+        except Exception as e:
+            # The class name only: the text could hold a secret or an item title.
+            logger.error("habit-reward sync of account %s failed: %s", account.pk, type(e).__name__)
+            problem = "internal"
+        _update_account(
+            account,
+            problem=problem,
+            last_checked_at=timezone.now(),
+            lease_token=None,
+            lease_until=None,
+        )
+    except _LeaseLost:
+        logger.info("habit-reward sync of account %s lost its lease", account.pk)
+        return None
+    return problem
