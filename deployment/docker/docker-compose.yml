@@ -98,6 +98,43 @@ services:
       retries: 1
       start_period: 10m
 
+  habit_reward:
+    # Sends completions of paired Habitica items to habit-reward every 5 minutes
+    # (feature 0131). Same image as web without its entrypoint (no migrate or
+    # collectstatic). A stdlib-only loop starts one short Django process per run,
+    # so the ~85 MB it needs are free between runs. Off without
+    # HABIT_REWARD_ENCRYPTION_KEY. See deployment/README.md.
+    image: ${DOCKER_IMAGE:?Set DOCKER_IMAGE in .env — CI writes ghcr.io/<owner>/day-forge:<sha>}
+    container_name: day_forge_habit_reward
+    restart: unless-stopped
+    entrypoint: ["python", "scripts/habit_reward_worker.py"]
+    command: ["daemon"]
+    mem_limit: 200m
+    memswap_limit: 400m
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./data:/app/db
+    depends_on:
+      web:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Unhealthy once no run has succeeded for 15 minutes.
+      test: ["CMD", "python", "scripts/habit_reward_worker.py", "check"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 5m
+
   mcp:
     # Companion image for the Streamable HTTP MCP proxy (feature 0089 / issue #290).
     # CI writes DOCKER_IMAGE_MCP into .env wholesale alongside DOCKER_IMAGE — omit = erase.

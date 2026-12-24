@@ -22,6 +22,9 @@ class HabitRewardAccount(models.Model):
     reward_time_zone = models.CharField(max_length=64, blank=True, default="")
     # Whether Habitica's stored UTC offset differs from the saved zone.
     habitica_zone_differs = models.BooleanField(default=False)
+    # The Habitica day its last turnover opened, and the hour its days start.
+    habitica_day = models.DateField(null=True, blank=True)
+    habitica_day_start = models.PositiveSmallIntegerField(null=True, blank=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)
     lease_token = models.UUIDField(null=True, blank=True)
     lease_until = models.DateTimeField(null=True, blank=True)

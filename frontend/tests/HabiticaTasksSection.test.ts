@@ -33,6 +33,15 @@ describe("HabiticaTasksSection", () => {
     expect(wrapper.text()).not.toContain("Todo")
   })
 
+  it("asks to open Habitica only while its new day is due", async () => {
+    const wrapper = mount(HabiticaTasksSection, {
+      props: { tasks: [], loading: false, error: null, newDayDue: true },
+    })
+    expect(wrapper.get('[data-testid="habitica-new-day"]').text()).toContain("Open Habitica")
+    await wrapper.setProps({ newDayDue: false })
+    expect(wrapper.find('[data-testid="habitica-new-day"]').exists()).toBe(false)
+  })
+
   it("keeps loaded tasks visible and actionable beside a refresh error", async () => {
     const wrapper = mount(HabiticaTasksSection, {
       props: { tasks: [DAILY], loading: false, error: "Habitica service unavailable." },

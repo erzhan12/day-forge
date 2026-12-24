@@ -7,6 +7,7 @@ import SettingsCategoriesPanel from "../components/settings/SettingsCategoriesPa
 import SettingsAiAssistantPanel from "../components/settings/SettingsAiAssistantPanel.vue"
 import SettingsAppearancePanel from "../components/settings/SettingsAppearancePanel.vue"
 import DailyExportTokenPanel from "../components/settings/DailyExportTokenPanel.vue"
+import HabitRewardPanel from "../components/settings/HabitRewardPanel.vue"
 import SettingsIntegrationsPanel from "../components/settings/SettingsIntegrationsPanel.vue"
 import SettingsNav from "../components/settings/SettingsNav.vue"
 import SettingsNotificationsPanel from "../components/settings/SettingsNotificationsPanel.vue"
@@ -335,6 +336,12 @@ async function handleHabiticaDisconnect(): Promise<void> {
               :habitica-busy="habiticaBusy"
               :handle-habitica-connect="handleHabiticaConnect"
               :handle-habitica-disconnect="handleHabiticaDisconnect"
+            />
+            <!-- `v-if`: opening the topic reads the live status and Habitica's items. -->
+            <HabitRewardPanel
+              v-if="activeTopic === 'integrations'"
+              :habitica-user-id="habiticaConnectedUserId"
+              :time-zone="schedule_window.time_zone"
             />
             <!-- `v-if` (not `v-show`, unlike every panel above): this one
             holds a one-time secret in memory, so it must fully unmount

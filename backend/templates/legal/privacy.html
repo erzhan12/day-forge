@@ -49,6 +49,7 @@
     <li><strong>Apple Calendar / CalDAV</strong> — the server URL, your username, and an app-specific password.</li>
     <li><strong>Todoist</strong> — your personal API token.</li>
     <li><strong>Habitica</strong> — your Habitica user ID and API token.</li>
+    <li><strong>habit-reward</strong> — your habit-reward API key. Day Forge also stores which Habitica items you paired with which habit IDs, the dates it sent, and the habit name and streak from the answer.</li>
     <li><strong>Google Calendar</strong> — your Google account identifier and email address, plus OAuth refresh and access tokens.</li>
     <li><strong>WHOOP</strong> — OAuth refresh and access tokens. With them Day Forge reads your WHOOP sleep, recovery, cycle strain and workouts only when you request a daily summary (for example through your own MCP connector to Claude); it returns the summary to you and does not store those readings.</li>
 </ul>
@@ -128,7 +129,11 @@
     When a task or calendar panel is open, the server makes requests to iCloud,
     Todoist, Habitica, or Google on your behalf using the credentials you
     supplied. Completing or reopening a Todoist or Habitica task from Day Forge,
-    also through the block you added it as, sends that change to the provider. Each of those providers has its own privacy
+    also through the block you added it as, sends that change to the provider.
+    If you pair Habitica items with habit-reward, the server also reads those
+    items' completion history from Habitica every few minutes, even when Day
+    Forge is closed, and sends habit-reward the habit ID and the date of each
+    completion. Disconnecting habit-reward in Settings stops this. Each of those providers has its own privacy
     policy governing what it does with the request.
 </p>
 

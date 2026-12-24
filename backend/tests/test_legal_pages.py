@@ -166,6 +166,11 @@ class TestPrivacyDisclosures:
             " those readings."
         ) in body
 
+    def test_states_what_habit_reward_receives_and_when(self, body):
+        assert "your habit-reward API key" in body
+        assert "even when Day Forge is closed" in body
+        assert "the habit ID and the date of each completion" in body
+
     def test_states_credentials_are_encrypted_at_rest(self, body):
         assert "encrypted at rest" in body
 

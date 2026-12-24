@@ -705,6 +705,65 @@ class TestRun:
         assert API_KEY not in caplog.text
 
 
+class TestChangesDuringARun:
+    """Settings change after the history was read and before a send."""
+
+    @pytest.fixture
+    def two_due(self, world, account):
+        links = pair(account), pair(account, HABIT)
+        world.at(21, "08:00")
+        world.tick()
+        world.click("+")
+        world.at(21, "08:05")
+        return links
+
+    def test_disconnecting_stops_the_next_send(self, world, account, two_due, monkeypatch):
+        due = sync._due
+
+        def disconnect_afterwards(*args):
+            deliveries = list(due(*args))
+            HabitRewardAccount.objects.all().delete()
+            return deliveries
+
+        monkeypatch.setattr(sync, "_due", disconnect_afterwards)
+        assert sync.sync_account(account.pk) is None
+        assert world.sent == []
+
+    def test_a_new_key_stops_sending_with_the_old_one(self, world, account, two_due):
+        world.on_send = lambda: HabitRewardAccount.objects.update(
+            lease_token=None, lease_until=None
+        )
+        assert sync.sync_account(account.pk) is None
+        assert len(world.sent) == 1
+
+    def test_a_pair_resumed_meanwhile_waits_for_the_next_run(self, world, account, monkeypatch):
+        link = pair(account)
+        other = pair(account, HABIT)
+        world.at(21, "08:00")
+        world.tick()
+        world.at(21, "08:01")
+        sync.sync_account(account.pk)
+        HabitRewardLink.objects.filter(pk=link.pk).update(pause_reason="inactive")
+        world.at(21, "08:10")
+        reconcile = sync._reconcile
+
+        def resume_afterwards(*args):
+            reconcile(*args)
+            world.now += datetime.timedelta(seconds=1)
+            HabitRewardLink.objects.filter(pk=link.pk).update(
+                pause_reason="", active_since=timezone.now()
+            )
+
+        monkeypatch.setattr(sync, "_reconcile", resume_afterwards)
+        assert sync.sync_account(account.pk) == ""
+        monkeypatch.setattr(sync, "_reconcile", reconcile)
+        world.at(21, "08:15")
+        assert sync.sync_account(account.pk) == ""
+        assert world.sent == []
+        assert states(link) == {(21, "cancelled")}
+        assert states(other) == set()
+
+
 class TestStorage:
     def test_key_is_encrypted_with_its_own_setting(self, world, account, settings):
         account.refresh_from_db()

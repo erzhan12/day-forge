@@ -33,6 +33,8 @@ SETTLE = timedelta(minutes=2)
 # habit-reward accepts a completion up to this many days back.
 MAX_AGE_DAYS = 7
 MAX_SENDS_PER_RUN = 20
+# Older knowledge about Habitica's day is not shown. Runs come every 5 minutes.
+FRESH_FOR = timedelta(minutes=20)
 # Our clock and Habitica's may differ by this much around a click.
 CLOCK_SKEW = timedelta(seconds=5)
 
@@ -96,6 +98,27 @@ def _mark(link: HabitRewardLink, target_date: date, first: datetime, last: datet
     delivery.save(update_fields=["first_marked_at", "last_marked_at", "state", "problem"])
 
 
+# ── Habitica's new day ──────────────────────────────────────────────────────
+
+
+def new_day_due(user) -> bool:
+    """Whether Habitica still shows an earlier day, as far as a recent run knows.
+
+    Until its own app is opened, a Daily ticked the day before stays ticked
+    there and cannot be ticked from Day Forge.
+    """
+    if not is_enabled():
+        return False
+    now = timezone.now()
+    account = HabitRewardAccount.objects.filter(
+        user=user, last_checked_at__gte=now - FRESH_FOR, problem="", habitica_day__isnull=False
+    ).first()
+    if account is None or not _active_links(user).exists():
+        return False
+    day = HabiticaDay(user_time_zone_readonly(user), account.habitica_day_start or 0, ())
+    return day.date_of(now) > account.habitica_day
+
+
 # ── One run ─────────────────────────────────────────────────────────────────
 
 
@@ -126,6 +149,12 @@ def _update_account(account: HabitRewardAccount, **fields) -> None:
         pk=account.pk, lease_token=account.lease_token
     ).update(**fields)
     if not updated:
+        raise _LeaseLost
+
+
+def _require_lease(account: HabitRewardAccount) -> None:
+    held = HabitRewardAccount.objects.filter(pk=account.pk, lease_token=account.lease_token)
+    if not held.exists():
         raise _LeaseLost
 
 
@@ -173,6 +202,8 @@ def _reconcile(
         _update_account(
             account,
             habitica_zone_differs=offset != timedelta(minutes=-history.timezone_offset),
+            habitica_day=max(map(day.date_of, history.turnovers), default=None),
+            habitica_day_start=history.day_start,
         )
         for link in _active_links(account.user):
             task_type, entries = history.tasks.get(link.task_id, (None, []))
@@ -213,8 +244,11 @@ def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> s
         return ""
     api_key = account.get_api_key()
     for delivery in due:
-        # The pair may have been removed or paused since the list was read.
-        if not _active_links(account.user).filter(pk=delivery.link_id).exists():
+        # The user may have changed something since Habitica was read. A pair that
+        # was resumed or reconnected meanwhile is reconciled by the next run.
+        _require_lease(account)
+        link = _active_links(account.user).filter(pk=delivery.link_id, active_since__lte=read_at)
+        if not link.exists():
             continue
         try:
             done = client.complete_habit(api_key, delivery.link.habit_id, delivery.target_date)
@@ -248,6 +282,8 @@ def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> s
 def _run(account: HabitRewardAccount) -> str:
     task_types = set(_active_links(account.user).values_list("task_type", flat=True))
     if not task_types:
+        # Habitica is not read, so its day is no longer known.
+        _update_account(account, habitica_day=None)
         return ""
     # Without a saved zone the date of a mark would be a guess.
     if not UserScheduleSettings.objects.filter(user=account.user).exists():
