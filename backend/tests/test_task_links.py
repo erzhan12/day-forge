@@ -177,3 +177,19 @@ def test_a_dangling_block_id_is_no_link(auth_client, day):
     """An older image deletes a block without clearing the link (rollback)."""
     BlockTaskLink.objects.update(block_id=999_999)
     assert page(auth_client)["task_links"] == []
+
+
+def test_restore_in_any_order_links_the_right_block(auth_client, day):
+    schedule, _ = day
+    TimeBlock.objects.create(
+        schedule=schedule,
+        title="Later",
+        category="personal",
+        start_time=datetime.time(12, 0),
+        end_time=datetime.time(12, 30),
+    )
+    blocks = page(auth_client)["blocks"]
+    blocks[1]["end_time"] = "12:45"
+    undone = restore(auth_client, 0, blocks[::-1])
+    assert undone.status_code == 200, undone.content
+    assert linked_title(undone.json()) == ["Pay rent"]

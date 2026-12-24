@@ -531,8 +531,13 @@ def restore_blocks(request, date):
             return _plan_error_response(exc, overlap_message="Restored blocks would overlap.")
         created = persist_command_diff(ctx.schedule, ctx.blocks, plan.diff, restore=True)
         if created:
-            # The planner keeps command order; an unchanged day creates nothing.
-            reattach_links(ctx.schedule, zip(created, link_ids, strict=True))
+            # An unchanged day creates nothing. Start times identify the restored
+            # blocks, because they cannot overlap; the planner reorders them.
+            links = {
+                command.start_time: link_id
+                for command, link_id in zip(fresh_commands, link_ids, strict=True)
+            }
+            reattach_links(ctx.schedule, ((block, links[block.start_time]) for block in created))
 
     result = execute_schedule_mutation(
         request.user.pk, None, expected_revision, apply, date=parsed_date
