@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
+from habit_reward_sync.sync import record_daily_click
 from schedules.ratelimit import (
     connect_rate_limit_key,
     consume_rate_limit,
@@ -231,6 +232,7 @@ def complete(request: HttpRequest, task_id: str) -> JsonResponse:
             resource_state="unavailable",
         )
 
+    started_at = timezone.now()
     try:
         service.complete_task(account_row, task_id)
     except ImproperlyConfigured:
@@ -245,4 +247,5 @@ def complete(request: HttpRequest, task_id: str) -> JsonResponse:
         return _service_error_response(e, resource=True)
 
     habitica_cache.invalidate_tasks(account_row)
+    record_daily_click(request.user, task_id, started_at)
     return JsonResponse({"ok": True})

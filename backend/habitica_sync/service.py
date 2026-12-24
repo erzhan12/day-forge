@@ -3,7 +3,8 @@
 import logging
 import urllib.parse
 from collections.abc import Callable
-from datetime import date
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 
 import requests
 from django.conf import settings
@@ -312,6 +313,78 @@ def set_task_completed(
     except requests.Timeout as e:
         raise HabiticaTimeoutError("Habitica request timed out") from e
     except (requests.RequestException, KeyError, TypeError, ValueError) as e:
+        raise HabiticaProviderError("Habitica provider error") from e
+    finally:
+        del token
+
+
+@dataclass(frozen=True)
+class ActivityHistory:
+    """Raw task histories with what is needed to put their entries on days."""
+
+    # ``timezoneOffset`` as Habitica keeps it: minutes behind UTC, like JavaScript.
+    timezone_offset: int
+    day_start: int
+    # When Habitica's day turned over ("cron"); it keeps at least 60 days.
+    turnovers: tuple[datetime, ...]
+    # Task type and history by task ID. Group tasks are absent: Habitica keeps
+    # no history for them.
+    tasks: dict[str, tuple[str, list]]
+
+
+def _read(account, token: str, path: str, params: dict):
+    response = requests.get(
+        f"{settings.HABITICA_BASE_URL}{path}",
+        params=params,
+        headers=_headers(account.api_user_id, token),
+        timeout=settings.HABITICA_REQUEST_TIMEOUT,
+        # See verify_credentials: x-api-key must not follow a redirect.
+        allow_redirects=False,
+    )
+    _raise_for_status(response)
+    return response.json()["data"]
+
+
+def _turnover(raw) -> datetime | None:
+    """One ``history.exp`` date: an ISO string, or epoch ms once compressed."""
+    if type(raw) in (int, float):
+        return datetime.fromtimestamp(raw / 1000, UTC)
+    if not isinstance(raw, str):
+        return None
+    moment = datetime.fromisoformat(raw)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def fetch_activity_history(account, task_types: set[str]) -> ActivityHistory:
+    """Read the history of all tasks of ``task_types`` ("habit", "daily").
+
+    The day turnovers are read last, so a turnover that follows a tick in the
+    returned histories by a moment is not missed.
+    """
+    token = account.get_token()
+    try:
+        tasks = {}
+        for task_type in sorted(task_types):
+            for task in _read(account, token, "/tasks/user", {"type": f"{task_type}s"}):
+                if not (task.get("group") or {}).get("id"):
+                    tasks[str(task["id"])] = (task_type, list(task.get("history") or []))
+        user = _read(account, token, "/user", {"userFields": "history,preferences"})
+        preferences = user["preferences"]
+        return ActivityHistory(
+            timezone_offset=int(preferences.get("timezoneOffset") or 0),
+            day_start=int(preferences.get("dayStart") or 0),
+            turnovers=tuple(
+                moment
+                for entry in user["history"]["exp"]
+                if entry and (moment := _turnover(entry.get("date"))) is not None
+            ),
+            tasks=tasks,
+        )
+    except HabiticaError:
+        raise
+    except requests.Timeout as e:
+        raise HabiticaTimeoutError("Habitica request timed out") from e
+    except (requests.RequestException, AttributeError, LookupError, TypeError, ValueError) as e:
         raise HabiticaProviderError("Habitica provider error") from e
     finally:
         del token

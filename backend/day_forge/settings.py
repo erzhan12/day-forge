@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "habitica_sync",
     "gcal_sync",
     "whoop_sync",
+    "habit_reward_sync",
 ]
 
 MIDDLEWARE = [
@@ -532,6 +533,25 @@ if WHOOP_REQUEST_TIMEOUT <= 0:
     raise ValueError(
         "WHOOP_REQUEST_TIMEOUT must be a positive number; "
         f"got {WHOOP_REQUEST_TIMEOUT!r}"
+    )
+
+# ---------------------------------------------------------------------------
+# habit-reward (feature 0131)
+# ---------------------------------------------------------------------------
+# Fernet key for the users' habit-reward API keys. Optional at boot: empty keeps
+# the feature off; ``habit_reward_sync.E001`` rejects a malformed value.
+HABIT_REWARD_ENCRYPTION_KEY = os.environ.get("HABIT_REWARD_ENCRYPTION_KEY", "")
+HABIT_REWARD_BASE_URL = os.environ.get("HABIT_REWARD_BASE_URL", "https://habitreward.org").rstrip(
+    "/"
+)
+if not HABIT_REWARD_BASE_URL.startswith("https://"):
+    # Every request carries the user's API key.
+    raise ValueError("HABIT_REWARD_BASE_URL must start with https://")
+HABIT_REWARD_REQUEST_TIMEOUT = float(os.environ.get("HABIT_REWARD_REQUEST_TIMEOUT", "10"))
+if HABIT_REWARD_REQUEST_TIMEOUT <= 0:
+    raise ValueError(
+        "HABIT_REWARD_REQUEST_TIMEOUT must be a positive number; "
+        f"got {HABIT_REWARD_REQUEST_TIMEOUT!r}"
     )
 
 # Analytics / streak. Validated at import time so a misconfigured value

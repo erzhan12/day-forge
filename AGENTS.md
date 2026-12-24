@@ -27,7 +27,7 @@ The reusable PR/deploy workflow in `.github/workflows/ci.yml` also runs `npm aud
 - `backend/templates_mgr/`: templates, rules, preferences, and the seed command.
 - `backend/ai/`: chat and draft services, request validation, and AI interaction records.
 - `backend/analytics/`: current daily statistics and reviewed snapshots.
-- `backend/{calendar_sync,gcal_sync,todoist_sync,habitica_sync,whoop_sync}/`: external integrations; `backend/common/` holds shared infrastructure.
+- `backend/{calendar_sync,gcal_sync,todoist_sync,habitica_sync,whoop_sync,habit_reward_sync}/`: external integrations; `backend/common/` holds shared infrastructure.
 - `frontend/src/pages/`: Inertia pages for login, schedule, settings, and analytics.
 - `frontend/src/composables/useSchedulePageController.ts`: schedule page state and mutation owner; `useScheduleRevision.ts` holds the canonical revision and blocks.
 - `backend/tests/` and `frontend/tests/`: application tests.
@@ -47,7 +47,7 @@ Development rules live in `.claude/rules/`. Codex does not load them by path, so
 | Daily export and the personal export token | `.claude/rules/export.md` |
 | `backend/ai/`, chat, draft, pending intent, replay guard | `.claude/rules/ai-safety.md` |
 | Page ownership, Undo, Inertia release, theme bootstrap | `.claude/rules/frontend-undo.md` |
-| Calendar, Google, Todoist, Habitica, WHOOP, external rail | `.claude/rules/integrations.md` |
+| Calendar, Google, Todoist, Habitica, WHOOP, habit-reward, external rail | `.claude/rules/integrations.md` |
 | PiP, notifications, Dark 4a, Settings typography | `.claude/rules/ui.md` |
 | Playwright smoke, seeders, SQLite lock tests | `.claude/rules/testing.md` |
 | Environment variables, legal pages, key-rotation notes | `.claude/rules/project.md` |
