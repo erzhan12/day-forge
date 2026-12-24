@@ -183,6 +183,7 @@ def test_a_conflict_asks_and_the_answer_links_the_block(auth_client, day, provid
     assert first.json()["ask"] and first.json()["applied"] is False
     row = PendingIntent.objects.get()
     assert row.source_task == {"provider": "habitica", "id": HABIT}
+    assert first.json()["pending_intent"]["source_task"] == row.source_task
     assert [item["type"] for item in row.items] == ["add"]
     # 16:00 is before dinner: the title's own "after" must not reject it.
     provider.result = result([add("Reading", "16:00", "16:30")], decision="continue")

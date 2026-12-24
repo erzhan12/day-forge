@@ -183,7 +183,10 @@ class TestPrivacyDisclosures:
         assert "generic label in schedule context and chat history" in body
         assert "its time and category can be used" in body
         assert "Text you enter in a" in body
-        assert "not added to AI prompts" in body
+
+    def test_discloses_task_title_egress_on_add_to_day(self, body):
+        assert "not added to AI prompts until you add a task to your day" in body
+        assert "sends its title to the AI provider" in body
 
     def test_states_ai_messages_are_logged_verbatim(self, body):
         assert "verbatim" in body

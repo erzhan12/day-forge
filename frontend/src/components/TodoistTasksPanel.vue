@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { TodoistTask } from "../types/todoist"
 import { lockLeavingTaskRow } from "../utils/taskRowLeave"
+import { useAddToDay } from "../composables/useAddToDay"
+import AddToDayButton from "./AddToDayButton.vue"
 
 defineProps<{
   tasks: TodoistTask[]
   loading: boolean
   error: string | null
 }>()
+
+const addToDay = useAddToDay()
 
 const emit = defineEmits<{
   (e: "retry"): void
@@ -39,7 +43,13 @@ const emit = defineEmits<{
           :aria-label="`Complete task: ${task.title}`"
           @change="emit('complete', task.id)"
         />
-        <span class="todoist-task-title df-task-title">{{ task.title }}</span>
+        <span :id="`todoist-title-${task.id}`" class="todoist-task-title df-task-title">{{ task.title }}</span>
+        <AddToDayButton
+          v-if="addToDay"
+          :state="addToDay.stateOf('todoist', task.id)"
+          :described-by="`todoist-title-${task.id}`"
+          @activate="addToDay.activate('todoist', task.id, task.title)"
+        />
       </li>
     </TransitionGroup>
 
@@ -110,12 +120,18 @@ const emit = defineEmits<{
 
 .todoist-item {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
+  /* The "Add to day" button takes a third column only where it is offered. */
+  grid-auto-flow: column;
   gap: 8px;
   align-items: center;
   padding: 4px 0;
   color: var(--text-primary);
   flex-shrink: 0;
+}
+
+.todoist-item:hover {
+  --atd-rest-opacity: 1;
 }
 
 .todoist-list:empty {

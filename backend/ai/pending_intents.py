@@ -78,6 +78,8 @@ def wire(row):
         "version": row.version,
         "expires_at": row.expires_at.isoformat(),
         "ask": row.question,
+        # The task item whose block the question is about (feature 0130).
+        "source_task": row.source_task,
     }
 
 

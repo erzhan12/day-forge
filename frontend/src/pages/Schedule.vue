@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, provide, toRef, watch } from "vue"
 import { Link, router } from "@inertiajs/vue3"
-import type { TimeBlock as TimeBlockType, Schedule, ScheduleSettingsWire, UserCategory } from "../types"
+import type { TimeBlock as TimeBlockType, Schedule, ScheduleSettingsWire, TaskLink, UserCategory } from "../types"
 import TimeZoneMismatchPrompt from "../components/TimeZoneMismatchPrompt.vue"
 import DateNavigator from "../components/DateNavigator.vue"
 import TimeBlock from "../components/TimeBlock.vue"
@@ -62,6 +62,7 @@ const props = withDefaults(defineProps<{
   auth_user_id?: number | null
   schedule: Schedule
   blocks: TimeBlockType[]
+  task_links?: TaskLink[]
   categories: UserCategory[]
   date: string
   auto_draft_pending?: boolean
@@ -98,6 +99,7 @@ const {
   getDate: () => props.date,
   getSchedule: () => props.schedule,
   getBlocks: () => props.blocks,
+  getTaskLinks: () => props.task_links,
   getUserId: () => props.auth_user_id,
   getTimeZone: () => props.schedule_window.time_zone,
   getAutoDraftPending: () => props.auto_draft_pending && categoryCatalogValid.value,

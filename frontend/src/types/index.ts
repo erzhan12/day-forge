@@ -9,6 +9,24 @@ export interface TimeBlock {
   restore_proof?: string
 }
 
+export type TaskProvider = "todoist" | "habitica"
+
+/** Links a block to the Todoist or Habitica item it was added from (feature
+ *  0130). A flat list beside the blocks, never a field of a block: block
+ *  values are compared with `===`. */
+export interface TaskLink {
+  block_id: number
+  provider: TaskProvider
+  external_id: string
+}
+
+/** The task item whose title a chat turn adds to the day. */
+export interface SourceTask {
+  provider: TaskProvider
+  id: string
+  title: string
+}
+
 export interface Schedule {
   revision: number
   id: number

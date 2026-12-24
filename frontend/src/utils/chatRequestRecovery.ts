@@ -1,3 +1,5 @@
+import type { SourceTask } from "../types"
+
 /** One frozen request per account/day in this tab, until its outcome is known. */
 export interface PendingChatRequest {
   date: string
@@ -8,8 +10,15 @@ export interface PendingChatRequest {
     pending_intent_id?: string
     pending_intent_version?: number
     intent_action?: "continue" | "cancel" | "new"
+    source_task?: SourceTask
     messages: Array<{ role: string; content: string; is_ask?: boolean; is_error?: boolean; applied_add_block_ids?: number[] }>
   }
+}
+
+function validSourceTask(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false
+  const { provider, id, title } = value as Record<string, unknown>
+  return (provider === "todoist" || provider === "habitica") && typeof id === "string" && typeof title === "string"
 }
 
 const prefix = "day-forge:chat-request:"
@@ -39,6 +48,7 @@ export function readChatRequest(userId: number | undefined, date: string): Pendi
       if (typeof intentId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(intentId)
         || typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) return null
     }
+    if (value.body.source_task !== undefined && !validSourceTask(value.body.source_task)) return null
     return value
   } catch { return null }
 }
