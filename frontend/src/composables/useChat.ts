@@ -3,7 +3,7 @@
 // UI cancellation drops a reply; the mutation owner still settles its write.
 
 import { computed, effectScope, ref, watch, type EffectScope, type Ref } from "vue"
-import type { TimeBlock, UndoAction } from "../types"
+import type { SourceTask, TimeBlock, UndoAction } from "../types"
 import {
   isScheduleChangedConflict,
   SCHEDULE_CHANGED_RETRY_MESSAGE,
@@ -45,6 +45,7 @@ export const MAX_QUEUED_TURNS = 5
 export interface QueuedTurn {
   id: number
   text: string
+  sourceTask?: SourceTask
 }
 
 /** A turn with a definite failure. The queue waits until the user resolves it. */
@@ -53,7 +54,11 @@ export interface FailedTurn {
   intentAction: "continue" | "cancel"
   /** `limit`: the transcript is full, so only a new thread can help. */
   kind: "error" | "limit"
+  sourceTask?: SourceTask
 }
+
+/** A task item without its title. */
+type TaskRef = Pick<SourceTask, "provider" | "id">
 
 const RECOVER_FIRST_MESSAGE = "Recover the previous AI request, or discard it, before sending another turn."
 
@@ -67,9 +72,11 @@ interface ChatState {
   pendingAsk: Ref<string | null>
   apiHealthy: Ref<boolean>
   draftInput: Ref<string>
+  /** The task item the in-flight turn adds. */
+  activeSource: Ref<TaskRef | null>
   latestRequestId: number
   pendingRequest: Ref<PendingChatRequest | null>
-  pendingIntent: Ref<{ id: string; version: number; expires_at: string; ask: string } | null>
+  pendingIntent: Ref<{ id: string; version: number; expires_at: string; ask: string; sourceTask: TaskRef | null } | null>
   queue: Ref<QueuedTurn[]>
   nextQueueId: number
   failedTurn: Ref<FailedTurn | null>
@@ -95,7 +102,7 @@ function createChatState(): ChatState {
     activeDate: ref<string | null>(null), messages: ref<ChatMessage[]>([]),
     isProcessing: ref(false), lastError: ref<string | null>(null),
     pendingAsk: ref<string | null>(null), apiHealthy: ref(true),
-    draftInput, latestRequestId: 0, pendingRequest: ref(null), pendingIntent: ref(null),
+    draftInput, activeSource: ref(null), latestRequestId: 0, pendingRequest: ref(null), pendingIntent: ref(null),
     queue: ref([]), nextQueueId: 1, failedTurn: ref(null), draftPredatesAsk, queueFrozen: ref(false),
     scope,
   }
@@ -131,6 +138,7 @@ function stateFor(owner?: ScheduleRevisionState): ChatState {
 function clearThreadState(state: ChatState): void {
   state.latestRequestId += 1
   state.isProcessing.value = false
+  state.activeSource.value = null
   state.messages.value = []
   state.pendingAsk.value = null
   state.pendingIntent.value = null
@@ -191,6 +199,12 @@ function addedBlockIdsFromDiff(snapshot: TimeBlock[], blocks: unknown): number[]
   return (blocks as TimeBlock[])
     .filter((block) => !beforeIds.has(block.id))
     .map((block) => block.id)
+}
+
+function readTaskRef(value: unknown): TaskRef | null {
+  if (!value || typeof value !== "object") return null
+  const { provider, id } = value as Record<string, unknown>
+  return (provider === "todoist" || provider === "habitica") && typeof id === "string" ? { provider, id } : null
 }
 
 function uncertain(result: ApiResult): boolean {
@@ -254,46 +268,51 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
   /** Send one turn now and wait for it. User input goes through `submitInput`. */
   async function submitTurn(
     text: string, pushUndo: (a: UndoAction) => void, intentAction: "continue" | "cancel" = "continue",
+    sourceTask?: SourceTask,
   ): Promise<void> {
     restorePending()
     if (state.pendingRequest.value) {
       lastError.value = RECOVER_FIRST_MESSAGE
       return
     }
-    await executeTurn(text, pushUndo, false, intentAction)
+    await executeTurn(text, pushUndo, false, intentAction, sourceTask)
   }
 
-  function start(text: string, pushUndo: (a: UndoAction) => void, intentAction: "continue" | "cancel" = "continue"): void {
-    submitTurn(text, pushUndo, intentAction).catch((err: unknown) => {
+  function start(text: string, pushUndo: (a: UndoAction) => void, intentAction: "continue" | "cancel" = "continue", sourceTask?: SourceTask): void {
+    submitTurn(text, pushUndo, intentAction, sourceTask).catch((err: unknown) => {
       console.error("useChat: turn rejected:", err)
     })
   }
 
-  function enqueue(text: string): SubmitOutcome {
+  function enqueue(text: string, sourceTask?: SourceTask): SubmitOutcome {
     if (queue.value.length >= MAX_QUEUED_TURNS) return "full"
-    queue.value = [...queue.value, { id: state.nextQueueId++, text }]
+    queue.value = [...queue.value, { id: state.nextQueueId++, text, ...(sourceTask ? { sourceTask } : {}) }]
     return "queued"
   }
 
   /**
    * Single entry point for user input: send now, answer the open question, or
    * queue. `command` marks text that is never an answer (a suggestion chip).
+   * `sourceTask` marks a command that adds a task item (feature 0130); it
+   * waits in the queue while another write is being saved.
    * The caller keeps its text unless the outcome is `sent` or `queued`.
    */
-  function submitInput(text: string, pushUndo: (a: UndoAction) => void, options: { command?: boolean } = {}): SubmitOutcome {
+  function submitInput(text: string, pushUndo: (a: UndoAction) => void, options: { command?: boolean; sourceTask?: SourceTask } = {}): SubmitOutcome {
     const trimmed = text.trim()
     if (!trimmed) return "blocked"
-    if (isProcessing.value) return enqueue(trimmed)
+    const { sourceTask } = options
+    const command = options.command || sourceTask !== undefined
+    if (isProcessing.value) return enqueue(trimmed, sourceTask)
     restorePending()
     if (state.pendingRequest.value) {
       lastError.value = RECOVER_FIRST_MESSAGE
       return "blocked"
     }
-    if (failedTurn.value && (failedTurn.value.kind === "limit" || queue.value.length > 0)) return enqueue(trimmed)
-    const answers = pendingAsk.value !== null && !options.command && !draftPredatesAsk.value
-    if (!answers && (pendingAsk.value !== null || queue.value.length > 0)) return enqueue(trimmed)
-    if (!canStart()) return "blocked"
-    start(trimmed, pushUndo)
+    if (failedTurn.value && (failedTurn.value.kind === "limit" || queue.value.length > 0)) return enqueue(trimmed, sourceTask)
+    const answers = pendingAsk.value !== null && !command && !draftPredatesAsk.value
+    if (!answers && (pendingAsk.value !== null || queue.value.length > 0)) return enqueue(trimmed, sourceTask)
+    if (!canStart()) return sourceTask ? enqueue(trimmed, sourceTask) : "blocked"
+    start(trimmed, pushUndo, "continue", sourceTask)
     return "sent"
   }
 
@@ -306,7 +325,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     if (!queueReady.value || !canStart()) return
     const [next, ...rest] = queue.value
     queue.value = rest
-    start(next.text, pushUndo)
+    start(next.text, pushUndo, "continue", next.sourceTask)
   }
 
   function removeQueued(id: number): void {
@@ -343,7 +362,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     skipFailed()
     // Nothing is left to cancel once the server has dropped the question.
     if (failed.intentAction === "cancel" && !state.pendingIntent.value) return
-    start(failed.text, pushUndo, failed.intentAction)
+    start(failed.text, pushUndo, failed.intentAction, failed.sourceTask)
   }
 
   /**
@@ -361,7 +380,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       pendingAsk.value = null
       if (failed.intentAction === "cancel") return
     }
-    start(failed.text, pushUndo, failed.intentAction)
+    start(failed.text, pushUndo, failed.intentAction, failed.sourceTask)
   }
 
   async function recoverPending(pushUndo: (a: UndoAction) => void): Promise<void> {
@@ -389,6 +408,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     messages.value = withoutUnansweredUserTurn(messages.value)
     // The abandoned request's finally block skips its writes (stale id), so release the spinner here.
     isProcessing.value = false
+    state.activeSource.value = null
     lastError.value = null
     apiHealthy.value = true
   }
@@ -404,6 +424,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     pushUndo: (a: UndoAction) => void,
     recovering: boolean,
     intentAction: "continue" | "cancel" = "continue",
+    sourceTask?: SourceTask,
   ): Promise<void> {
     if (activeDate.value === null) {
       // Surface a user-visible message before throwing — if the
@@ -451,6 +472,8 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
         isError: m.is_error, appliedAddBlockIds: m.applied_add_block_ids,
       }))
     }
+    const source = recovering ? pending?.body.source_task : sourceTask
+    state.activeSource.value = source ?? null
     let result: ChatApiResult
     try {
       result = await runScheduleMutation(revision, requestDate, async (capture) => {
@@ -459,7 +482,8 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
             date: requestDate, userId: capture.userId,
             body: {
               request_id: crypto.randomUUID(), expected_revision: capture.revision,
-              ...(state.pendingIntent.value ? {
+              // Adding an item is a new command, never an answer.
+              ...(source ? { source_task: { ...source } } : state.pendingIntent.value ? {
                 pending_intent_id: state.pendingIntent.value.id,
                 pending_intent_version: state.pendingIntent.value.version,
                 intent_action: intentAction,
@@ -501,6 +525,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       // alone — those callers either cleared it directly or own it now.
       if (myId === state.latestRequestId) {
         isProcessing.value = false
+        state.activeSource.value = null
       }
     }
 
@@ -518,7 +543,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       state.pendingIntent.value = intent && typeof intent.id === "string"
         && Number.isSafeInteger(intent.version) && Number(intent.version) >= 1
         && typeof intent.expires_at === "string" && typeof intent.ask === "string"
-        ? { id: intent.id, version: Number(intent.version), expires_at: intent.expires_at, ask: intent.ask }
+        ? { id: intent.id, version: Number(intent.version), expires_at: intent.expires_at, ask: intent.ask, sourceTask: readTaskRef(intent.source_task) }
         : null
       const ask = typeof data.ask === "string" ? data.ask : null
       const explanation =
@@ -575,6 +600,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       text: pending?.body.messages.at(-1)?.content ?? trimmed,
       intentAction: pending?.body.intent_action === "cancel" ? "cancel" : "continue",
       kind: result.code === "chat_transcript_limit" ? "limit" : "error",
+      ...(source ? { sourceTask: source } : {}),
     }
     // Failure path — keep the optimistically-appended user message and
     // append a synthetic assistant bubble carrying the error so the
@@ -654,6 +680,8 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     retryFailed,
     skipFailed,
     startNewChat,
+    activeSource: state.activeSource,
+    pendingSource: computed(() => pendingAsk.value === null ? null : state.pendingIntent.value?.sourceTask ?? null),
     hasPendingIntent: computed(() => state.pendingIntent.value !== null),
     hasPendingRequest: computed(() => state.pendingRequest.value !== null),
     pendingRequestText: computed(() => state.pendingRequest.value?.body.messages.at(-1)?.content ?? ""),

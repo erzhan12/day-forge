@@ -14,7 +14,7 @@ from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
-from schedules.categories import ordered_categories, serialize_category
+from schedules.categories import ordered_categories, serialize_category, sink_category
 from schedules.commands import CreateCommand, MutationDiff
 from schedules.models import Category, Schedule, TimeBlock
 from schedules.mutations import (
@@ -28,6 +28,7 @@ from schedules.mutations import (
 from schedules.persistence import PersistenceError, persist_command_diff
 from schedules.planning import DRAFT, CommandError, plan_commands, snapshot_from_blocks
 from schedules.ratelimit import consume_rate_limit, rate_limited_response
+from schedules.task_links import is_linked, link_block
 from schedules.time_validation import parse_time
 from schedules.window import (
     ScheduleWindow,
@@ -81,6 +82,13 @@ from ai.service import (
     AIUnavailableError,
     run_chat,
     run_draft,
+)
+from ai.source_task import (
+    ALREADY_LINKED_AUDIT,
+    SourceTask,
+    parse_source_task,
+    single_add,
+    without_source_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -461,7 +469,7 @@ def _ai_context_fingerprint(
 
 
 def _load_ai_context_sync(
-    user, parsed_date, expected_revision, *, draft=False, intent_reference=None
+    user, parsed_date, expected_revision, *, draft=False, intent_reference=None, source_task=None
 ):
     """Capture one prompt context while policy and schedule writers are excluded."""
 
@@ -506,6 +514,9 @@ def _load_ai_context_sync(
             intent_reference is not None and schedule._intent_context.error
         ):
             raise ScheduleChanged()
+        schedule._source_already_linked = source_task is not None and is_linked(
+            schedule, blocks, source_task.provider, source_task.external_id
+        )
         return schedule, blocks, rules, schedule_settings, template, fingerprint
 
     return run_user_maintenance(user.pk, capture)
@@ -607,6 +618,13 @@ def _apply_actions_sync(
                 for entry in plan_result.diff.deletes
             ]
         )
+        if result.source_task is not None and len(created) == 1:
+            link_block(
+                locked_schedule,
+                created[0],
+                result.source_task.provider,
+                result.source_task.external_id,
+            )
         if plan_result.diff.deletes or plan_result.diff.updates or plan_result.diff.creates:
             locked_schedule.mark_active_on_edit()
         return plan_result
@@ -1071,6 +1089,10 @@ async def ai_chat(request, date):
     except ValueError as exc:
         return JsonResponse({"errors": {"pending_intent": str(exc)}}, status=400)
     try:
+        source_task = parse_source_task(data)
+    except ValueError as exc:
+        return JsonResponse({"errors": {"source_task": str(exc)}}, status=400)
+    try:
         expected_revision = parse_expected_revision(data)
     except ScheduleChanged as exc:
         return schedule_changed_response(exc)
@@ -1099,7 +1121,11 @@ async def ai_chat(request, date):
             _,
             expected_fingerprint,
         ) = await sync_to_async(_load_ai_context_sync, thread_sensitive=True)(
-            user, parsed_date, expected_revision, intent_reference=intent_reference
+            user,
+            parsed_date,
+            expected_revision,
+            intent_reference=intent_reference,
+            source_task=source_task,
         )
     except MutationRejected as exc:
         return await terminal(exc.response)
@@ -1114,6 +1140,13 @@ async def ai_chat(request, date):
         if result.intent_decision == "read":
             result = replace(result, parsed_actions=[], unresolved_categories=(), ask=None)
         result.source_message = messages[-1]["content"]
+        guard_messages = messages
+        if source_task is not None:
+            result.source_task = source_task
+        elif intent_context.reference.action == "continue" and intent_context.row.source_task:
+            # The answer that creates the block also links it.
+            result.source_task = SourceTask.from_stored(intent_context.row.source_task)
+            guard_messages = without_source_text(messages, intent_context.row.source_message)
 
         def build_response(*, cancel):
             clean_result = (
@@ -1132,6 +1165,7 @@ async def ai_chat(request, date):
                 schedule,
                 current_blocks,
                 messages,
+                guard_messages,
                 clean_result,
                 interaction,
                 expected_revision,
@@ -1148,6 +1182,7 @@ async def ai_chat(request, date):
                 schedule,
                 current_blocks,
                 messages,
+                guard_messages,
                 result,
                 interaction,
                 expected_revision,
@@ -1176,6 +1211,18 @@ async def ai_chat(request, date):
 
     if intent_reference.action == "cancel":
         return await terminal(lambda: complete(AIChatResult("", [], "Cancelled.", None)))
+
+    if schedule._source_already_linked:
+        already = AIChatResult(
+            ALREADY_LINKED_AUDIT,
+            [],
+            f"{source_task.title} is already in your day.",
+            None,
+            intent_decision="new",
+        )
+        return await _finish_chat_turn(
+            claim, schedule, messages, already, lambda interaction: complete(already, interaction)
+        )
 
     last_user_msg = messages[-1]["content"]
     # YER-230: "yes", "add anyway" or "add anywhay" answers the open question.
@@ -1223,7 +1270,18 @@ async def ai_chat(request, date):
         return await terminal(rate_limited_response())
 
     try:
-        result = await run_chat(messages, schedule, current_blocks, rules, now)
+        if source_task is not None:
+            # Only the button's own message: an item title is untrusted, so it
+            # gets no earlier conversation to act on.
+            result = single_add(
+                await run_chat(
+                    [messages[-1]], schedule, current_blocks, rules, now, source_turn=True
+                ),
+                source_task,
+                sink_category(schedule._categories).slug,
+            )
+        else:
+            result = await run_chat(messages, schedule, current_blocks, rules, now)
         if confirming and result.intent_decision in {"new", "continue"}:
             # A confirmation is never a new command: re-running it alone would
             # turn "anyway" into a title. With no structured scope (an old-format
@@ -1341,6 +1399,7 @@ def _relative_guard_probe_sync(
     schedule,
     current_blocks,
     messages,
+    guard_messages,
     result,
     interaction,
     expected_revision,
@@ -1366,7 +1425,7 @@ def _relative_guard_probe_sync(
         existing_blocks={block.id: block.title for block in current_blocks},
     ):
         return None
-    ask = relative_add_guard_ask(messages, result.parsed_actions, current_blocks)
+    ask = relative_add_guard_ask(guard_messages, result.parsed_actions, current_blocks)
     return _relative_guard_response(snapshot, ask) if ask is not None else None
 
 
@@ -1375,6 +1434,7 @@ def _finish_chat_sync(
     schedule,
     current_blocks,
     messages,
+    guard_messages,
     result,
     interaction,
     expected_revision,
@@ -1450,7 +1510,10 @@ def _finish_chat_sync(
     # under the write lock before returning schedule metadata.
     # A server-confirmed proposal (YER-230) carries no model output: its adds
     # come from the saved pending scope, which pending_intents.finish checks.
-    offending = () if result.server_confirmed else find_replayed_actions(
+    # Neither does the button's fresh turn (feature 0130): its single add is the
+    # item the user just pressed, and the item title is not a placement request.
+    fresh_source = result.source_task is not None and result.intent_decision == "new"
+    offending = () if result.server_confirmed or fresh_source else find_replayed_actions(
         result.parsed_actions,
         messages,
         existing_blocks={block.id: block.title for block in current_blocks},
@@ -1476,8 +1539,8 @@ def _finish_chat_sync(
     # A server-confirmed proposal (YER-231) is checked too: its times came
     # from the model's pending proposal and can still break the relation.
     # Without a resolvable anchor the confirmation settles them (YER-255).
-    relative_ask = relative_add_guard_ask(
-        messages, result.parsed_actions, current_blocks, confirmed=result.server_confirmed
+    relative_ask = None if fresh_source else relative_add_guard_ask(
+        guard_messages, result.parsed_actions, current_blocks, confirmed=result.server_confirmed
     )
     if relative_ask is not None:
         try:
@@ -1532,6 +1595,8 @@ def _finish_chat_sync(
     )
     applied = bool(plan.diff.deletes or plan.diff.updates or plan.diff.creates)
     explanation = result.explanation
+    if result.server_explained and not applied:
+        explanation = GUARD_EXPLANATION
     if result.server_confirmed:
         # The server-written "Added ..." text names only the adds the planner
         # applied; a rejected add stays pending and is covered by the ask.

@@ -1,6 +1,6 @@
 import { computed, getCurrentInstance, inject, onUnmounted, provide, readonly, shallowReadonly, shallowRef, ref, watch, type InjectionKey, type Ref } from "vue"
 import { router } from "@inertiajs/vue3"
-import type { Schedule, TimeBlock } from "../types"
+import type { Schedule, TaskLink, TimeBlock } from "../types"
 import { readDate, type DateSource } from "../utils/dateSource"
 import type { ApiResult } from "./useHttp"
 import { useScheduleWriteCoordinator, type ScheduleWriteCoordinator } from "./scheduleWriteCoordinator"
@@ -24,6 +24,7 @@ export interface ScheduleMutationOptions {
 export interface ScheduleRevisionOptions {
   getContextKey?: () => string
   getBlocks?: () => TimeBlock[]
+  getTaskLinks?: () => TaskLink[] | undefined
   getUserId?: () => number | null | undefined
   coordinator?: ScheduleWriteCoordinator
 }
@@ -31,6 +32,8 @@ export interface ScheduleRevisionState {
   revision: Readonly<Ref<number | null>>
   schedule: Readonly<Ref<Schedule | null>>
   blocks: Readonly<Ref<TimeBlock[]>>
+  /** Always from the same response as `blocks`. */
+  taskLinks: Readonly<Ref<TaskLink[]>>
   phase: Readonly<Ref<MutationPhase>>
   busy: Readonly<Ref<boolean>>
   synchronizing: Readonly<Ref<boolean>>
@@ -64,6 +67,11 @@ function validBlocks(value: unknown): value is TimeBlock[] {
     && typeof block.category === "string" && typeof block.is_completed === "boolean"
     && Number.isSafeInteger(block.sort_order))
 }
+function readTaskLinks(value: unknown): TaskLink[] {
+  return Array.isArray(value) ? value.filter((link): link is TaskLink => Boolean(link) && typeof link === "object"
+    && Number.isSafeInteger(link.block_id) && ["todoist", "habitica"].includes(link.provider)
+    && typeof link.external_id === "string") : []
+}
 function cloneBlocks(blocks: readonly TimeBlock[]): TimeBlock[] { return blocks.map((block) => ({ ...block })) }
 function sameBlocks(a: readonly TimeBlock[], b: readonly TimeBlock[]): boolean {
   return a.length === b.length && a.every((block, i) => Object.keys(block).every((key) => block[key as keyof TimeBlock] === b[i][key as keyof TimeBlock]))
@@ -79,6 +87,7 @@ export function createScheduleRevision(
   const revision = ref<number | null>(null)
   const schedule = ref<Schedule | null>(null)
   const blocks = ref<TimeBlock[]>([])
+  const taskLinks = shallowRef<TaskLink[]>([])
   const phase = ref<MutationPhase>("idle")
   const busy = computed(() => phase.value !== "idle")
   const synchronizing = computed(() => phase.value === "synchronizing" || phase.value === "conflict")
@@ -116,6 +125,7 @@ export function createScheduleRevision(
     revision.value = null
     schedule.value = null
     blocks.value = []
+    taskLinks.value = []
     highestRevision = -1
     phase.value = "synchronizing"
     scopeListeners.forEach((fn) => fn(reason))
@@ -178,7 +188,10 @@ export function createScheduleRevision(
     highestRevision = next.revision
     revision.value = next.revision
     schedule.value = { ...next } as Schedule
-    if (incoming) blocks.value = cloneBlocks(incoming)
+    if (incoming) {
+      blocks.value = cloneBlocks(incoming)
+      taskLinks.value = readTaskLinks(options.getTaskLinks?.())
+    }
     if (!activeCapture) phase.value = "idle"
     if (typeof currentUser === "number") coordinator?.acknowledge(currentUser, currentDate, next.revision, authoritativeContextRead)
     return true
@@ -208,6 +221,7 @@ export function createScheduleRevision(
     revision.value = null
     schedule.value = null
     blocks.value = []
+    taskLinks.value = []
     phase.value = "synchronizing"
     invalidateHistory(capturedDate, "external")
     void (async () => {
@@ -262,7 +276,10 @@ export function createScheduleRevision(
       // Ask/no-op responses can retain the known snapshot only at the
       // captured revision. A changed revision requires complete blocks.
       if (data.revision !== captured.revision || revision.value !== captured.revision) return false
-    } else blocks.value = cloneBlocks(data.blocks)
+    } else {
+      blocks.value = cloneBlocks(data.blocks)
+      taskLinks.value = readTaskLinks(data.task_links)
+    }
     highestRevision = data.revision
     revision.value = data.revision
     schedule.value = { ...next }
@@ -298,6 +315,7 @@ export function createScheduleRevision(
   }
   const state: ScheduleRevisionState = {
     revision: readonly(revision), schedule: readonly(schedule), blocks: shallowReadonly(blocks),
+    taskLinks: shallowReadonly(taskLinks),
     phase: readonly(phase), busy: readonly(busy), synchronizing: readonly(synchronizing), stalled: readonly(stalled), resync,
     capture, isCurrent, accept, invalidate, reset,
     begin(requestDate, expectedRevision, only) {
@@ -429,12 +447,12 @@ export async function runScheduleMutation(
     throw error
   }
 }
-export function refreshSchedule(only: string[] = ["blocks", "schedule"], isCurrent: () => boolean = () => true): Promise<boolean> {
+export function refreshSchedule(only: string[] = [], isCurrent: () => boolean = () => true): Promise<boolean> {
   return new Promise((resolve) => {
     if (!isCurrent()) { resolve(false); return }
     let succeeded = false
     try {
-      router.reload({ only: [...new Set(["blocks", "schedule", ...only, "auth_user_id", "schedule_window"])],
+      router.reload({ only: [...new Set(["blocks", "task_links", "schedule", ...only, "auth_user_id", "schedule_window"])],
         onSuccess: () => { succeeded = isCurrent() },
         onError: () => { resolve(false) }, onCancel: () => { resolve(false) },
         onFinish: () => { resolve(succeeded && isCurrent()) },

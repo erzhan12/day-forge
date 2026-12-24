@@ -24,11 +24,14 @@ Successful mutation responses include a canonical snapshot captured inside the t
 {
   "schedule": {"id": 12, "date": "2026-10-11", "status": "active", "revision": 8},
   "blocks": [{"id": 42, "title": "Standup", "start_time": "09:00", "end_time": "09:15", "category": "work", "is_completed": false, "sort_order": 0}],
+  "task_links": [{"block_id": 42, "provider": "todoist", "external_id": "6X7rM8997g3RQmvh"}],
   "revision": 8
 }
 ```
 
 Create/PATCH retain the changed block fields at the top level; DELETE retains `ok: true`. Reorder/restore return the snapshot directly. AI replies add their documented action/ask/outcome fields. Do not replace state from an obsolete response or from another account/date. A successful no-op retains revision; accepted block or status changes advance it once. Forward edits promote draft/reviewed to active. Restore preserves status, and draft generation stays draft.
+
+`task_links` lists the day's blocks that were added from a Todoist or Habitica item (feature 0130); the schedule page has the same `task_links` prop. One item has at most one block per day. Deleting the block removes the entry and does not touch the item; Undo brings it back.
 
 Each serialized block also carries an opaque signed `restore_proof`. Keep it with the block snapshot for Undo; do not construct or modify it. The server owns stored origin, which is not a writable API field. Calendar-import and legacy/unverified block titles are masked in AI schedule context and draft history; scheduling times, category and completion remain available. Matching protected titles are masked in the provider-bound chat transcript. User-written rules, templates and copied text remain separate AI inputs; see `/privacy/`.
 
@@ -87,7 +90,7 @@ The planner validates the entire final schedule, so an atomic swap can succeed a
 
 ### `POST /api/schedules/{date}/blocks/restore/`
 
-Body: `expected_revision`, `blocks` array (may be empty). Every block supplies `title`, `start_time`, `end_time`; optional `category`, `is_completed` (default false), `sort_order` (default 0). Send the original `id` and `restore_proof` from the accepted snapshot to preserve server-owned origin. Proofs are bound to schedule, original block ID, title and origin; IDs must be positive, plain integers and distinct when proofs are supplied. Invalid proofs return 400 without writes. Missing proofs are accepted conservatively with `unknown` origin; client-supplied origin flags cannot override it. IDs without proofs do not restore identity.
+Body: `expected_revision`, `blocks` array (may be empty). Every block supplies `title`, `start_time`, `end_time`; optional `category`, `is_completed` (default false), `sort_order` (default 0). Send the original `id` and `restore_proof` from the accepted snapshot to preserve server-owned origin. Proofs are bound to schedule, original block ID, title, origin and the block's task link, if any; IDs must be positive, plain integers and distinct when proofs are supplied. Invalid proofs return 400 without writes. Missing proofs are accepted conservatively with `unknown` origin; client-supplied origin flags cannot override it. IDs without proofs do not restore identity.
 
 A changed restore replaces rows with fresh IDs and proofs; an authenticated identical restore retains current IDs and revision. Provenance is part of snapshot equality, so a restore without proof can change origin even when visible fields match. Unknown or deleted category slugs map to the current sink.
 
@@ -123,6 +126,7 @@ Provider turns require the resolved provider API key (`LLM_API_KEY` for OpenRout
 | `pending_intent_id` | UUID string | for continuation/cancel | Canonical opaque server UUID, bound to authenticated owner and this Schedule/date. Must be paired with version. |
 | `pending_intent_version` | integer | with intent ID | Positive plain integer for the exact pending version being answered. Ask-only turns also advance it. |
 | `intent_action` | string | no | `new`, `continue`, `cancel`. Defaults to `continue` with an ID, otherwise `new`. Continue/cancel require ID/version. Explicit cancel makes no provider call. |
+| `source_task` | object | no | `{provider, id, title}` of the Todoist or Habitica item to add (feature 0130). `provider` is `todoist` or `habitica`; `title` holds 1–255 characters. Invalid values, or use together with a pending intent, return 400. See "Adding a task item" below. |
 | `messages[].is_ask` | boolean | no | **Assistant turns only** (feature 0083). The client marks an assistant turn `is_ask: true` when its `ask` was non-null on the wire — a correctness aid for the replay guard, not a security control. A client that forges this flag only disables the guard for its own turn, no more than it could already do by typing the replayed title directly. Non-boolean, or present on a `user` turn, → `400`. |
 | `messages[].is_error` | boolean | no | **Assistant turns only** (feature 0083). Definite rejected turns use synthetic `is_error: true` bubbles. Unknown network/proxy outcomes retain the original request instead; they must not become a new `try again` turn. The replay guard still handles semantic replays across distinct request IDs. Same non-boolean / assistant-only validation as `is_ask`. |
 
@@ -142,9 +146,13 @@ Every admitted terminal JSON response adds `request_id` and `request_completed: 
 
 `ChatRequest` rows, including their response snapshots, remain until the owning account is deleted. They are not tied to the lifetime of a Schedule row and must not be pruned/reaccepted under the same UUID scope. No automatic cleanup is provided. A future retention change must preserve uniqueness with durable tombstones. Draft requests are outside this protocol.
 
+**Adding a task item**
+
+A turn with `source_task` applies exactly one `add` and links the new block to the item. The provider receives only the latest message. The item title is untrusted, so updates, deletes and extra adds are discarded; when the model asks or returns no single add, the server adds the item's own title in the first free slot. If that add needs an answer, for example because its time is taken, the pending intent keeps the item and the answer that creates the block links it. Cancelling or sending an unrelated command drops it. An item that already has a block that day gets a fixed reply without a provider call.
+
 **Server-owned pending intent**
 
-A successful chat result adds `pending_intent: null` or `{id, version, expires_at, ask}`. The private executable scope stays on the server. One open record per owner/Schedule stores unresolved actions, known/missing fields, permitted target IDs, real accepted block IDs, revision and the post-write policy fingerprint. Its 15-minute expiry does not slide. Completion/cancellation closes the row; Schedule/account deletion cascades it. Rows are otherwise retained, including their private source message and scope.
+A successful chat result adds `pending_intent: null` or `{id, version, expires_at, ask, source_task}`. `source_task` is `{provider, id}` when the question is about adding a task item, otherwise `null`. The private executable scope stays on the server. One open record per owner/Schedule stores unresolved actions, known/missing fields, permitted target IDs, real accepted block IDs, revision and the post-write policy fingerprint. Its 15-minute expiry does not slide. Completion/cancellation closes the row; Schedule/account deletion cascades it. Rows are otherwise retained, including their private source message and scope.
 
 A permitted time operand and duration may determine the other interval endpoint; this does not authorize changing locked values or choosing an unrelated interval. Valid structured remaining work is retained even when the model omits its prose question: the server supplies an ask after executing ready actions and reports `partial: true` when this turn wrote changes. A guard-only rejection preserves the original unresolved permission for a corrected reply. Legacy model questions still suppress all writes in that turn.
 
@@ -1329,7 +1337,7 @@ mark a task complete (0021), and force a live refresh (0021). The token is
 encrypted at rest with `cryptography.Fernet` (`TODOIST_ENCRYPTION_KEY`);
 the service layer is the only code path that decrypts it (two call sites:
 `fetch_tasks_for_date` + `complete_task`). No OAuth, no task
-creation/editing/re-open, no AI coupling — task text is never sent to the
+creation/editing/re-open, no AI coupling except "Add to day" (feature 0130) — other task text is never sent to the
 LLM provider.
 
 ### `GET /api/todoist/account/`

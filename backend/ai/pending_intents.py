@@ -78,6 +78,8 @@ def wire(row):
         "version": row.version,
         "expires_at": row.expires_at.isoformat(),
         "ask": row.question,
+        # The task item whose block the question is about (feature 0130).
+        "source_task": row.source_task,
     }
 
 
@@ -743,6 +745,7 @@ def finish(context, schedule, result, build_response, reload_context, probe=None
                 question=payload["ask"],
                 items=items,
                 accepted_changes=accepted,
+                source_task=result.source_task.stored() if result.source_task else None,
                 expires_at=timezone.now() + datetime.timedelta(minutes=15),
             )
         payload["pending_intent"] = wire(row)

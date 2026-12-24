@@ -1,18 +1,20 @@
 import { computed, onUnmounted, provide, ref, watch } from "vue"
 import { router } from "@inertiajs/vue3"
-import type { Schedule, TimeBlock } from "../types"
+import type { Schedule, TaskLink, TimeBlock } from "../types"
 import { useSchedule } from "./useSchedule"
 import { provideScheduleRevision, refreshSchedule } from "./useScheduleRevision"
 import { useScheduleFreshness, SCHEDULE_FRESHNESS_POLL_INTERVAL_MS } from "./useScheduleFreshness"
 import { useUndo } from "./useUndo"
 import { useChat } from "./useChat"
 import { useDraft } from "./useDraft"
+import { provideAddToDay } from "./useAddToDay"
 import { ScheduleDisabledKey, ScheduleUndoKey } from "./scheduleContext"
 
 export interface SchedulePageControllerOptions {
   getDate: () => string
   getSchedule: () => Schedule
   getBlocks: () => TimeBlock[]
+  getTaskLinks?: () => TaskLink[] | undefined
   getUserId: () => number | null | undefined
   getTimeZone: () => string
   getAutoDraftPending: () => boolean | undefined
@@ -24,12 +26,13 @@ export interface SchedulePageControllerOptions {
 /** Owns the page's canonical writer, undo history, and AI request lifecycle. */
 export function useSchedulePageController(options: SchedulePageControllerOptions) {
   const {
-    getDate, getSchedule, getBlocks: getInitialBlocks, getUserId,
+    getDate, getSchedule, getBlocks: getInitialBlocks, getTaskLinks, getUserId,
     getTimeZone, getAutoDraftPending, getMutationsDisabled, getToastDurationMs,
   } = options
   const scheduleRevision = provideScheduleRevision(getDate, getSchedule, {
     getContextKey: getTimeZone,
     getBlocks: getInitialBlocks,
+    getTaskLinks,
     getUserId,
   })
   useScheduleFreshness({
@@ -54,6 +57,8 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
     canUndo, currentToast, pushUndo, performUndo, snapshotBlocks, dismissToast,
   } = useUndo(getDate, getBlocks, () => scheduleDisabled.value, scheduleRevision, getToastDurationMs)
   provide(ScheduleUndoKey, { pushUndo })
+
+  provideAddToDay(scheduleRevision, pushUndo)
 
   // The queue is sent from here, not from CommandBar: a collapsed sidebar
   // unmounts CommandBar. Never make this watcher `flush: "sync"`: a turn ends

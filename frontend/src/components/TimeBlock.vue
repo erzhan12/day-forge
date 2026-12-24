@@ -10,6 +10,8 @@ import { getCategoryColor, tickVariantFor } from "../utils/categoryColors"
 import { useActiveTheme } from "../composables/useActiveTheme"
 import DeleteConfirmationDialog from "./DeleteConfirmationDialog.vue"
 import BlockTooltip from "./BlockTooltip.vue"
+import TaskLinkBadge from "./TaskLinkBadge.vue"
+import { useAddToDay } from "../composables/useAddToDay"
 import {
   formatDurationMinutes,
   formatRemainingMinutes,
@@ -62,6 +64,9 @@ const checkboxStyle = computed(() => ({
 }))
 
 const undo = inject(ScheduleUndoKey, undefined)
+
+const addToDay = useAddToDay()
+const linkedProvider = computed(() => addToDay?.linkedProviders.value.get(props.block.id))
 
 const drag = inject(ScheduleDragKey, undefined)
 
@@ -340,7 +345,9 @@ async function handleDelete() {
       shifting: drag?.shiftedBlockIds.value.has(block.id),
       'density-compact': compact,
       'density-mobile': mobile,
+      'link-flash': addToDay?.flashingBlockId.value === block.id,
     }"
+    :data-schedule-block="block.id"
     :style="{ borderLeftColor: categoryColor }"
     :aria-describedby="tooltipOpen ? tooltipId : (floatingError && errorMessage ? errorId : undefined)"
     @mouseenter="showTooltip"
@@ -397,6 +404,13 @@ async function handleDelete() {
         {{ block.title }}
       </span>
       <slot name="after-title" />
+      <TaskLinkBadge
+        v-if="linkedProvider"
+        :provider="linkedProvider"
+        @mouseenter="hideTooltip"
+        @mouseleave="showTooltip"
+        @focusin.stop="hideTooltip"
+      />
       <button
         class="delete-btn"
         :aria-label="`Delete ${block.title}`"
@@ -462,6 +476,36 @@ async function handleDelete() {
 
 .time-block.completed {
   opacity: 0.6;
+}
+
+/* "In your day" was pressed: one ring around the linked block. It is drawn
+   inside the card, because both card wrappers clip overflow. */
+.time-block.link-flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: link-flash 1200ms cubic-bezier(0.23, 1, 0.32, 1) 1 both;
+}
+
+@keyframes link-flash {
+  0%, 100% { box-shadow: inset 0 0 0 2px transparent; }
+  15% { box-shadow: inset 0 0 0 2px var(--accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .time-block.link-flash::after {
+    animation: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+}
+
+@media (forced-colors: active) {
+  .time-block.link-flash::after {
+    border: 2px solid Highlight;
+  }
 }
 
 .block-row {

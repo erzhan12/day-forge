@@ -33,7 +33,7 @@ from schedules.categories import ordered_categories, serialize_category
 from schedules.models import Category, Schedule, UserScheduleSettings
 from schedules.mutations import ScheduleChanged, run_user_maintenance
 from schedules.reads import read_schedule_day
-from schedules.serialization import serialize_block, serialize_schedule
+from schedules.serialization import serialize_day, serialize_schedule
 from schedules.window import (
     ScheduleSettings,
     ScheduleWindow,
@@ -138,7 +138,7 @@ def _read_schedule_page(user, date, slot_type):
         template_exists = Template.objects.filter(user=user, type=slot_type).exists()
         return {
             "schedule": serialize_schedule(schedule),
-            "blocks": [serialize_block(block) for block in blocks],
+            **serialize_day(schedule, blocks),
             "categories": [serialize_category(category) for category in categories],
             "settings": ScheduleSettings(
                 ScheduleWindow(settings_row.day_start, settings_row.day_end),
@@ -234,6 +234,7 @@ def schedule_view(request, date):
         {
             "schedule": page["schedule"],
             "blocks": page["blocks"],
+            "task_links": page["task_links"],
             "categories": page["categories"],
             "date": str(parsed_date),
             # One-shot signal: the auto-draft trigger only fires on the

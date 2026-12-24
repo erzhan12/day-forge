@@ -254,8 +254,8 @@ Tests: backend/tests/test_restore.py::TestRestoreBlocks::test_restore_overlappin
 Tests: backend/tests/test_restore.py::TestRestoreBlocks::test_restore_unknown_category_folds_to_sink
 
 ### Requirement: Signed restore provenance
-The system SHALL sign each serialized block's `restore_proof` over schedule ID, block ID, title and origin. Restore MUST apply a valid proof's origin, use `unknown` when no proof is sent, and reject the whole request with 400 for an invalid or cross-schedule proof or a non-positive or duplicate proof `id`.
-Enforced: backend/schedules/provenance.py::restore_proof, backend/schedules/provenance.py::origin_from_restore_proof, backend/schedules/api.py::restore_blocks
+The system SHALL sign each block's `restore_proof` over schedule ID, block ID, title, origin and any task link. Restore MUST apply a valid proof's origin and link, use `unknown` without a proof, and return 400 for an invalid or cross-schedule proof or a non-positive or duplicate proof `id`.
+Enforced: backend/schedules/provenance.py::restore_proof, backend/schedules/provenance.py::identity_from_restore_proof, backend/schedules/api.py::restore_blocks
 
 #### Scenario: Restore an imported block after deletion
 - **WHEN** a deleted calendar-imported block is restored with its original ID and proof
@@ -268,6 +268,18 @@ Tests: backend/tests/test_ai_calendar_privacy.py::test_restore_proof_preserves_i
 - **THEN** the response is 400 and the target day's blocks keep their origin
 
 Tests: backend/tests/test_ai_calendar_privacy.py::test_restore_proof_cannot_cross_schedule
+
+#### Scenario: Restore a linked block
+- **WHEN** one or more Undo steps restore snapshots that hold older IDs of a linked block
+- **THEN** the recreated block has its link again, and an Undo to a snapshot without the block leaves no link
+
+Tests: backend/tests/test_task_links.py::test_chained_undo_with_older_ids_keeps_the_link, backend/tests/test_task_links.py::test_undo_of_adding_the_item_again_leaves_no_link
+
+#### Scenario: Same link in two proofs
+- **WHEN** a restore carries two valid proofs for one link, or a link of another day
+- **THEN** one block gets the link in the first case and none in the second; a proof signed before links existed restores without a link
+
+Tests: backend/tests/test_task_links.py::test_restore_attaches_one_item_to_one_block, backend/tests/test_task_links.py::test_restore_ignores_a_link_of_another_day, backend/tests/test_task_links.py::test_old_and_forged_proofs
 
 ### Requirement: Schedule page bootstrap under the shared lock
 The system SHALL read an existing schedule page in one read transaction without reserving the SQLite writer. Missing Schedule or policy rows MUST be created under `run_user_maintenance`; only the request that creates the Schedule may set `auto_draft_pending`. Exhausted SQLite contention MUST return 503 with `Retry-After: 1`.

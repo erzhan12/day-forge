@@ -103,6 +103,12 @@ Tests: backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_carries_t
 
 Tests: backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_covers_deletion, backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_cache_window_prose_matches_the_settings_it_describes
 
+#### Scenario: Task titles
+- **WHEN** the privacy page is fetched
+- **THEN** it says that task text stays out of AI prompts until the user adds a task to the day, and that adding it sends the title to the AI provider
+
+Tests: backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_discloses_task_title_egress_on_add_to_day
+
 ### Requirement: Terms of service disclosures
 The terms page MUST disclaim AI-generated content and warranties, state the service is provided as is with no uptime commitment or guaranteed backups, make the account holder responsible for their password, and link the privacy policy.
 Enforced: backend/templates/legal/terms.html::Terms of Service

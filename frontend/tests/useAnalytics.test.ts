@@ -132,7 +132,7 @@ describe("useAnalytics", () => {
     const { markReviewed } = useAnalytics()
     await markReviewed("2026-04-18")
     expect(router.reload).toHaveBeenCalledWith(expect.objectContaining({
-      only: ["blocks", "schedule", "review", "streak", "auth_user_id", "schedule_window"],
+      only: ["blocks", "task_links", "schedule", "review", "streak", "auth_user_id", "schedule_window"],
     }))
   })
 

@@ -658,7 +658,7 @@ describe("useChat", () => {
     expect(requestJsonMock).toHaveBeenCalledTimes(1)
     expect(pushUndo).not.toHaveBeenCalled()
     expect(routerReload).toHaveBeenCalledOnce()
-    expect(routerReload).toHaveBeenCalledWith(expect.objectContaining({ only: ["blocks", "schedule", "auth_user_id", "schedule_window"] }))
+    expect(routerReload).toHaveBeenCalledWith(expect.objectContaining({ only: ["blocks", "task_links", "schedule", "auth_user_id", "schedule_window"] }))
     expect(chat.apiHealthy.value).toBe(true)
     expect(chat.lastError.value).toBe(SCHEDULE_CHANGED_RETRY_MESSAGE)
     expect(chat.messages.value.length).toBe(2)
