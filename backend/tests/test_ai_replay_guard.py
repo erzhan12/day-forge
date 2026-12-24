@@ -633,7 +633,13 @@ class TestConfirmationAfterAsk:
 
     @pytest.mark.parametrize(
         ("reply", "title"),
-        [("add anywhay", "anyway"), ("add anyway", "Anyway"), ("yes", "Yes")],
+        [
+            ("add anywhay", "anyway"),
+            ("add anyway", "Anyway"),
+            ("yes", "Yes"),
+            ("go ahead", "Go"),
+            ("всё равно", "Равно"),
+        ],
     )
     def test_confirmation_word_is_never_a_title(self, reply, title):
         messages = [
@@ -642,6 +648,16 @@ class TestConfirmationAfterAsk:
             _u(reply),
         ]
         assert find_replayed_actions([_add(title)], messages) == (0,)
+
+    @pytest.mark.parametrize("title", ["Go", "Fine"])
+    def test_lone_weak_word_can_name_a_block(self, title):
+        # YER-232: "Go" answers "Which block?" with a title, not with a yes.
+        messages = [
+            _u("add a block at 10"),
+            _a("Which block should I add?", is_ask=True, applied_add_block_ids=[]),
+            _u(title),
+        ]
+        assert find_replayed_actions([_add(title)], messages) == ()
 
     def test_confirmation_word_title_is_flagged_without_an_ask(self):
         assert find_replayed_actions([_add("anyway")], [_u("add anywhay")]) == (0,)

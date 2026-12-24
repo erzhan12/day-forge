@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from ai.models import ChatRequest, PendingIntent
-from ai.pending_intents import IntentScopeError
+from ai.pending_intents import IntentScopeError, reopen_placement
 from ai.service import AIChatResult
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -1256,3 +1256,173 @@ def test_confirmed_proposal_with_an_ambiguous_anchor_still_asks(auth_client, use
     assert data["ask"] == "Which existing block should the new block be placed after?"
     assert not TimeBlock.objects.filter(title="Vocal").exists()
     assert PendingIntent.objects.get().state == "open"
+
+
+# --- Feature 0128: YER-232, YER-251, YER-254 ----------------------------------
+
+
+def reopened(title, duration):
+    return {
+        "type": "add",
+        "task_id": None,
+        "target_ids": [],
+        "known_fields": {"title": title, "category": "health", "duration_minutes": duration},
+        "missing_fields": ["end_time", "start_time"],
+    }
+
+
+@pytest.mark.parametrize("reply", ["go", "fine", "ahead", "равно"])
+def test_lone_weak_word_does_not_apply_a_complete_proposal(auth_client, user, monkeypatch, reply):
+    evening(user, monkeypatch)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item()])
+    calls = provider(
+        monkeypatch,
+        AIChatResult("{}", [], "Not sure.", "Should I add it?", intent_decision="read"),
+    )
+    response, _ = send(auth_client, user, reply, ref)
+    assert response.status_code == 200, response.content
+    assert len(calls) == 1 and response.json()["applied"] is False
+    assert not TimeBlock.objects.filter(title="English[4]").exists()
+    assert PendingIntent.objects.get().state == "open"
+
+
+@pytest.mark.parametrize("reply", ["go ahead", "всё равно"])
+def test_confirming_pair_applies_a_complete_proposal(auth_client, user, monkeypatch, reply):
+    evening(user, monkeypatch)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item()])
+    calls = no_provider(monkeypatch)
+    response, _ = send(auth_client, user, reply, ref)
+    assert response.status_code == 200, response.content
+    assert calls == [] and response.json()["applied"] is True
+
+
+@pytest.mark.parametrize("extra", ["untimed_add", "update"])
+def test_confirmation_of_incomplete_scope_makes_one_provider_call(
+    auth_client, user, monkeypatch, extra
+):
+    evening(user, monkeypatch)
+    if extra == "untimed_add":
+        other = item("Walk")
+    else:
+        block = TimeBlock.objects.get(title="Dinner")
+        other = {
+            "type": "update",
+            "task_id": block.pk,
+            "target_ids": [block.pk],
+            "known_fields": {"title": "Supper"},
+            "missing_fields": ["confirmation"],
+        }
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item(), other])
+    calls = provider(
+        monkeypatch,
+        AIChatResult(
+            "{}", [add("English[4]", "20:05", "20:30")], "Added.", None, intent_decision="continue"
+        ),
+    )
+    response, _ = send(auth_client, user, "yes", ref)
+    assert response.status_code == 200, response.content
+    assert len(calls) == 1
+    # One token for the question, one for this provider attempt.
+    assert cache.get(f"ai_chat_rl:{user.pk}") == 2
+    assert TimeBlock.objects.filter(title="English[4]").count() == 1
+    # The unanswered sibling stays pending.
+    assert PendingIntent.objects.get().items == [other]
+
+
+def test_repeated_confirmation_after_the_intent_is_consumed(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[confirm_item()])
+    calls = no_provider(monkeypatch)
+    assert send(auth_client, user, "yes", ref)[0].json()["applied"] is True
+    response, _ = send(auth_client, user, "yes", ref)
+    assert response.status_code == 409
+    assert response.json()["code"] == "pending_intent_stale"
+    assert calls == [] and cache.get(f"ai_chat_rl:{user.pk}") == 1
+    assert TimeBlock.objects.filter(title="English[4]").count() == 1
+
+
+def test_confirmed_adds_explanation_skips_a_rejected_first_add(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    # Walk also has soft notes of its own; they must not reach the text.
+    items = [confirm_item("Walk", "18:35", "18:55"), confirm_item()]
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=items)
+    calls = no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert calls == [] and data["applied"] is True and data["partial"] is True and data["ask"]
+    assert data["explanation"] == (
+        "Added English[4] at 20:05–20:30 as confirmed. "
+        "Note: 20:05 has already started; no 10-minute gap before Music."
+    )
+    assert not TimeBlock.objects.filter(title="Walk").exists()
+    assert PendingIntent.objects.get().items == [reopened("Walk", 20)]
+
+
+def test_guard_blocked_confirmation_reopens_every_add(auth_client, user, monkeypatch):
+    gym_day(user)
+    items = [confirm_item("Vocal", "09:00", "09:25"), confirm_item("Walk", "09:25", "09:55")]
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=items)
+    calls = no_provider(monkeypatch)
+    messages = relative_transcript("yes")
+    messages[0]["content"] = "add Vocal and Walk after Gym"
+    response, _ = send(auth_client, user, "yes", ref, messages=messages)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert calls == [] and data["applied"] is False and data["ask"]
+    assert list(TimeBlock.objects.values_list("title", flat=True)) == ["Gym"]
+    assert PendingIntent.objects.get().items == [reopened("Vocal", 25), reopened("Walk", 30)]
+
+
+@pytest.mark.parametrize("duration", [40, 7])
+def test_reopened_duration_comes_from_the_confirmed_interval(duration):
+    saved = confirm_item("Walk", "21:00", "21:25")
+    saved["known_fields"]["duration_minutes"] = duration
+    assert reopen_placement(saved) == reopened("Walk", 25)
+
+
+def test_confirmation_applies_the_interval_of_an_inconsistent_proposal(
+    auth_client, user, monkeypatch
+):
+    # Before 0128 every "yes" to such a proposal returned pending_intent_scope.
+    evening(user, monkeypatch)
+    proposal = confirm_item("Walk", "19:15", "19:40")
+    proposal["known_fields"]["duration_minutes"] = 40
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[proposal])
+    assert PendingIntent.objects.get().items == [confirm_item("Walk", "19:15", "19:40")]
+    calls = no_provider(monkeypatch)
+    response, _ = send(auth_client, user, "yes", ref)
+    assert response.status_code == 200, response.content
+    assert calls == [] and response.json()["applied"] is True
+    assert "Walk at 19:15–19:40" in response.json()["explanation"]
+    block = TimeBlock.objects.get(title="Walk")
+    assert (block.start_time, block.end_time) == (datetime.time(19, 15), datetime.time(19, 40))
+
+
+def test_continuation_keeps_a_locked_duration(auth_client, user, monkeypatch):
+    evening(user, monkeypatch)
+    ref, _, _ = ask(auth_client, user, monkeypatch, items=[reopened("Walk", 40)])
+    proposal = confirm_item("Walk", "19:15", "19:40")
+    proposal["missing_fields"] = ["end_time"]
+    proposal["known_fields"].pop("end_time")
+    provider(
+        monkeypatch,
+        AIChatResult(
+            "{}",
+            [],
+            "Need an end.",
+            "Until when?",
+            intent_decision="continue",
+            pending_actions=[proposal],
+        ),
+    )
+    ref = send(auth_client, user, "at 19:15", ref)[0].json()["pending_intent"]
+    provider(
+        monkeypatch,
+        AIChatResult(
+            "{}", [add("Walk", "19:15", "19:40")], "Added.", None, intent_decision="continue"
+        ),
+    )
+    response, _ = send(auth_client, user, "19:40", ref)
+    assert response.status_code == 409 and response.json()["code"] == "pending_intent_scope"
+    assert PendingIntent.objects.get().items[0]["known_fields"]["duration_minutes"] == 40

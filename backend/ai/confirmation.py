@@ -17,7 +17,7 @@ import re
 
 _TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
-# Words that carry the confirmation itself. At least one is required.
+# Words that confirm on their own. A reply needs one of them or a confirming pair.
 _AFFIRM = frozenset(
     {
         "yes",
@@ -32,9 +32,6 @@ _AFFIRM = frozenset(
         "anyways",
         "confirm",
         "confirmed",
-        "fine",
-        "go",
-        "ahead",
         "да",
         "ок",
         "окей",
@@ -42,9 +39,14 @@ _AFFIRM = frozenset(
         "хорошо",
         "конечно",
         "ага",
-        "равно",
         "подтверждаю",
     }
+)
+# Too weak to confirm alone (YER-232): "Go" or "Fine" may name a block, and a
+# lone "равно" says nothing. They confirm only next to a word above or in a pair.
+_WEAK = frozenset({"fine", "go", "ahead", "равно"})
+_CONFIRMING_PAIRS = frozenset(
+    {("go", "ahead"), ("fine", "add"), ("все", "равно"), ("всё", "равно")}
 )
 # Words that may surround a confirmation without changing it. "it" is here,
 # not above: "add IT" must stay an add of a block called IT.
@@ -70,7 +72,7 @@ _FILLER = frozenset(
         "и",
     }
 )
-_VOCABULARY = _AFFIRM | _FILLER
+_VOCABULARY = _AFFIRM | _WEAK | _FILLER
 _MAX_TOKENS = 6
 _FUZZY_MIN_LEN = 5
 
@@ -120,17 +122,27 @@ def _confirmation_words(text: str) -> list[str] | None:
 
 
 def is_confirmation(text: str) -> bool:
-    """True for a short reply that only confirms, e.g. "yes" or "add anywhay"."""
+    """True for a short reply that only confirms, e.g. "yes" or "add anywhay".
+
+    "go ahead" and "всё равно" confirm; a lone "go" or "равно" does not.
+    """
     words = _confirmation_words(text)
-    return words is not None and any(word in _AFFIRM for word in words)
+    if words is None:
+        return False
+    return any(word in _AFFIRM for word in words) or any(
+        pair in _CONFIRMING_PAIRS for pair in zip(words, words[1:])
+    )
 
 
 def is_confirmation_title(title: str) -> bool:
     """True when an add title is made only of confirmation words ("anyway").
 
-    It needs a confirming word: "IT" or "Add it" stay real titles.
+    It needs a confirming word: "IT" or "Add it" stay real titles. A weak word
+    is enough here, or a "go ahead" reply could add a block titled "Go".
+    Callers also require the reply itself to be a confirmation.
     """
-    return is_confirmation(title)
+    words = _confirmation_words(title)
+    return words is not None and any(word in _AFFIRM or word in _WEAK for word in words)
 
 
 def confirmed_pending_adds(items: list[dict]) -> list[dict] | None:
