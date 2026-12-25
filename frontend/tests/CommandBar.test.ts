@@ -4,7 +4,7 @@
 
 import { ScheduleDisabledKey } from "../src/composables/scheduleContext"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { mount, VueWrapper } from "@vue/test-utils"
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils"
 import { nextTick, reactive, ref } from "vue"
 import { clearLocalStorage } from "./helpers/storage"
 
@@ -25,6 +25,7 @@ const cancelPendingIntent = vi.fn()
 const hasPendingIntent = ref(false)
 const hasPendingRequest = ref(false)
 const pendingRequestText = ref("Add Smoke")
+const copyableRequestText = ref("")
 const isProcessing = ref(false)
 const lastError = ref<string | null>(null)
 const pendingAsk = ref<string | null>(null)
@@ -79,6 +80,7 @@ vi.mock("../src/composables/useChat", () => ({
     hasPendingIntent,
     hasPendingRequest,
     pendingRequestText,
+    copyableRequestText,
   }),
 }))
 
@@ -184,6 +186,137 @@ describe("CommandBar (chat dock)", () => {
     await nextTick()
     expect(bar.find('[data-testid="chat-discard"]').exists()).toBe(false)
     expect(bar.find('[data-testid="chat-discard-confirm"]').exists()).toBe(false)
+  })
+
+  describe("copying an unconfirmed request", () => {
+    const TEXT = "Add Smoke\nat 14:00"
+    const copyBtn = (bar: VueWrapper) => bar.find('[data-testid="chat-copy-request"]')
+    const feedback = (bar: VueWrapper) => bar.find('[data-testid="chat-copy-status"]')
+
+    function stubClipboard(writeText: (text: string) => Promise<void>) {
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    }
+    function storeRequest(text: string) {
+      hasPendingRequest.value = text !== ""
+      pendingRequestText.value = text
+      copyableRequestText.value = text
+    }
+
+    beforeEach(() => storeRequest(TEXT))
+    afterEach(() => {
+      vi.useRealTimers()
+      storeRequest("")
+      pendingRequestText.value = "Add Smoke"
+    })
+
+    it("copies the exact text and keeps the request and the input", async () => {
+      vi.useFakeTimers()
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      stubClipboard(writeText)
+      const bar = mountBar()
+      expect(feedback(bar).text()).toBe("")
+      await copyBtn(bar).trigger("click")
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(TEXT)
+      expect(feedback(bar).text()).toBe("Copied")
+      expect(discardPending).not.toHaveBeenCalled()
+      expect(draftInput.value).toBe("")
+      vi.advanceTimersByTime(2000)
+      await nextTick()
+      expect(feedback(bar).text()).toBe("")
+    })
+
+    it("stays available while the discard confirmation is open and the schedule is busy", async () => {
+      wrapper = mount(CommandBar, {
+        props: { date: "2026-04-18", pushUndo: vi.fn(), variant: "dock" as const },
+        global: { provide: { [ScheduleDisabledKey as symbol]: ref(true) } },
+        attachTo: document.body,
+      })
+      await wrapper.get('[data-testid="chat-discard"]').trigger("click")
+      expect(copyBtn(wrapper).exists()).toBe(true)
+      expect(copyBtn(wrapper).attributes("disabled")).toBeUndefined()
+      expect(copyBtn(wrapper).element.closest('[role="alertdialog"]')).toBeNull()
+    })
+
+    it("is hidden in flight, without a stored request, and for a generated request", async () => {
+      const bar = mountBar()
+      expect(copyBtn(bar).exists()).toBe(true)
+      isProcessing.value = true
+      await nextTick()
+      expect(copyBtn(bar).exists()).toBe(false)
+      isProcessing.value = false
+      copyableRequestText.value = ""
+      await nextTick()
+      expect(copyBtn(bar).exists()).toBe(false)
+      expect(bar.find('[data-testid="chat-discard"]').exists()).toBe(true)
+      storeRequest("")
+      await nextTick()
+      expect(copyBtn(bar).exists()).toBe(false)
+    })
+
+    it.each(["missing", "rejected"])("selects only the request text when the clipboard is %s", async (mode) => {
+      vi.useFakeTimers()
+      if (mode === "rejected") stubClipboard(vi.fn().mockRejectedValue(new Error("denied")))
+      const bar = mountBar()
+      await copyBtn(bar).trigger("click")
+      await flushPromises()
+      expect(window.getSelection()?.toString()).toBe(TEXT)
+      expect(feedback(bar).text()).toBe("Copy the selected text manually")
+      vi.advanceTimersByTime(10_000)
+      await nextTick()
+      expect(feedback(bar).text()).toBe("Copy the selected text manually")
+      storeRequest("Another request")
+      await nextTick()
+      expect(feedback(bar).text()).toBe("")
+    })
+
+    it("ignores a late clipboard answer after the request changes", async () => {
+      const settle: { resolve: () => void; reject: (e: Error) => void }[] = []
+      stubClipboard(() => new Promise<void>((resolve, reject) => { settle.push({ resolve, reject }) }))
+      window.getSelection()?.removeAllRanges()
+      const bar = mountBar()
+
+      // Discarded, then another request is stored.
+      await copyBtn(bar).trigger("click")
+      storeRequest("")
+      await nextTick()
+      storeRequest("Another request")
+      await nextTick()
+      settle[0].resolve()
+      await flushPromises()
+      expect(feedback(bar).text()).toBe("")
+
+      // A date change swaps in a request with the same text.
+      await copyBtn(bar).trigger("click")
+      await bar.setProps({ date: "2026-04-19" })
+      settle[1].reject(new Error("denied"))
+      await flushPromises()
+      expect(feedback(bar).text()).toBe("")
+      expect(window.getSelection()?.toString()).toBe("")
+    })
+
+    it("follows only the latest click and stops on unmount", async () => {
+      const settle: { resolve: () => void; reject: (e: Error) => void }[] = []
+      stubClipboard(() => new Promise<void>((resolve, reject) => { settle.push({ resolve, reject }) }))
+      window.getSelection()?.removeAllRanges()
+      const bar = mountBar()
+      await copyBtn(bar).trigger("click")
+      await copyBtn(bar).trigger("click")
+      settle[1].resolve()
+      settle[0].reject(new Error("denied"))
+      await flushPromises()
+      expect(feedback(bar).text()).toBe("Copied")
+
+      await copyBtn(bar).trigger("click")
+      const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout")
+      bar.unmount()
+      wrapper = null
+      settle[2].resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(setTimeoutSpy).not.toHaveBeenCalled()
+      setTimeoutSpy.mockRestore()
+    })
   })
 
   it("hides the recovery control while the request is still in flight", async () => {

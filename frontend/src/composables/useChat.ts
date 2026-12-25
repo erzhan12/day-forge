@@ -229,6 +229,12 @@ function withoutUnansweredUserTurn(thread: ChatMessage[]): ChatMessage[] {
   return thread.at(-1)?.role === "user" ? thread.slice(0, -1) : thread
 }
 
+/** The stored request's text if the user typed it. "Add to day" and Cancel generate theirs. */
+function typedRequestText(pending: PendingChatRequest | null): string {
+  if (!pending || pending.body.source_task || pending.body.intent_action === "cancel") return ""
+  return pending.body.messages.at(-1)?.content ?? ""
+}
+
 /** Share one owner's thread between the page, dock, and regenerate button. */
 export function useChat(explicitRevision?: ScheduleRevisionState) {
   const revision = useScheduleRevision(explicitRevision)
@@ -685,6 +691,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
     hasPendingIntent: computed(() => state.pendingIntent.value !== null),
     hasPendingRequest: computed(() => state.pendingRequest.value !== null),
     pendingRequestText: computed(() => state.pendingRequest.value?.body.messages.at(-1)?.content ?? ""),
+    copyableRequestText: computed(() => typedRequestText(state.pendingRequest.value)),
   }
 }
 

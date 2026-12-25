@@ -219,6 +219,26 @@ describe("durable chat recovery", () => {
   })
 })
 
+describe("copyable request text", () => {
+  const intent = { pending_intent_id: "ba598a1c-bddc-461f-a057-e5bf2b6bf81c", pending_intent_version: 1 }
+  it.each([
+    ["typed text", {}, "Add Smoke\nat 14:00"],
+    ["a clarification answer", { ...intent, intent_action: "continue" }, "Add Smoke\nat 14:00"],
+    ["a cancelled clarification", { ...intent, intent_action: "cancel" }, ""],
+    ["an Add to day command", { source_task: { provider: "todoist", id: "1", title: "Smoke" } }, ""],
+  ])("offers only what the user typed: %s", (_name, extra, expected) => {
+    sessionStorage.setItem(`day-forge:chat-request:7:${DAY}`, JSON.stringify({
+      userId: 7, date: DAY, body: { request_id: crypto.randomUUID(), expected_revision: 0,
+      messages: [{ role: "user", content: "Add Smoke\nat 14:00" }], ...extra },
+    }))
+    const { chat } = setup()
+    expect(chat.hasPendingRequest.value).toBe(true)
+    expect(chat.copyableRequestText.value).toBe(expected)
+    chat.discardPending()
+    expect(chat.copyableRequestText.value).toBe("")
+  })
+})
+
 describe("discarding an unconfirmed request", () => {
   it("drops the stored request without touching the schedule, adds no Undo, and mints a new ID for the next turn", async () => {
     const { chat, state } = setup()
