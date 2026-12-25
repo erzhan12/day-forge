@@ -2,7 +2,7 @@
 
 ## Why
 
-The header icon has both a styled tooltip and a native `title`, so hovering it shows the same text twice (#420, YER-177). See [docs/features/0132_PLAN.md](../../../docs/features/0132_PLAN.md).
+The header icon has both a styled tooltip and a native `title`, so hovering it shows the same text twice (#420, YER-177). See [docs/features/0132_PLAN.md](../../../../docs/features/0132_PLAN.md).
 
 ## What Changes
 
