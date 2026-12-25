@@ -272,6 +272,10 @@ def test_interrupted_backup_removes_the_partial_and_its_sidecars(tmp_path, monke
     assert list((tmp_path / "backups").iterdir()) == []
 
 
+def test_prune_of_a_missing_directory_removes_nothing(tmp_path):
+    assert backup.prune(tmp_path / "missing", keep=3) == []
+
+
 def test_prune_removes_stale_sidecars_and_nothing_else(seed):
     base = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
     finished = _touch_backup(seed, base)

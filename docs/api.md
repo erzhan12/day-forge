@@ -1207,7 +1207,7 @@ Every successful request except `items` returns the whole status:
 | `POST /api/habit-reward/account/` | `{"api_key": "..."}` | Stores the key without a test request. Connecting again after a disconnect does not send marks made in between. |
 | `DELETE /api/habit-reward/account/` | — | Deletes the key and keeps the pairs. Idempotent. |
 | `GET /api/habit-reward/items/` | — | `{"items": [{"id", "title", "type"}]}`: the user's own Dailies and the Habits with "+", read live. Titles are not stored. Shares a limit of 120 an hour per user with creating a pair. |
-| `POST /api/habit-reward/links/` | `{"task_id": "...", "habit_id": 7}` | Pairs an item from now on. At most 100 pairs. |
+| `POST /api/habit-reward/links/` | `{"task_id": "...", "habit_id": 7}` | Pairs an item from now on. At most 100 pairs. A second pair or one over the limit is refused without a live read. |
 | `POST /api/habit-reward/links/{id}/resume/` | — | Ends a pair's pause from now on; what it missed is not sent. An active pair is returned unchanged. |
 | `DELETE /api/habit-reward/links/{id}/` | — | Removes the pair. Idempotent. |
 

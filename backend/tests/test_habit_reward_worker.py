@@ -77,9 +77,9 @@ def test_runs_start_every_five_minutes(monkeypatch, took, pause):
             raise SystemExit(0)
 
     monkeypatch.setattr(worker, "run_once", run_once)
-    monkeypatch.setattr(worker.signal, "signal", lambda *args: None)
-    monkeypatch.setattr(worker.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(worker.time, "sleep", sleep)
+    # Replace the worker's names, not the modules the whole process shares.
+    monkeypatch.setattr(worker, "signal", SimpleNamespace(SIGTERM=15, signal=lambda *args: None))
+    monkeypatch.setattr(worker, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
     with pytest.raises(SystemExit):
         worker.main(["daemon"], {})
     assert pauses == [pause, pause]

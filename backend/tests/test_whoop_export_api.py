@@ -226,7 +226,7 @@ class TestErrors:
         account.save()
         cache.add(service.refresh_lock_key(account.pk), "other-holder", timeout=60)
         monkeypatch.setattr(service, "_sleep", lambda seconds: None)
-        monkeypatch.setattr(service, "_lock_timeout_seconds", lambda: 0)
+        monkeypatch.setattr(service, "_wait_timeout_seconds", lambda: 0)
         response = client.get(_url("2026-11-23"), **_bearer(raw_token))
         assert response.status_code == 502
 

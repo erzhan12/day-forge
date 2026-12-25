@@ -152,6 +152,35 @@ class TestLinks:
         assert post(auth_client, LINKS, task_id=HABIT, habit_id=7).status_code == 409
         assert HabitRewardLink.objects.count() == 1
 
+    def test_a_pair_added_during_the_read_is_a_duplicate(
+        self, auth_client, account, titled, monkeypatch  # noqa: F811
+    ):
+        read = views.habitica.fetch_pairable_items
+
+        def read_while_another_request_pairs(habitica_account):
+            pair(account)
+            return read(habitica_account)
+
+        monkeypatch.setattr(
+            views.habitica, "fetch_pairable_items", read_while_another_request_pairs
+        )
+        assert post(auth_client, LINKS, task_id=DAILY, habit_id=9).status_code == 409
+        assert titled.reads > 0
+        assert HabitRewardLink.objects.count() == 1
+
+    def test_refused_pairs_do_not_use_the_read_limit(
+        self, auth_client, account, titled, monkeypatch  # noqa: F811
+    ):
+        monkeypatch.setattr(views, "READS_PER_HOUR", 0)
+        pair(account)
+        assert post(auth_client, LINKS, task_id=DAILY, habit_id=9).status_code == 409
+        assert post(auth_client, LINKS, task_id=HABIT, habit_id=7).status_code == 409
+        # A new pair needs the read, so the limit applies to it.
+        assert post(auth_client, LINKS, task_id=HABIT, habit_id=8).status_code == 429
+        monkeypatch.setattr(views, "MAX_LINKS_PER_USER", 1)
+        assert post(auth_client, LINKS, task_id=HABIT, habit_id=8).status_code == 409
+        assert titled.reads == 0
+
     def test_number_of_pairs_is_limited(self, auth_client, account, titled):  # noqa: F811
         HabitRewardLink.objects.bulk_create(
             HabitRewardLink(

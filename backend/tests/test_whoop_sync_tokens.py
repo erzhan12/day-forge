@@ -418,6 +418,9 @@ assert row.get_refresh_token() == 'new-refresh'
 def test_slow_save_keeps_a_second_request_off_the_old_refresh_token(copied_database):  # noqa: F811
     # Issue #385: with a 1 s provider timeout the lock used to live 6 s, less
     # than this save takes, so the second request sent the old refresh token.
+    # Timeline: 0 s the first request takes the lock and its save is blocked;
+    # 6 s the old lock would expire; 6.3 s the second request starts; about 7 s
+    # the writer is released and the first request stores its token.
     run_on_copy(copied_database, _script("""
 import sqlite3
 # run_on_copy shortens the busy timeout; this test needs the production one.
@@ -456,6 +459,7 @@ with respx.mock:
         thread.start()
     for thread in threads:
         thread.join(timeout=20)
+assert not any(thread.is_alive() for thread in threads)
 competing.close()
 assert not errors, errors
 assert len(calls) == 1, len(calls)
