@@ -370,15 +370,22 @@ describe("TimelineMobile (feature 0113)", () => {
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(false)
   })
 
-  it("closes without a write when the title is empty or unchanged", async () => {
+  it("closes without a write when nothing changed", async () => {
     const w = mountList([block(7, "Gym", "10:00", "11:00")])
     await w.get(".title").trigger("click")
     await w.get('[data-testid="edit-block-form"]').trigger("submit")
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(false)
+  })
+
+  it("keeps the sheet open with an alert when only the title is cleared", async () => {
+    const w = mountList([block(7, "Gym", "10:00", "11:00")])
     await w.get(".title").trigger("click")
     await w.get('[data-testid="edit-block-title"]').setValue("   ")
     await w.get('[data-testid="edit-block-form"]').trigger("submit")
+    expect(w.get('[role="alert"]').text()).toBe("Title cannot be empty.")
     expect(mockUpdateBlock).not.toHaveBeenCalled()
+    await w.get('[data-testid="edit-block-cancel"]').trigger("click")
     expect(w.find('[data-testid="edit-block-form"]').exists()).toBe(false)
   })
 
@@ -486,6 +493,25 @@ describe("edit sheet time and category (feature 0127)", () => {
     await field(w, "category").setValue("personal")
     await submit(w)
     expect(mockUpdateBlock).toHaveBeenCalledWith(7, { category: "personal" })
+  })
+
+  it("checks a resent edge against the block that moved under the open sheet", async () => {
+    const w = await openSheet([block(7, "Gym", "21:00", "22:30")])
+    await w.setProps({ blocks: [block(7, "Gym", "20:00", "21:00")] })
+    await field(w, "start").setValue("21:15")
+    await field(w, "end").setValue("22:30")
+    await submit(w)
+    expect(w.get('[role="alert"]').text()).toBe("Your day runs 05:00–22:00. Choose times inside it.")
+    expect(mockUpdateBlock).not.toHaveBeenCalled()
+  })
+
+  it("resends an imported edge outside the window when the block did not move", async () => {
+    mockUpdateBlock.mockResolvedValue(acceptedMutation([], DATE, 2))
+    const w = await openSheet([block(7, "Call", "21:00", "22:13")])
+    await field(w, "start").setValue("21:15")
+    await field(w, "end").setValue("22:13")
+    await submit(w)
+    expect(mockUpdateBlock).toHaveBeenCalledWith(7, { start_time: "21:15", end_time: "22:13" })
   })
 
   it("renames an imported off-grid block outside the window", async () => {

@@ -148,7 +148,7 @@ Enforced: frontend/src/components/BottomSheetFrame.vue::bottom-sheet, frontend/s
 Tests: frontend/tests/MobileSheets.test.ts::BottomSheet and scroll lock (feature 0113)::locks page scroll while open and restores the prior values, frontend/tests/MobileSheets.test.ts::BottomSheet and scroll lock (feature 0113)::labels the dialog by its title, focuses in, closes on Escape and backdrop, frontend/tests/MobileSheets.test.ts::BottomSheet and scroll lock (feature 0113)::lifts the sheet above the keyboard by the visual viewport inset
 
 ### Requirement: Mobile edit sheet
-Tapping a block row outside its checkbox, handle and × SHALL open a bottom sheet that edits title, start, end and category and saves the changed fields in one write. Moving Start SHALL move End to keep the length. An overlap, or a changed time off the 5-minute grid or outside the day window, SHALL show an error and change nothing.
+Tapping a block row outside its checkbox, handle and × SHALL open a bottom sheet that edits title, start, end and category and saves the changed fields in one write. Moving Start SHALL move End to keep the length. An overlap, a blank title, or a changed time off the 5-minute grid or outside the day window, SHALL show an error and change nothing.
 Enforced: frontend/src/components/EditBlockSheet.vue::timeProblem, frontend/src/components/MobileBlockRow.vue::EditBlockSheet
 
 #### Scenario: Rename
@@ -167,13 +167,19 @@ Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 
 - **WHEN** the new time overlaps a block, ends before it starts, or leaves the day window
 - **THEN** the sheet stays open with the reason and the schedule is unchanged
 
-Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::keeps the sheet open with the server's reason on an overlap, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::explains a bad time before any write
+Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::keeps the sheet open with the server's reason on an overlap, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::explains a bad time before any write, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::checks a resent edge against the block that moved under the open sheet
 
 #### Scenario: Untouched fields
 - **WHEN** the block moves in the background while the sheet is open and only its category is saved
 - **THEN** no time is sent, so the newer time survives
 
 Tests: frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::does not write back times that changed under the open sheet, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::renames an imported off-grid block outside the window
+
+#### Scenario: Blank title
+- **WHEN** the title is cleared and saved, with or without other edits
+- **THEN** the sheet stays open with "Title cannot be empty." and nothing is written
+
+Tests: frontend/tests/MobileList.test.ts::TimelineMobile (feature 0113)::keeps the sheet open with an alert when only the title is cleared, frontend/tests/MobileList.test.ts::edit sheet time and category (feature 0127)::does not drop other edits when the title is blank
 
 ### Requirement: Mobile current block progress
 On today's Dark 4a phone list, the block whose half-open `[start, end)` range holds the clock SHALL show its elapsed share filled with the category colour at 18% over `#232428`, a 2 px bottom bar in that colour on a `#34363B` track, and `Xm left` (whole minutes, at least 1m) before ×, with a neutral border. The tick and strikethrough SHALL stay.
