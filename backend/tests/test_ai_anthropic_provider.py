@@ -304,6 +304,7 @@ class TestAnthropicCompleteJson:
         assert kwargs["system"] == "sys prompt"
         assert kwargs["messages"] == [{"role": "user", "content": "u"}]
 
+
 class TestStructuredOutputTypeError:
     """An SDK ``TypeError`` falls back only when dropping ``format`` can help (#390)."""
 
@@ -354,3 +355,10 @@ class TestStructuredOutputTypeError:
         call()
         assert sdk.messages.create.await_count == 2
         assert sdk.messages.create.await_args.kwargs["output_config"] == {"effort": "low"}
+
+    def test_unrelated_type_error_is_not_retried(self):
+        sdk, call = self._run([TypeError("unhashable type: 'dict'")], effort="")
+        with pytest.raises(AIProviderError):
+            call()
+        assert sdk.messages.create.await_count == 1
+        assert not anthropic_module.format_disabled_for("m")
