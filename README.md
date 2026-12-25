@@ -104,7 +104,7 @@ Operators can edit the singleton **LLM provider configuration** in Django admin 
 
 **Precedence:** for each setting, non-blank admin value wins, then the matching environment variable, then the code default in `settings.py` / provider defaults.
 
-**Wire shapes:** OpenRouter chat completions use `temperature=0` and JSON object response format. Anthropic Messages API calls **must not** send `temperature` (Anthropic SDK 2.8+ rejects it). See [docs/features/0116_PLAN.md](docs/features/0116_PLAN.md).
+**Wire shapes:** OpenRouter chat completions use `temperature=0`. Since feature 0124 they send the strict JSON Schema response format (`response_format: json_schema` with `strict: true` and `provider.require_parameters: true`) when the model's OpenRouter catalog entry lists `structured_outputs`; otherwise, or after the provider rejects the schema, they fall back to the JSON object response format (`json_object`). Anthropic Messages API calls **must not** send `temperature` (Anthropic SDK 2.8+ rejects it). See [docs/features/0116_PLAN.md](docs/features/0116_PLAN.md).
 
 ## Development
 
