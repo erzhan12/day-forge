@@ -176,7 +176,6 @@ watch(
         <span class="fi-sr-only">Pause</span>
         <template v-if="dayFinished">
           <span class="fi-pause-done">· day finished</span>
-          <span class="fi-spacer" />
         </template>
         <template v-else>
           <span class="fi-arrow" aria-hidden="true">→</span>
@@ -187,7 +186,6 @@ watch(
       <template v-else>
         <span class="fi-neutral" aria-hidden="true">—</span>
         <span class="fi-sr-only">No active block</span>
-        <span class="fi-spacer" />
       </template>
     </div>
 

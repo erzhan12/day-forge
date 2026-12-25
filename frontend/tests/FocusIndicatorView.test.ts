@@ -6,7 +6,7 @@
  * "in a pause" is readable without reading the text. Clock times and the date
  * remain private, and `document.title` stays generic (see useFocusIndicator).
  */
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mount } from "@vue/test-utils"
 import { nextTick } from "vue"
 import FocusIndicatorView from "../src/components/FocusIndicatorView.vue"
@@ -285,5 +285,125 @@ describe("FocusIndicatorView — pause state", () => {
     expect(w.find('[role="progressbar"]').exists()).toBe(false)
     expect(w.find(".fi-track").classes()).toContain("fi-track--dashed")
     expect(w.find(".fi-fill").exists()).toBe(false)
+  })
+})
+
+describe("FocusIndicatorView — real-time fill", () => {
+  // jsdom has neither Element.animate nor getAnimations nor matchMedia.
+  type Running = {
+    el: HTMLElement
+    keyframes: Keyframe[]
+    options: KeyframeAnimationOptions
+    cancel: ReturnType<typeof vi.fn>
+  }
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+  let started: Running[]
+  let running: Running[]
+
+  function stubReducedMotion(reduce: boolean) {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: reduce && query === "(prefers-reduced-motion: reduce)",
+      })),
+    )
+  }
+
+  beforeEach(() => {
+    started = []
+    running = []
+    proto.animate = function (
+      this: HTMLElement,
+      keyframes: Keyframe[],
+      options: KeyframeAnimationOptions,
+    ) {
+      const animation: Running = {
+        el: this,
+        keyframes,
+        options,
+        cancel: vi.fn(() => {
+          running = running.filter((item) => item !== animation)
+        }),
+      }
+      started.push(animation)
+      running.push(animation)
+      return animation
+    }
+    proto.getAnimations = function (this: HTMLElement) {
+      return running.filter((item) => item.el === this)
+    }
+    stubReducedMotion(false)
+  })
+
+  afterEach(() => {
+    delete proto.animate
+    delete proto.getAnimations
+    vi.unstubAllGlobals()
+  })
+
+  it("runs linearly from the elapsed fraction to the end of the block", async () => {
+    const w = mountView({ progressPercent: 42, remainingMinutes: 18 })
+    await nextTick()
+    expect(running).toHaveLength(1)
+    expect(running[0].el).toBe(w.get(".fi-fill").element)
+    expect(running[0].keyframes).toEqual([
+      { transform: "scaleX(0.42)" },
+      { transform: "scaleX(1)" },
+    ])
+    expect(running[0].options).toEqual({
+      duration: 18 * 60_000,
+      easing: "linear",
+      fill: "forwards",
+    })
+  })
+
+  it("cancels the previous run when the minute changes", async () => {
+    const w = mountView({ progressPercent: 40, remainingMinutes: 18 })
+    await nextTick()
+    const [first] = running
+    await w.setProps({ progressPercent: 45, remainingMinutes: 17 })
+    expect(first.cancel).toHaveBeenCalled()
+    expect(running).toHaveLength(1)
+    expect(running[0]).not.toBe(first)
+    expect(running[0].keyframes[0]).toEqual({ transform: "scaleX(0.45)" })
+    expect(running[0].options.duration).toBe(17 * 60_000)
+  })
+
+  it("snaps to each new fraction without animating under reduced motion", async () => {
+    stubReducedMotion(true)
+    const w = mountView({ progressPercent: 40, remainingMinutes: 18 })
+    await nextTick()
+    const fill = w.get(".fi-fill").element as HTMLElement
+    expect(fill.style.transform).toBe("scaleX(0.4)")
+    await w.setProps({ progressPercent: 45, remainingMinutes: 17 })
+    expect(fill.style.transform).toBe("scaleX(0.45)")
+    expect(started).toHaveLength(0)
+  })
+
+  it.each([null, Number.NaN, 0, -1])(
+    "keeps a static fill when remaining minutes are %s",
+    async (remainingMinutes) => {
+      const w = mountView({ progressPercent: 42, remainingMinutes })
+      await nextTick()
+      expect((w.get(".fi-fill").element as HTMLElement).style.transform).toBe("scaleX(0.42)")
+      expect(started).toHaveLength(0)
+    },
+  )
+
+  it("runs the pause fill until the next block starts", async () => {
+    const w = mountView({
+      active: false,
+      nextBlockTitle: "vibe",
+      nextBlockRemainingMinutes: 75,
+      pausePercent: 30,
+    })
+    await nextTick()
+    expect(running).toHaveLength(1)
+    expect(running[0].el).toBe(w.get(".fi-fill--pause").element)
+    expect(running[0].keyframes).toEqual([
+      { transform: "scaleX(0.3)" },
+      { transform: "scaleX(1)" },
+    ])
+    expect(running[0].options).toMatchObject({ duration: 75 * 60_000, easing: "linear" })
   })
 })
