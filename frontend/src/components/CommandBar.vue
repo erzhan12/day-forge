@@ -75,6 +75,7 @@ const {
   recoverPending,
   hasPendingRequest,
   pendingRequestText,
+  copyableRequestText,
   cancelPendingIntent,
   hasPendingIntent,
   discardPending,
@@ -153,6 +154,39 @@ async function keepRequest() {
 function confirmDiscard() {
   confirmingDiscard.value = false
   discardPending()
+}
+
+// Discard never refills the input, so Copy is the way to keep the text (0136).
+const COPIED_MS = 2000
+const requestTextEl = ref<HTMLElement | null>(null)
+const copyFeedback = ref("")
+const copyText = computed(() => isProcessing.value ? "" : copyableRequestText?.value ?? "")
+let copyAttempt = 0
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+
+function resetCopy(): void {
+  copyAttempt += 1
+  clearTimeout(copyTimer)
+  copyFeedback.value = ""
+}
+// A date change can swap one stored request for another with the same text.
+watch([copyText, () => props.date], resetCopy)
+onUnmounted(resetCopy)
+
+async function copyRequest(): Promise<void> {
+  resetCopy()
+  const attempt = copyAttempt
+  try {
+    // No optional chaining: a missing clipboard must reach the fallback.
+    await navigator.clipboard.writeText(copyText.value)
+    if (attempt !== copyAttempt) return
+    copyFeedback.value = "Copied"
+    copyTimer = setTimeout(() => { copyFeedback.value = "" }, COPIED_MS)
+  } catch {
+    if (attempt !== copyAttempt) return
+    if (requestTextEl.value) window.getSelection()?.selectAllChildren(requestTextEl.value)
+    copyFeedback.value = "Copy the selected text manually"
+  }
 }
 
 // The full privacy text stays one string (desktop hint, ⓘ sheet). The phone
@@ -476,7 +510,7 @@ onUnmounted(() => {
       <p>The schedule could not be refreshed, so changes are locked.</p>
       <button type="button" class="recover-btn" :disabled="resyncing" @click="reloadSchedule">Reload schedule</button>
     </div>
-    <p v-if="hasPendingRequest && !isProcessing" class="recovery-request">Previous request: {{ pendingRequestText }}</p>
+    <p v-if="hasPendingRequest && !isProcessing" class="recovery-request">Previous request: <span ref="requestTextEl" class="request-text">{{ pendingRequestText }}</span></p>
     <button
       v-if="hasPendingRequest && !isProcessing"
       type="button"
@@ -486,6 +520,13 @@ onUnmounted(() => {
       @click="recoverPending(props.pushUndo)"
       title="Return the saved result, or finish the original request if needed."
     >Recover previous AI request</button>
+    <button
+      v-if="copyText"
+      type="button"
+      data-testid="chat-copy-request"
+      class="recover-btn"
+      @click="copyRequest"
+    >Copy text</button>
     <button
       v-if="showDiscard && !confirmingDiscard"
       ref="discardBtn"
@@ -499,6 +540,13 @@ onUnmounted(() => {
       <button type="button" ref="keepBtn" class="recover-btn" data-testid="chat-discard-cancel" @click="keepRequest">Keep</button>
       <button type="button" class="recover-btn" data-testid="chat-discard-confirm" @click="confirmDiscard">Discard anyway</button>
     </div>
+    <p
+      v-if="copyText"
+      role="status"
+      class="copy-status"
+      :class="{ 'queue-hint': copyFeedback }"
+      data-testid="chat-copy-status"
+    >{{ copyFeedback }}</p>
     <button
       v-if="hasPendingIntent"
       type="button"
@@ -621,6 +669,14 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
 }
 
+.request-text {
+  white-space: pre-wrap;
+}
+
+.copy-status {
+  margin: 0;
+}
+
 .recover-btn {
   padding: 6px 10px;
   border: 1px solid var(--border);
@@ -648,6 +704,11 @@ onUnmounted(() => {
   max-width: 640px;
   margin-left: auto;
   margin-right: auto;
+}
+
+/* In line with the request buttons above it. */
+.variant-dock .copy-status {
+  max-width: none;
 }
 
 .queue-item {
