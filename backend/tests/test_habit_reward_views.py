@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from django.utils import timezone
+from habit_reward_sync import views
 from habit_reward_sync.models import HabitRewardAccount, HabitRewardDelivery, HabitRewardLink
 from habitica_sync.models import HabiticaAccount
 
@@ -113,6 +114,20 @@ class TestItems:
         HabiticaAccount.objects.all().delete()
         assert auth_client.get(ITEMS).status_code == 409
 
+    def test_live_reads_share_one_limit(self, auth_client, account, titled, monkeypatch):  # noqa: F811
+        monkeypatch.setattr(views, "READS_PER_HOUR", 2)
+        # A refused body reads nothing and does not count.
+        assert post(auth_client, LINKS, task_id=DAILY, habit_id=0).status_code == 400
+        assert auth_client.get(ITEMS).status_code == 200
+        assert post(auth_client, LINKS, task_id=DAILY, habit_id=7).status_code == 200
+        reads = titled.reads
+        assert auth_client.get(ITEMS).status_code == 429
+        response = post(auth_client, LINKS, task_id=HABIT, habit_id=8)
+        assert response.status_code == 429
+        assert response["Retry-After"] == "3600"
+        assert titled.reads == reads
+        assert HabitRewardLink.objects.count() == 1
+
 
 class TestLinks:
     def test_pairs_an_item_from_now_on(self, auth_client, account, titled):  # noqa: F811
@@ -137,6 +152,23 @@ class TestLinks:
         assert post(auth_client, LINKS, task_id=HABIT, habit_id=7).status_code == 409
         assert HabitRewardLink.objects.count() == 1
 
+    def test_number_of_pairs_is_limited(self, auth_client, account, titled):  # noqa: F811
+        HabitRewardLink.objects.bulk_create(
+            HabitRewardLink(
+                user=account.user,
+                habitica_user_id="habitica-user",
+                task_id=f"task-{n}",
+                task_type="daily",
+                habit_id=1000 + n,
+                active_since=timezone.now(),
+            )
+            for n in range(views.MAX_LINKS_PER_USER)
+        )
+        response = post(auth_client, LINKS, task_id=DAILY, habit_id=7)
+        assert response.status_code == 409
+        assert "at most 100 pairs" in response.json()["errors"]["detail"]
+        assert HabitRewardLink.objects.count() == views.MAX_LINKS_PER_USER
+
     def test_resume_starts_from_now(self, auth_client, account, world):  # noqa: F811
         link = pair(account, pause_reason="missing", habitica_user_id="old")
         world.at(23, "08:00")
@@ -148,10 +180,25 @@ class TestLinks:
     def test_resume_leaves_an_active_pair_alone(self, auth_client, account, world):  # noqa: F811
         link = pair(account)
         since = link.active_since
+        HabiticaAccount.objects.all().delete()
         world.at(23, "08:00")
-        auth_client.post(f"{LINKS}{link.pk}/resume/")
+        assert auth_client.post(f"{LINKS}{link.pk}/resume/").status_code == 200
         link.refresh_from_db()
         assert link.active_since == since
+
+    def test_resume_of_a_paused_pair_needs_habitica(self, auth_client, account):  # noqa: F811
+        link = pair(account, pause_reason="missing")
+        HabiticaAccount.objects.all().delete()
+        assert auth_client.post(f"{LINKS}{link.pk}/resume/").status_code == 409
+        link.refresh_from_db()
+        assert link.pause_reason == "missing"
+
+    def test_resume_is_refused_while_disabled(self, auth_client, account, settings):  # noqa: F811
+        link = pair(account, pause_reason="missing")
+        settings.HABIT_REWARD_ENCRYPTION_KEY = ""
+        assert auth_client.post(f"{LINKS}{link.pk}/resume/").status_code == 503
+        link.refresh_from_db()
+        assert link.pause_reason == "missing"
 
     def test_remove(self, auth_client, account):  # noqa: F811
         link = pair(account)
