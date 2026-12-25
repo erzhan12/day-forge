@@ -446,3 +446,9 @@ Tests: frontend/tests/chatQueue.test.ts::discarding the queue::never stops a par
 - **THEN** it asks only while messages wait
 
 Tests: frontend/tests/chatQueue.test.ts::discarding the queue::asks the browser to confirm a reload only while messages wait
+
+#### Scenario: Second attempt while asking
+- **WHEN** another visit starts while the page is still asking
+- **THEN** it replaces the first: confirming performs only the latest visit, and staying performs neither
+
+Tests: frontend/tests/chatQueue.test.ts::discarding the queue::repeats only the latest visit when a second one arrives while asking, frontend/tests/chatQueue.test.ts::discarding the queue::drops both visits and continues the queue when the user stays after a second one

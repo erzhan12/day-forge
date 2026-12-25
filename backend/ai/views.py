@@ -895,7 +895,11 @@ async def ai_generate_draft(request, date):
 
 
 class _TranscriptLimitError(str):
-    """A transcript that is too long as a whole; only a new thread can help."""
+    """A transcript that is too long as a whole; only a new thread can help.
+
+    ``ai_chat`` adds ``code: "chat_transcript_limit"`` by this type. Pass the
+    value on unconverted: ``str(err)`` or an f-string would drop the code.
+    """
 
 
 def _validate_chat_messages(messages: object) -> str | None:
