@@ -36,6 +36,39 @@ class Completion:
     habit_name: str = ""
     streak: int | None = None
     time_zone: str = ""
+    # Whether the completion won a reward (feature 0139). None: not known.
+    got_reward: bool | None = None
+    reward_name: str = ""
+    pieces_earned: int | None = None
+    pieces_required: int | None = None
+
+
+def _count(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value < 2**31 else None
+
+
+def _reward_fields(data: dict) -> dict:
+    """The result of the reward draw. A won reward may come without its details."""
+    won = data.get("got_reward")
+    if type(won) is not bool:
+        return {}
+    if not won:
+        return {"got_reward": False}
+    reward, progress = (
+        value if isinstance(value, dict) else {}
+        for value in (data.get("reward"), data.get("cumulative_progress"))
+    )
+    name = reward.get("name")
+    earned, required = (
+        _count(progress.get(key)) for key in ("pieces_earned", "pieces_required")
+    )
+    known = earned is not None and required is not None
+    return {
+        "got_reward": True,
+        "reward_name": name[:255] if isinstance(name, str) else "",
+        "pieces_earned": earned if known else None,
+        "pieces_required": required if known else None,
+    }
 
 
 def _parse(response: requests.Response) -> Completion:
@@ -55,8 +88,9 @@ def _parse(response: requests.Response) -> Completion:
         zone = ""
     return Completion(
         habit_name=name[:255] if isinstance(name, str) else "",
-        streak=streak if type(streak) is int and 0 <= streak < 2**31 else None,
+        streak=_count(streak),
         time_zone=zone if len(zone) <= 64 else "",
+        **_reward_fields(data),
     )
 
 

@@ -532,6 +532,58 @@ class TestRewardAnswers:
         assert sync.sync_account(account.pk) == ""
         assert states(link) == {(21, "done")}
 
+    @staticmethod
+    def result(link):
+        d = link.deliveries.get()
+        assert d.state == "done"
+        return d.got_reward, d.reward_name, d.pieces_earned, d.pieces_required
+
+    def test_a_win_is_stored_with_its_parts(self, world, account, link):
+        world.reward_body |= {
+            "got_reward": True,
+            "reward": {"id": 1, "name": "C" * 300, "pieces_required": 5},
+            "cumulative_progress": {"pieces_earned": 2, "pieces_required": 5, "claimed": False},
+        }
+        assert sync.sync_account(account.pk) == ""
+        assert self.result(link) == (True, "C" * 255, 2, 5)
+
+    def test_no_win_is_stored_without_a_reward(self, world, account, link):
+        world.reward_body |= {"got_reward": False, "reward": None, "cumulative_progress": None}
+        assert sync.sync_account(account.pk) == ""
+        assert self.result(link) == (False, "", None, None)
+
+    @pytest.mark.parametrize("got_reward", [None, 1, "true"])
+    def test_an_unclear_result_is_unknown(self, world, account, link, got_reward):
+        world.reward_body |= {"got_reward": got_reward, "reward": {"name": "Coffee"}}
+        assert sync.sync_account(account.pk) == ""
+        assert self.result(link) == (None, "", None, None)
+
+    @pytest.mark.parametrize(
+        ("reward", "progress"),
+        [
+            (None, None),
+            ("Coffee", [2, 5]),
+            ({"name": 5}, {"pieces_earned": 2}),
+            ({}, {"pieces_earned": True, "pieces_required": 5}),
+            ({}, {"pieces_earned": 2, "pieces_required": 2**31}),
+            ({}, {"pieces_earned": -1, "pieces_required": 5}),
+        ],
+    )
+    def test_a_win_survives_malformed_details(self, world, account, link, reward, progress):
+        world.reward_body |= {
+            "got_reward": True, "reward": reward, "cumulative_progress": progress
+        }
+        assert sync.sync_account(account.pk) == ""
+        assert self.result(link) == (True, "", None, None)
+
+    def test_a_result_lost_with_the_answer_stays_unknown(self, world, account, link):
+        world.reward_body |= {"got_reward": True, "reward": {"name": "Coffee"}}
+        world.reward_error = requests.Timeout("synthetic")
+        sync.sync_account(account.pk)
+        world.reward_error, world.reward_status = None, 409
+        sync.sync_account(account.pk)
+        assert self.result(link) == (None, "", None, None)
+
     @pytest.mark.parametrize("status", [401, 403])
     def test_refused_key_pauses_the_account(self, world, account, link, status):
         world.reward_status = status
@@ -792,6 +844,18 @@ class TestStorage:
         for clash in ({"habit_id": 99}, {"task_id": HABIT}):
             with pytest.raises(IntegrityError), transaction.atomic():
                 pair(account, **({"task_id": DAILY, "habit_id": 7} | clash))
+
+    def test_an_older_image_can_still_add_deliveries(self, world, account):
+        link = pair(account)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO habit_reward_sync_habitrewarddelivery (link_id, target_date,"
+                " first_marked_at, last_marked_at, state, problem, habit_name)"
+                " VALUES (%s, '2026-12-21', '2026-12-21', '2026-12-21', 'waiting', '', '')",
+                [link.pk],
+            )
+        delivery = link.deliveries.get()
+        assert (delivery.got_reward, delivery.reward_name) == (None, "")
 
     @pytest.mark.parametrize(
         ("key", "errors"), [("", 0), ("not-a-key", 1), (Fernet.generate_key().decode(), 0)]

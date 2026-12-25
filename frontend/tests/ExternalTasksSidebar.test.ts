@@ -52,6 +52,14 @@ describe("ExternalTasksSidebar — open state", () => {
     expect(wrapper.find("#external-tasks-sidebar-body").exists()).toBe(true)
   })
 
+  it("shows the day's habit-reward results", () => {
+    wrapper = mountSidebar(true, {
+      showHabitica: true,
+      habitRewards: [{ habit_name: "Read", reward: { won: false, name: null, pieces_earned: null, pieces_required: null } }],
+    })
+    expect(wrapper.get('[data-testid="habitica-rewards"]').text()).toBe("Read: no reward")
+  })
+
   it("toggle button has aria-expanded=true when open", () => {
     wrapper = mountSidebar(true)
     const btn = wrapper.find('[data-testid="todoist-sidebar-toggle"]')

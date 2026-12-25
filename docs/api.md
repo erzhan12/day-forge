@@ -1124,13 +1124,24 @@ Success:
       "completed": false
     }
   ],
-  "new_day_due": false
+  "new_day_due": false,
+  "habit_rewards": [
+    {
+      "habit_name": "Read",
+      "reward": { "won": true, "name": "Coffee", "pieces_earned": 2, "pieces_required": 5 }
+    }
+  ]
 }
 ```
 
 `new_day_due` is `true` only for today, when the last habit-reward check (at
 most 20 minutes old) saw that Habitica has not started its new day yet. It needs
 an active habit-reward pair and is not cached.
+
+`habit_rewards` lists the completions of this date that were sent to
+habit-reward and whose result is known, oldest first. It is not cached either.
+`habit_name` may be `null`; `reward` is described under
+[habit-reward](#habit-reward--feature-0131).
 
 Errors: `400` bad date, `401` invalid stored credentials, `502` provider
 failure/malformed envelope, `503` no Habitica account, `504` timeout, `500`
@@ -1184,7 +1195,8 @@ Every successful request except `items` returns the whole status:
         "state": "done",
         "problem": null,
         "habit_name": "Read",
-        "streak": 3
+        "streak": 3,
+        "reward": { "won": true, "name": "Coffee", "pieces_earned": 2, "pieces_required": 5 }
       }
     }
   ]
@@ -1200,6 +1212,10 @@ Every successful request except `items` returns the whole status:
 - `pause_reason`: `missing`, `not_found`, `inactive`, `rejected` or `null`.
 - `last` is the newest delivery or `null`; `state` is `waiting`, `done` or
   `cancelled`.
+- `reward` (feature 0139) is the result of habit-reward's draw, or `null` when it
+  is not known: the completion was already there (409), its answer was lost or
+  unclear, or it was sent before the feature. Without a win the other fields are
+  `null`; a win may also lack them.
 
 | Endpoint | Body | Effect |
 |----------|------|--------|

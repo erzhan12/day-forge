@@ -42,6 +42,32 @@ describe("HabiticaTasksSection", () => {
     expect(wrapper.find('[data-testid="habitica-new-day"]').exists()).toBe(false)
   })
 
+  it("lists the habit-reward results of the day", () => {
+    const won = { won: true, name: "Coffee", pieces_earned: 2, pieces_required: 5 }
+    const wrapper = mount(HabiticaTasksSection, {
+      props: {
+        tasks: [], loading: false, error: null,
+        habitRewards: [
+          { habit_name: "Read", reward: won },
+          { habit_name: "Run", reward: { ...won, pieces_earned: 1, pieces_required: 1 } },
+          { habit_name: null, reward: { ...won, name: null, pieces_earned: null, pieces_required: null } },
+          { habit_name: "Water", reward: { won: false, name: null, pieces_earned: null, pieces_required: null } },
+        ],
+      },
+    })
+    expect(wrapper.findAll('[data-testid="habitica-reward"]').map((row) => row.text())).toEqual([
+      "🎁 Read: Coffee, 2 of 5",
+      "🎁 Run: Coffee",
+      "🎁 Habit: reward won",
+      "Water: no reward",
+    ])
+  })
+
+  it("shows no reward list without results", () => {
+    const wrapper = mount(HabiticaTasksSection, { props: { tasks: [DAILY], loading: false, error: null } })
+    expect(wrapper.find('[data-testid="habitica-rewards"]').exists()).toBe(false)
+  })
+
   it("keeps loaded tasks visible and actionable beside a refresh error", async () => {
     const wrapper = mount(HabiticaTasksSection, {
       props: { tasks: [DAILY], loading: false, error: "Habitica service unavailable." },

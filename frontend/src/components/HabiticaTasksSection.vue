@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { HabiticaTask } from "../types/habitica"
+import type { HabitRewardOfDay } from "../types/habitReward"
+import { rewardParts } from "../utils/habitReward"
 import { lockLeavingTaskRow } from "../utils/taskRowLeave"
 import { useAddToDay } from "../composables/useAddToDay"
 import AddToDayButton from "./AddToDayButton.vue"
@@ -8,6 +10,7 @@ import { useTaskSync } from "../composables/useTaskSync"
 defineProps<{
   tasks: HabiticaTask[]
   newDayDue?: boolean
+  habitRewards?: HabitRewardOfDay[]
   loading: boolean
   error: string | null
 }>()
@@ -19,6 +22,12 @@ const emit = defineEmits<{
   (e: "retry"): void
   (e: "complete", taskId: string): void
 }>()
+
+function rewardText({ habit_name, reward }: HabitRewardOfDay): string {
+  const parts = rewardParts(reward)
+  const result = reward.won ? (reward.name ?? "reward won") + (parts ? `, ${parts}` : "") : "no reward"
+  return `${habit_name ?? "Habit"}: ${result}`
+}
 
 // A linked item is completed through its block, which then syncs the item.
 async function onComplete(event: Event, id: string) {
@@ -96,6 +105,15 @@ async function onComplete(event: Event, id: string) {
     </p>
 
     <p v-if="tasks.length === 0 && !loading && !error" class="habitica-empty">No Habitica tasks for this day.</p>
+
+    <ul v-if="habitRewards?.length" class="habitica-rewards" aria-label="habit-reward results" data-testid="habitica-rewards">
+      <li
+        v-for="(item, index) in habitRewards"
+        :key="index"
+        :class="{ 'habitica-reward--won': item.reward.won }"
+        data-testid="habitica-reward"
+      ><span v-if="item.reward.won" role="img" aria-label="Won">🎁 </span>{{ rewardText(item) }}</li>
+    </ul>
   </div>
 </template>
 
@@ -153,7 +171,8 @@ async function onComplete(event: Event, id: string) {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 1 1 auto;
+  /* No growing: the reward results follow right below. */
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
@@ -188,6 +207,24 @@ async function onComplete(event: Event, id: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.habitica-rewards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.habitica-reward--won {
+  color: var(--text-primary);
 }
 
 .habitica-skeleton {

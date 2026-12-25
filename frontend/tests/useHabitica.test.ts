@@ -39,6 +39,22 @@ describe("useHabitica new day", () => {
   })
 })
 
+describe("useHabitica rewards", () => {
+  it("follows the server's list and drops it as soon as the date changes", async () => {
+    const reward = { won: false, name: null, pieces_earned: null, pieces_required: null }
+    const rewards = [{ habit_name: "Read", reward }]
+    requestJson.mockResolvedValueOnce({ ok: true, status: 200, data: { tasks: [], habit_rewards: rewards } })
+    const { state, fetchTasks } = useHabitica()
+    await fetchTasks(TODAY)
+    expect(state.habitRewards).toEqual(rewards)
+    requestJson.mockResolvedValueOnce({ ok: true, status: 200, data: { tasks: [] } })
+    const pending = fetchTasks("2026-07-23")
+    expect(state.habitRewards).toEqual([])
+    await pending
+    expect(state.habitRewards).toEqual([])
+  })
+})
+
 describe("useHabitica connected-state elevation", () => {
   it("resolves disconnected on 503 without elevating connected", async () => {
     requestJson.mockResolvedValue({ ok: false, status: 503, data: { meta: { account_state: "disconnected", resource_state: "unavailable" } }, errors: {} })

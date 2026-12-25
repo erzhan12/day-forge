@@ -1,5 +1,6 @@
 import { reactive } from "vue"
 import type { HabiticaTask } from "../types/habitica"
+import type { HabitRewardOfDay } from "../types/habitReward"
 import { useDatedResource, type AccountState, type ResourceState } from "./useDatedResource"
 import { useTaskCompletion } from "./useTaskCompletion"
 
@@ -7,6 +8,8 @@ interface HabiticaState {
   tasks: HabiticaTask[]
   /** Habitica still shows an earlier day; only opening its app starts the new one. */
   newDayDue: boolean
+  /** What the day's completions won in habit-reward (feature 0139). */
+  habitRewards: HabitRewardOfDay[]
   loading: boolean
   error: string | null
   connected: boolean
@@ -23,7 +26,7 @@ function errorMessage(status: number | undefined): string | null {
 
 export function useHabitica(getContext: () => string = () => "") {
   const state = reactive<HabiticaState>({
-    tasks: [], newDayDue: false, loading: false, error: null, connected: false, statusKnown: false,
+    tasks: [], newDayDue: false, habitRewards: [], loading: false, error: null, connected: false, statusKnown: false,
     accountState: "unknown", resourceState: "idle",
   })
   let resetCompletion = () => {}
@@ -31,10 +34,18 @@ export function useHabitica(getContext: () => string = () => "") {
   const controller = useDatedResource(state, getContext, {
     url: (date, refresh) => `/api/habitica/tasks/${date}/${refresh ? "?refresh=1" : ""}`,
     decode: (data) => Array.isArray(data?.tasks)
-      ? { tasks: data.tasks as HabiticaTask[], newDayDue: data.new_day_due === true }
+      ? {
+          tasks: data.tasks as HabiticaTask[],
+          newDayDue: data.new_day_due === true,
+          habitRewards: Array.isArray(data.habit_rewards) ? data.habit_rewards as HabitRewardOfDay[] : [],
+        }
       : undefined,
-    clear: () => { state.tasks = []; state.newDayDue = false; resetCompletion() },
-    commit: ({ tasks, newDayDue }) => { state.tasks = reconcileRows(tasks); state.newDayDue = newDayDue },
+    clear: () => { state.tasks = []; state.newDayDue = false; state.habitRewards = []; resetCompletion() },
+    commit: ({ tasks, newDayDue, habitRewards }) => {
+      state.tasks = reconcileRows(tasks)
+      state.newDayDue = newDayDue
+      state.habitRewards = habitRewards
+    },
     errorMessage,
     fallbackError: "Habitica fetch failed",
     accountUrl: "/api/habitica/account/",

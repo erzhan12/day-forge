@@ -484,3 +484,13 @@ describe("ExternalRail4a header", () => {
     expect(wrapper!.get(".rail-heading strong").text()).toBe("Thu 20 Aug")
   })
 })
+
+describe("ExternalRail4a habit-reward results", () => {
+  it("shows the day's results in the Habitica section", () => {
+    const rail = mountRail({
+      showHabitica: true,
+      habitRewards: [{ habit_name: "Read", reward: { won: false, name: null, pieces_earned: null, pieces_required: null } }],
+    })
+    expect(rail.get('[data-testid="habitica-rewards"]').text()).toBe("Read: no reward")
+  })
+})
