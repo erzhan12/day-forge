@@ -156,8 +156,8 @@ def test_write_transaction_restores_mode_when_the_body_fails(transactional_db):
 
 
 def test_sqlite_busy_timeout_stays_short(settings):
-    # Sync views share one thread under ASGI, so a longer wait stalls every
-    # request. Checked on settings: sqlite3's own default is also 5 seconds,
+    # A longer wait holds the request and its thread longer, and the WHOOP
+    # refresh lock is sized from it. Checked on settings: sqlite3's own default is also 5 seconds,
     # so the connection would not show a deleted option.
     assert settings.DATABASES["default"]["OPTIONS"]["timeout"] == 5
 

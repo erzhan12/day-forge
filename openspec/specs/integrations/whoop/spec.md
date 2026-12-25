@@ -41,7 +41,7 @@ Tests: backend/tests/test_whoop_sync_views.py::TestCallback::test_state_problems
 Tests: backend/tests/test_whoop_sync_views.py::TestCallback::test_reconnect_updates_the_existing_row
 
 ### Requirement: WHOOP token refresh is single-flight
-At most one refresh per WHOOP account SHALL run at a time, behind a shared-cache lock. The holder SHALL persist the rotated refresh token immediately; other requests SHALL wait for the stored token and fail as transient (502) if none appears.
+At most one refresh per WHOOP account SHALL run at a time, behind a shared-cache lock that outlasts the slowest save. The holder SHALL persist the rotated refresh token immediately; other requests SHALL wait for the stored token and fail as transient (502) if none appears.
 Enforced: backend/whoop_sync/service.py::ensure_access_token, backend/whoop_sync/service.py::_wait_for_refresh
 
 #### Scenario: Concurrent requests with an expired token
@@ -55,6 +55,18 @@ Tests: backend/tests/test_whoop_sync_tokens.py::test_concurrent_requests_refresh
 - **THEN** the export reports that WHOOP must be reconnected (409)
 
 Tests: backend/tests/test_whoop_sync_tokens.py::TestLockHolder::test_rejected_refresh_without_fresher_token_requires_reconnect, backend/tests/test_whoop_export_api.py::TestErrors::test_rejected_refresh_is_409
+
+#### Scenario: Slow save under database contention
+- **WHEN** saving the rotated token waits for the database on several attempts and another request needs a refresh
+- **THEN** the lock, held for up to the provider timeout plus 20 seconds, is still taken, the old refresh token is not sent again, and both requests use the stored new token
+
+Tests: backend/tests/test_whoop_sync_tokens.py::test_slow_save_keeps_a_second_request_off_the_old_refresh_token, backend/tests/test_whoop_sync_tokens.py::TestPersistUnderContention::test_exhausted_attempts_fit_the_lock_budget
+
+#### Scenario: Waiting request gives up
+- **WHEN** no new token is stored within the provider timeout plus 5 seconds
+- **THEN** the waiting request fails as transient, not as reconnect required
+
+Tests: backend/tests/test_whoop_sync_tokens.py::TestWaiter::test_waiter_gives_up_before_the_lock_expires
 
 ### Requirement: WHOOP export route
 `GET /api/export/whoop/<date>/` SHALL authenticate like the daily export and return the day's recovery, sleep, previous-day strain and workouts as Markdown with `Cache-Control: private, no-store`. Statuses: 400 bad date, 401 auth, 404 not connected, 409 reconnect required, 429 WHOOP rate limit, 502 WHOOP failure.
