@@ -86,11 +86,14 @@ function timeProblem(startChanged: boolean, endChanged: boolean): string | null 
 async function save(): Promise<void> {
   if (saving.value || disabled.value) return
   const trimmed = title.value.trim()
-  const startChanged = startTime.value !== opened.start
-  const endChanged = endTime.value !== opened.end
+  if (!trimmed) {
+    errorMessage.value = "Title cannot be empty."
+    return
+  }
+  const timesChanged = startTime.value !== opened.start || endTime.value !== opened.end
   const changes: Record<string, string> = {}
-  if (trimmed && trimmed !== opened.title) changes.title = trimmed
-  if (startChanged || endChanged) {
+  if (trimmed !== opened.title) changes.title = trimmed
+  if (timesChanged) {
     changes.start_time = startTime.value
     changes.end_time = endTime.value
   }
@@ -99,9 +102,11 @@ async function save(): Promise<void> {
     emit("close")
     return
   }
-  const problem = !trimmed
-    ? "Title cannot be empty."
-    : startChanged || endChanged ? timeProblem(startChanged, endChanged) : null
+  // Both edges are sent, and the server compares them with the live block: after a
+  // background move, an edge the user did not touch is a change there too.
+  const problem = timesChanged
+    ? timeProblem(startTime.value !== props.block.start_time, endTime.value !== props.block.end_time)
+    : null
   if (problem) {
     errorMessage.value = problem
     return
