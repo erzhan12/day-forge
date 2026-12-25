@@ -32,7 +32,7 @@ def test_a_good_run_moves_the_heartbeat(heartbeat):
     assert worker.run_once(ENABLED, heartbeat, run) is True
     assert calls[0][-1] == "sync_habit_reward"
     assert Path(calls[0][-2]) == ROOT / "backend/manage.py"
-    assert worker.is_healthy(300, heartbeat)
+    assert worker.is_healthy(heartbeat)
 
 
 def test_without_a_key_nothing_starts_and_the_service_is_healthy(heartbeat):
@@ -40,7 +40,7 @@ def test_without_a_key_nothing_starts_and_the_service_is_healthy(heartbeat):
         pytest.fail("started a process")
 
     assert worker.run_once({}, heartbeat, run) is True
-    assert worker.is_healthy(300, heartbeat)
+    assert worker.is_healthy(heartbeat)
 
 
 @pytest.mark.parametrize("error", [None, OSError(), subprocess.TimeoutExpired("x", 1)])
@@ -52,20 +52,40 @@ def test_a_failed_run_is_reported_and_does_not_raise(heartbeat, error, capsys):
 
     assert worker.run_once(ENABLED, heartbeat, run) is False
     assert "[habit-reward]" in capsys.readouterr().err
-    assert not worker.is_healthy(300, heartbeat)
+    assert not worker.is_healthy(heartbeat)
 
 
 def test_unhealthy_after_three_intervals(heartbeat):
     heartbeat.touch()
     touched = heartbeat.stat().st_mtime
-    assert worker.is_healthy(300, heartbeat, now=lambda: touched + 900)
-    assert not worker.is_healthy(300, heartbeat, now=lambda: touched + 901)
+    assert worker.is_healthy(heartbeat, now=lambda: touched + 900)
+    assert not worker.is_healthy(heartbeat, now=lambda: touched + 901)
 
 
-def test_interval_and_usage(capsys):
-    assert worker.interval({}) == 300
-    with pytest.raises(ValueError):
-        worker.interval({"HABIT_REWARD_INTERVAL_SECONDS": "5"})
+@pytest.mark.parametrize(("took", "pause"), [(0, 300), (20, 280), (300, 0), (1800, 0)])
+def test_runs_start_every_five_minutes(monkeypatch, took, pause):
+    clock = [1000]
+    pauses = []
+
+    def run_once(environ):
+        clock[0] += took
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        clock[0] += seconds
+        if len(pauses) == 2:
+            raise SystemExit(0)
+
+    monkeypatch.setattr(worker, "run_once", run_once)
+    monkeypatch.setattr(worker.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(worker.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(worker.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        worker.main(["daemon"], {})
+    assert pauses == [pause, pause]
+
+
+def test_usage(capsys):
     assert worker.main([], {}) == 2
 
 

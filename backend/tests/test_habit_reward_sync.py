@@ -293,6 +293,19 @@ class TestDaily:
         assert states(link) == {(21, "cancelled")}
         assert link.deliveries.get().problem == "expired"
 
+    def test_an_expired_mark_is_not_revived(self, world, account, monkeypatch):
+        link = pair(account)
+        world.at(21, "08:00")
+        world.tick()
+        world.at(29, "12:00")
+        sync.sync_account(account.pk)
+        # Without the expiry step a revived delivery would stay waiting.
+        monkeypatch.setattr(sync, "_due", lambda *args: [])
+        sync.sync_account(account.pk)
+        delivery = link.deliveries.get()
+        assert (delivery.state, delivery.problem) == ("cancelled", "expired")
+        assert world.sent == []
+
     def test_day_start_moves_a_night_tick_to_the_day_before(self, world, account):
         world.preferences["dayStart"] = 4
         pair(account)

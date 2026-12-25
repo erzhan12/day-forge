@@ -15,12 +15,15 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from habitica_sync import service as habitica
 from habitica_sync.models import HabiticaAccount
+from schedules.ratelimit import consume_rate_limit, rate_limited_response
 from schedules.window import user_time_zone_readonly
 
 from habit_reward_sync.models import HabitRewardAccount, HabitRewardDelivery, HabitRewardLink
 from habit_reward_sync.sync import is_enabled
 
 MAX_LINKS_PER_USER = 100
+# Live Habitica reads per user. Its own limit is shared with the scheduled sync.
+READS_PER_HOUR = 120
 MAX_HABIT_ID = 2**31 - 1
 # Printable ASCII without spaces: the key becomes an HTTP header value.
 _API_KEY = re.compile(r"[\x21-\x7e]{1,255}")
@@ -133,6 +136,8 @@ def _read_items(
     account = HabiticaAccount.objects.filter(user=user).first()
     if account is None:
         return None, None, _error(_NO_HABITICA, 409)
+    if not consume_rate_limit(f"habit_reward_items_rl:{user.pk}", READS_PER_HOUR):
+        return None, None, rate_limited_response()
     try:
         return account, habitica.fetch_pairable_items(account), None
     except ImproperlyConfigured:
@@ -202,15 +207,20 @@ def link_detail(request: HttpRequest, pk: int) -> JsonResponse:
 @login_required
 @require_http_methods(["POST"])
 def resume_link(request: HttpRequest, pk: int) -> JsonResponse:
-    """Activate a paused pair from now on; what it missed is not sent."""
+    """Activate a paused pair from now on; what it missed is not sent.
+
+    An active pair stays as it is, also without Habitica.
+    """
+    if not is_enabled():
+        return _error(_NOT_ENABLED, 503)
     with write_transaction():
         link = HabitRewardLink.objects.filter(user=request.user, pk=pk).first()
         if link is None:
             return _error("Not found.", 404)
-        habitica_account = HabiticaAccount.objects.filter(user=request.user).first()
-        if habitica_account is None:
-            return _error(_NO_HABITICA, 409)
         if link.pause_reason:
+            habitica_account = HabiticaAccount.objects.filter(user=request.user).first()
+            if habitica_account is None:
+                return _error(_NO_HABITICA, 409)
             link.pause_reason = ""
             link.active_since = timezone.now()
             # The next run pauses it again if this account lacks the item.

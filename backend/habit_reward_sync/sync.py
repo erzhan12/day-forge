@@ -88,7 +88,8 @@ def _mark(link: HabitRewardLink, target_date: date, first: datetime, last: datet
         target_date=target_date,
         defaults={"first_marked_at": first, "last_marked_at": last},
     )
-    if created:
+    # An expired mark can never be sent, so it is not revived either.
+    if created or delivery.problem == "expired":
         return
     delivery.first_marked_at = min(delivery.first_marked_at, first)
     delivery.last_marked_at = max(delivery.last_marked_at, last)
@@ -169,10 +170,7 @@ def _reconcile_link(
     since = max(link.active_since, read_at - timedelta(days=MAX_AGE_DAYS + 2))
     deliveries = list(link.deliveries.filter(last_marked_at__gte=since))
     if link.task_type == TaskType.HABIT:
-        marks = [
-            (target, moment)
-            for target, moment in habit_marks(history, since, link.active_since, day).items()
-        ]
+        marks = list(habit_marks(history, since, link.active_since, day).items())
     else:
         marks = []
         for moment in daily_marks(history, since):

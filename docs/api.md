@@ -1206,15 +1206,15 @@ Every successful request except `items` returns the whole status:
 | `GET /api/habit-reward/account/` | — | The status. |
 | `POST /api/habit-reward/account/` | `{"api_key": "..."}` | Stores the key without a test request. Connecting again after a disconnect does not send marks made in between. |
 | `DELETE /api/habit-reward/account/` | — | Deletes the key and keeps the pairs. Idempotent. |
-| `GET /api/habit-reward/items/` | — | `{"items": [{"id", "title", "type"}]}`: the user's own Dailies and the Habits with "+", read live. Titles are not stored. |
+| `GET /api/habit-reward/items/` | — | `{"items": [{"id", "title", "type"}]}`: the user's own Dailies and the Habits with "+", read live. Titles are not stored. Shares a limit of 120 an hour per user with creating a pair. |
 | `POST /api/habit-reward/links/` | `{"task_id": "...", "habit_id": 7}` | Pairs an item from now on. At most 100 pairs. |
-| `POST /api/habit-reward/links/{id}/resume/` | — | Ends a pair's pause from now on; what it missed is not sent. |
+| `POST /api/habit-reward/links/{id}/resume/` | — | Ends a pair's pause from now on; what it missed is not sent. An active pair is returned unchanged. |
 | `DELETE /api/habit-reward/links/{id}/` | — | Removes the pair. Idempotent. |
 
 Errors: `400` validation or an item Habitica does not have, `404` unknown pair
 on resume, `409` a second pair for the same item or habit ID, too many pairs, or
-no Habitica account, `502` Habitica failure (also refused credentials), `503`
-feature off, `500` misconfigured encryption key.
+no Habitica account, `429` more than 120 live reads an hour, `502` Habitica
+failure (also refused credentials), `503` feature off, `500` misconfigured encryption key.
 
 ## Travel-time rules — feature 0026
 
