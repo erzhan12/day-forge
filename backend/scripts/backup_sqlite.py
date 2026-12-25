@@ -144,11 +144,14 @@ def prune(directory, keep, now=None):
     """
     if keep < 1:
         raise ValueError("keep must be at least 1")
+    directory = Path(directory)
+    if not directory.is_dir():
+        return []
     now = now or _utcnow()
     # Collect everything first: a sidecar's age depends on its partial file.
     expired = list_backups(directory)[:-keep]
     expired += [
-        path for path in sorted(Path(directory).iterdir()) if _is_stale_partial(path, now)
+        path for path in sorted(directory.iterdir()) if _is_stale_partial(path, now)
     ]
     removed = []
     for path in expired:

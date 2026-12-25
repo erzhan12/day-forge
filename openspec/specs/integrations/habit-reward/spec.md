@@ -87,6 +87,12 @@ Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_ticking_again_af
 
 Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_nothing_older_than_seven_days_is_sent, backend/tests/test_habit_reward_sync.py::TestDaily::test_waiting_delivery_expires
 
+#### Scenario: Expired mark
+- **WHEN** later runs still read a mark whose delivery expired
+- **THEN** the delivery stays expired
+
+Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_an_expired_mark_is_not_revived
+
 #### Scenario: Overlapping runs
 - **WHEN** a second run starts while one is active
 - **THEN** it is skipped
@@ -178,10 +184,10 @@ Tests: backend/tests/test_habit_reward_views.py::TestItems::test_lists_own_daili
 Tests: backend/tests/test_habit_reward_views.py::TestLinks::test_pairs_an_item_from_now_on, frontend/tests/HabitRewardPanel.test.ts::HabitRewardPanel::creates a pair only after its confirmation
 
 #### Scenario: Duplicate
-- **WHEN** the item or the habit ID already has a pair
+- **WHEN** the item or the habit ID already has a pair, also one added during the Habitica read
 - **THEN** the answer is 409 and nothing is stored
 
-Tests: backend/tests/test_habit_reward_views.py::TestLinks::test_item_and_habit_have_one_pair_each
+Tests: backend/tests/test_habit_reward_views.py::TestLinks::test_item_and_habit_have_one_pair_each, backend/tests/test_habit_reward_views.py::TestLinks::test_a_pair_added_during_the_read_is_a_duplicate
 
 #### Scenario: Resume
 - **WHEN** a paused pair is resumed
@@ -219,7 +225,13 @@ Tests: backend/tests/test_habit_reward_views.py::TestAccount::test_status_shows_
 
 ### Requirement: Scheduled runs
 The production stack SHALL run the sender every 5 minutes as a separate process. A failed or hung run MUST NOT stop later ones, and the service SHALL report unhealthy when no run has succeeded for three intervals. Without the encryption key it SHALL start no process.
-Enforced: backend/scripts/habit_reward_worker.py::run_once, backend/scripts/habit_reward_worker.py::is_healthy
+Enforced: backend/scripts/habit_reward_worker.py::main, backend/scripts/habit_reward_worker.py::run_once, backend/scripts/habit_reward_worker.py::is_healthy
+
+#### Scenario: Run takes time
+- **WHEN** a run takes less than 5 minutes
+- **THEN** the next one starts 5 minutes after its start, and after a longer run at once
+
+Tests: backend/tests/test_habit_reward_worker.py::test_runs_start_every_five_minutes
 
 #### Scenario: Failed run
 - **WHEN** a run fails, hangs or cannot start
@@ -240,8 +252,8 @@ Tests: backend/tests/test_habit_reward_worker.py::test_without_a_key_nothing_sta
 Tests: backend/tests/test_habit_reward_worker.py::test_compose_service_shares_webs_database_and_skips_its_entrypoint
 
 ### Requirement: Limits per user
-A user SHALL have at most 100 pairs. Listing the items and creating a pair read Habitica live and SHALL share a limit of 120 reads an hour per user.
-Enforced: backend/habit_reward_sync/views.py::links, backend/habit_reward_sync/views.py::_read_items
+A user SHALL have at most 100 pairs. Listing the items and creating a pair read Habitica live and SHALL share a limit of 120 reads an hour per user. A pair that is already refused as a duplicate or over 100 SHALL NOT use a read.
+Enforced: backend/habit_reward_sync/views.py::links, backend/habit_reward_sync/views.py::_pair_refusal, backend/habit_reward_sync/views.py::_read_items
 
 #### Scenario: Too many pairs
 - **WHEN** a user with 100 pairs adds another
@@ -254,3 +266,9 @@ Tests: backend/tests/test_habit_reward_views.py::TestLinks::test_number_of_pairs
 - **THEN** both endpoints answer 429 without asking Habitica
 
 Tests: backend/tests/test_habit_reward_views.py::TestItems::test_live_reads_share_one_limit
+
+#### Scenario: Refused pair
+- **WHEN** a duplicate pair or one over 100 is added
+- **THEN** the answer is 409 without asking Habitica, also when the hour's reads are used up
+
+Tests: backend/tests/test_habit_reward_views.py::TestLinks::test_refused_pairs_do_not_use_the_read_limit

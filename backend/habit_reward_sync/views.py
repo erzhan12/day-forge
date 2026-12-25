@@ -159,6 +159,17 @@ def items(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"items": [{"id": i.id, "title": i.title, "type": i.type} for i in found]})
 
 
+def _pair_refusal(user, task_id: str, habit_id: int) -> JsonResponse | None:
+    mine = HabitRewardLink.objects.filter(user=user)
+    if mine.filter(task_id=task_id).exists():
+        return _error("This Habitica item already has a pair.", 409)
+    if mine.filter(habit_id=habit_id).exists():
+        return _error("This habit ID already has a pair.", 409)
+    if mine.count() >= MAX_LINKS_PER_USER:
+        return _error(f"You can have at most {MAX_LINKS_PER_USER} pairs.", 409)
+    return None
+
+
 @login_required
 @require_http_methods(["POST"])
 def links(request: HttpRequest) -> JsonResponse:
@@ -172,6 +183,10 @@ def links(request: HttpRequest) -> JsonResponse:
         return _error("Choose a Habitica item.", 400)
     if type(habit_id) is not int or not 1 <= habit_id <= MAX_HABIT_ID:
         return _error("Enter the habit ID as a positive whole number.", 400)
+    # Before the live read, so that a refused pair does not use up its limit.
+    refusal = _pair_refusal(request.user, task_id, habit_id)
+    if refusal is not None:
+        return refusal
     habitica_account, found, error = _read_items(request.user)
     if error is not None:
         return error
@@ -179,13 +194,10 @@ def links(request: HttpRequest) -> JsonResponse:
     if item is None:
         return _error("Habitica no longer has this item.", 400)
     with write_transaction():
-        mine = HabitRewardLink.objects.filter(user=request.user)
-        if mine.filter(task_id=task_id).exists():
-            return _error("This Habitica item already has a pair.", 409)
-        if mine.filter(habit_id=habit_id).exists():
-            return _error("This habit ID already has a pair.", 409)
-        if mine.count() >= MAX_LINKS_PER_USER:
-            return _error(f"You can have at most {MAX_LINKS_PER_USER} pairs.", 409)
+        # Again: another request may have added a pair during the read.
+        refusal = _pair_refusal(request.user, task_id, habit_id)
+        if refusal is not None:
+            return refusal
         HabitRewardLink.objects.create(
             user=request.user,
             habitica_user_id=habitica_account.api_user_id,

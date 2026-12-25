@@ -527,12 +527,20 @@ copies are self-contained files (no `-wal`).
 
 ### Restore
 
-1. Check the copy you want: `docker exec day_forge_backup python scripts/backup_sqlite.py verify /app/db/backups/<file>`.
-2. Set the chosen copy aside under a name that rotation ignores, then take a
-   fresh copy of the current state, so the restore can be undone. In the other
-   order, `once` can rotate the chosen copy away.
+Before you start, check the free space with `df -h <DEPLOY_PATH>/data`. The copy
+set aside in step 1, the fresh copy in step 2 and the temporary file in step 4
+each need room for a full database on the live database's disk.
+
+1. Set the chosen copy aside under a name that rotation ignores, then check that
+   file. In the other order, a scheduled backup can rotate the chosen copy away
+   between the check and the copy.
    ```bash
    docker exec day_forge_backup cp /app/db/backups/<file> /app/db/backups/day_forge-restore.sqlite3
+   docker exec day_forge_backup python scripts/backup_sqlite.py verify /app/db/backups/day_forge-restore.sqlite3
+   ```
+2. Take a fresh copy of the current state, so the restore can be undone. Do this
+   after step 1: `once` also rotates old copies away.
+   ```bash
    docker exec day_forge_backup python scripts/backup_sqlite.py once
    ```
 3. Stop the writers: `cd <DEPLOY_PATH> && docker compose stop web backup habit_reward`. Only these three open the database; `mcp` reaches it through the web API.
