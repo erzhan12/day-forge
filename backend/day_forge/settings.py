@@ -85,8 +85,8 @@ DATABASES = {
         # Seconds a writer waits for SQLite's single writer lock before
         # "database is locked". 5 is also sqlite3's default; it is pinned here
         # so that raising it is a deliberate change. Kept short on purpose:
-        # under ASGI, sync views share one thread, so a long wait stalls every
-        # request in the worker.
+        # a longer wait holds the request and its thread longer, and the WHOOP
+        # refresh lock is sized from it (whoop_sync PERSIST_BUDGET_SECONDS).
         # Transactions stay DEFERRED: reads must not reserve the writer. Writes
         # reserve it first (the schedule executor, common.db.write_transaction).
         "OPTIONS": {"timeout": 5},
@@ -527,7 +527,7 @@ WHOOP_OAUTH_TOKEN_URI = "https://api.prod.whoop.com/oauth/oauth2/token"
 WHOOP_API_BASE = "https://api.prod.whoop.com/developer"
 WHOOP_OAUTH_SCOPE = "offline read:recovery read:cycles read:sleep read:workout"
 WHOOP_USER_AGENT = "day-forge"
-# Hard cap on each WHOOP HTTP call; also sizes the single-flight refresh lock.
+# Hard cap on each WHOOP HTTP call; also sizes the refresh lock.
 WHOOP_REQUEST_TIMEOUT = float(os.environ.get("WHOOP_REQUEST_TIMEOUT", "10"))
 if WHOOP_REQUEST_TIMEOUT <= 0:
     raise ValueError(

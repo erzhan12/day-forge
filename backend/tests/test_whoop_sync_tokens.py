@@ -16,6 +16,7 @@ import pytest
 import respx
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.db import OperationalError
 from django.utils import timezone
 from whoop_sync import service
 from whoop_sync.models import WhoopAccount
@@ -164,6 +165,66 @@ class TestLockHolder:
             assert secret not in caplog.text
 
 
+class TestPersistUnderContention:
+    """Issue #385: the save may use every attempt, and the lock outlasts it."""
+
+    @staticmethod
+    def _busy(monkeypatch, failures):
+        """Make the first ``failures`` transactions fail as SQLite busy."""
+        real = service.write_transaction
+        attempts = []
+
+        def write_transaction():
+            attempts.append(1)
+            if len(attempts) <= failures:
+                raise OperationalError("database is locked")
+            return real()
+
+        monkeypatch.setattr(service, "write_transaction", write_transaction)
+        return attempts
+
+    @respx.mock
+    def test_lock_outlasts_the_provider_call_and_the_save(self, settings, monkeypatch):
+        settings.WHOOP_REQUEST_TIMEOUT = 10.0
+        respx.post(TOKEN_URI).respond(200, json=token_body())
+        taken = []
+        real_add = cache.add
+
+        def add(key, value, timeout):
+            taken.append(timeout)
+            return real_add(key, value, timeout=timeout)
+
+        monkeypatch.setattr(service.cache, "add", add)
+        service.ensure_access_token(_account())
+        assert taken == [30]
+
+    @respx.mock
+    def test_third_attempt_stores_the_rotated_token(self, no_sleep, monkeypatch):
+        respx.post(TOKEN_URI).respond(200, json=token_body(access="new", refresh="rotated"))
+        account = _account()
+        attempts = self._busy(monkeypatch, failures=2)
+        assert service.ensure_access_token(account) == "new"
+        assert len(attempts) == 3
+        assert WhoopAccount.objects.get(pk=account.pk).get_refresh_token() == "rotated"
+
+    @respx.mock
+    def test_exhausted_attempts_fit_the_lock_budget(
+        self, settings, no_sleep, monkeypatch, caplog
+    ):
+        respx.post(TOKEN_URI).respond(200, json=token_body(access="new-a", refresh="new-r"))
+        attempts = self._busy(monkeypatch, failures=service.PERSIST_ATTEMPTS)
+        with pytest.raises(OperationalError):
+            service.ensure_access_token(_account())
+        assert len(attempts) == 3
+        assert no_sleep == pytest.approx([0.1, 0.2])
+        assert "new-a" not in caplog.text
+        assert "new-r" not in caplog.text
+        # Every attempt can wait for the whole SQLite busy timeout.
+        busy_timeout = settings.DATABASES["default"]["OPTIONS"]["timeout"]
+        worst_case = len(attempts) * busy_timeout + sum(no_sleep)
+        assert service.PERSIST_BUDGET_SECONDS > worst_case
+
+
 class TestWaiter:
     @respx.mock
     def test_waiter_picks_up_the_token_the_holder_stores(self, no_sleep, monkeypatch):
@@ -193,6 +254,21 @@ class TestWaiter:
         assert not isinstance(excinfo.value, service.WhoopAuthError)
         assert route.called is False
         assert cache.get(service.refresh_lock_key(account.pk)) == "stuck-holder"
+
+    def test_waiter_gives_up_before_the_lock_expires(self, settings, monkeypatch):
+        settings.WHOOP_REQUEST_TIMEOUT = 10.0
+        account = _account()
+        cache.add(service.refresh_lock_key(account.pk), "slow-holder", timeout=60)
+        clock = [0.0]
+        monkeypatch.setattr(service.time, "monotonic", lambda: clock[0])
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        monkeypatch.setattr(service, "_sleep", sleep)
+        with pytest.raises(service.WhoopProviderError):
+            service.ensure_access_token(account)
+        assert clock[0] == 15
 
     @respx.mock
     def test_waiter_stops_when_the_holder_fails(self, monkeypatch):
@@ -334,6 +410,56 @@ with respx.mock:
     assert service.ensure_access_token(account) == 'new-access'
 time.sleep(0.05)
 holders[0].close()
+row = WhoopAccount.objects.get(pk=account.pk)
+assert row.get_refresh_token() == 'new-refresh'
+"""))
+
+
+def test_slow_save_keeps_a_second_request_off_the_old_refresh_token(copied_database):  # noqa: F811
+    # Issue #385: with a 1 s provider timeout the lock used to live 6 s, less
+    # than this save takes, so the second request sent the old refresh token.
+    run_on_copy(copied_database, _script("""
+import sqlite3
+# run_on_copy shortens the busy timeout; this test needs the production one.
+settings.DATABASES['default']['OPTIONS']['timeout'] = 5
+connections['default'].settings_dict['OPTIONS']['timeout'] = 5
+connections.close_all()
+settings.WHOOP_REQUEST_TIMEOUT = 1.0
+competing = sqlite3.connect(sys.argv[1], timeout=0.1, isolation_level=None,
+                            check_same_thread=False)
+calls = []
+def token_endpoint(request):
+    calls.append(request.content)
+    if len(calls) > 1:  # the refresh token was already rotated
+        return httpx.Response(400, json={'error': 'invalid_grant'})
+    competing.execute('BEGIN IMMEDIATE')
+    threading.Timer(7, competing.rollback).start()
+    return httpx.Response(200, json={
+        'access_token': 'new-access', 'refresh_token': 'new-refresh', 'expires_in': 3600,
+    })
+
+results, errors = [], []
+def request(delay):
+    try:
+        time.sleep(delay)
+        mine = WhoopAccount.objects.get(pk=account.pk)
+        results.append(service.ensure_access_token(mine))
+    except Exception as exc:
+        errors.append(repr(exc))
+    finally:
+        connections.close_all()
+
+with respx.mock:
+    respx.post(TOKEN_URI).mock(side_effect=token_endpoint)
+    threads = [threading.Thread(target=request, args=(delay,)) for delay in (0, 6.3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+competing.close()
+assert not errors, errors
+assert len(calls) == 1, len(calls)
+assert results == ['new-access', 'new-access'], results
 row = WhoopAccount.objects.get(pk=account.pk)
 assert row.get_refresh_token() == 'new-refresh'
 """))

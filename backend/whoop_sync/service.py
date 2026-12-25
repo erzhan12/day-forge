@@ -172,6 +172,12 @@ def exchange_code(code: str) -> TokenGrant:
 ACCESS_TOKEN_SKEW = datetime.timedelta(seconds=120)
 POLL_INTERVAL_SECONDS = 0.25
 PERSIST_ATTEMPTS = 3
+# Longest a save may take, with a margin. Under sustained writer contention
+# each attempt waits for the whole SQLite busy timeout (5 s), so three attempts
+# and their pauses take about 15.3 s. The refresh lock covers this on top of
+# the provider call: if it expired first, the next request would send the
+# refresh token WHOOP has already rotated (issue #385).
+PERSIST_BUDGET_SECONDS = 20
 
 
 def refresh_lock_key(account_id: int) -> str:
@@ -179,6 +185,12 @@ def refresh_lock_key(account_id: int) -> str:
 
 
 def _lock_timeout_seconds() -> int:
+    return math.ceil(settings.WHOOP_REQUEST_TIMEOUT) + PERSIST_BUDGET_SECONDS
+
+
+def _wait_timeout_seconds() -> int:
+    """How long a request waits for another one's refresh. Shorter than the
+    lock: giving up is safe, because a waiter never refreshes."""
     return math.ceil(settings.WHOOP_REQUEST_TIMEOUT) + 5
 
 
@@ -207,7 +219,8 @@ def _usable_access_token(account: WhoopAccount, rejected: str | None) -> str | N
 
 def _persist_grant(account_id: int, grant: TokenGrant) -> None:
     """Save the refreshed tokens at once: a rotated refresh token that is
-    received but never stored forces a reconnect. Retries SQLite busy."""
+    received but never stored forces a reconnect. Retries SQLite busy;
+    ``PERSIST_BUDGET_SECONDS`` must cover the worst case."""
     for attempt in range(1, PERSIST_ATTEMPTS + 1):
         try:
             with write_transaction():
@@ -256,7 +269,7 @@ def _refresh_as_lock_holder(account_id: int, rejected: str | None) -> str:
 def _wait_for_refresh(account_id: int, rejected: str | None, lock_key: str) -> str:
     """Poll for the token the lock holder stores. Never 409: a holder that
     fails or outlives the wait is a transient failure for this request."""
-    deadline = time.monotonic() + _lock_timeout_seconds()
+    deadline = time.monotonic() + _wait_timeout_seconds()
     while time.monotonic() < deadline:
         _sleep(POLL_INTERVAL_SECONDS)
         token = _usable_access_token(_reload(account_id), rejected)
