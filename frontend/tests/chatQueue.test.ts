@@ -405,6 +405,32 @@ describe("discarding the queue", () => {
     expect(routerMock.visit).not.toHaveBeenCalled()
   })
 
+  it("repeats only the latest visit when a second one arrives while asking", async () => {
+    const { controller, send } = mountPage()
+    send("one"); send("two")
+    const first = visit()
+    const second = visit({ url: new URL("/settings/", window.location.href) })
+    expect(fire(first)).toBe(false)
+    expect(fire(second)).toBe(false)
+    controller.confirmLeave()
+    await flushPromises()
+    expect(routerMock.visit).toHaveBeenCalledTimes(1)
+    expect(routerMock.visit).toHaveBeenCalledWith(second.url, second)
+  })
+
+  it("drops both visits and continues the queue when the user stays after a second one", async () => {
+    const { controller, send } = mountPage()
+    send("one"); send("two")
+    fire(visit())
+    fire(visit({ url: new URL("/settings/", window.location.href) }))
+    controller.cancelLeave()
+    await calls[0].apply()
+    await flushPromises()
+    expect(controller.leaveBlocked.value).toBe(false)
+    expect(routerMock.visit).not.toHaveBeenCalled()
+    expect(texts()).toEqual(["one", "two"])
+  })
+
   it("never stops a partial reload or a prefetch", () => {
     const { controller, send } = mountPage()
     send("one"); send("two")
@@ -417,7 +443,10 @@ describe("discarding the queue", () => {
     const { chat, send } = mountPage()
     const unload = () => {
       const event = new Event("beforeunload", { cancelable: true })
+      // jsdom has no BeforeUnloadEvent.returnValue, which older browsers need.
+      Object.defineProperty(event, "returnValue", { value: "", writable: true })
       window.dispatchEvent(event)
+      expect(event.returnValue).toBe(event.defaultPrevented ? true : "")
       return event.defaultPrevented
     }
     expect(unload()).toBe(false)

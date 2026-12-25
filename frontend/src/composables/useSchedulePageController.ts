@@ -74,6 +74,9 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
   // Leaving drops the queue, so ask first. The queue is held while the dialog
   // is open and emptied before the visit repeats: nothing is sent to the old
   // day, and the repeated visit passes this guard.
+  // A second attempt while the dialog is open replaces the first, as in normal
+  // browser navigation. The dialog is modal, so only a visit started by code can
+  // do that; it would also replace a pending Logout. No code starts one today.
   const pendingLeave = ref<(() => void) | null>(null)
   const queuedCount = computed(() => chatQueue.value.length)
   /** Run `leave` now, or after the user agrees to discard queued messages. */
@@ -102,7 +105,11 @@ export function useSchedulePageController(options: SchedulePageControllerOptions
     if (visit.preserveState === true && visit.url.href === window.location.href) return
     if (!guardLeave(() => router.visit(visit.url, visit))) return false
   })
-  function onBeforeUnload(event: BeforeUnloadEvent) { event.preventDefault() }
+  function onBeforeUnload(event: BeforeUnloadEvent) {
+    event.preventDefault()
+    // Older browsers ask only when returnValue is set too.
+    event.returnValue = true
+  }
   watch(() => queuedCount.value > 0, (waiting) => {
     if (waiting) window.addEventListener("beforeunload", onBeforeUnload)
     else window.removeEventListener("beforeunload", onBeforeUnload)
