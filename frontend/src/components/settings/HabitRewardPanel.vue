@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue"
 import { useHabitReward } from "../../composables/useHabitReward"
-import type { HabitRewardItem, HabitRewardLink } from "../../types/habitReward"
+import type { HabitRewardItem, HabitRewardLink, RewardResult } from "../../types/habitReward"
 import { zonedDateTime } from "../../utils/date"
+import { rewardParts } from "../../utils/habitReward"
 
 const props = defineProps<{ timeZone?: string; habiticaUserId?: string | null }>()
 
@@ -64,6 +65,13 @@ function linkTitle(link: HabitRewardLink): string {
   return titles.value.get(link.task_id) ?? (link.task_type === "daily" ? "Habitica Daily" : "Habitica Habit")
 }
 
+function rewardText(reward: RewardResult | null): string {
+  if (!reward) return ""
+  if (!reward.won) return ", no reward"
+  const parts = rewardParts(reward)
+  return `, won ${reward.name ? `“${reward.name}”` : "a reward"}${parts ? ` (${parts})` : ""}`
+}
+
 function lastResult(link: HabitRewardLink): string {
   const last = link.last
   if (!last) return "Nothing sent yet."
@@ -73,7 +81,7 @@ function lastResult(link: HabitRewardLink): string {
   }
   const name = last.habit_name ? ` as “${last.habit_name}”` : ""
   const streak = last.streak === null ? "" : `, streak ${last.streak}`
-  return `${last.date}: done${name}${streak}.`
+  return `${last.date}: done${name}${streak}${rewardText(last.reward)}.`
 }
 
 // Titles come from Habitica, so they are read once both services are connected.

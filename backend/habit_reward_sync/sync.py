@@ -120,6 +120,31 @@ def new_day_due(user) -> bool:
     return day.date_of(now) > account.habitica_day
 
 
+# ── Won rewards ─────────────────────────────────────────────────────────────
+
+
+def reward_payload(delivery: HabitRewardDelivery) -> dict | None:
+    """The result of the reward draw, or ``None`` when it is not known."""
+    if delivery.got_reward is None:
+        return None
+    return {
+        "won": delivery.got_reward,
+        "name": delivery.reward_name or None,
+        "pieces_earned": delivery.pieces_earned,
+        "pieces_required": delivery.pieces_required,
+    }
+
+
+def rewards_for_day(user, day: date) -> list[dict]:
+    """The known results of the user's completions for one day (feature 0139)."""
+    if not is_enabled():
+        return []
+    deliveries = HabitRewardDelivery.objects.filter(
+        link__user=user, target_date=day, state=State.DONE, got_reward__isnull=False
+    ).order_by("sent_at", "pk")
+    return [{"habit_name": d.habit_name or None, "reward": reward_payload(d)} for d in deliveries]
+
+
 # ── One run ─────────────────────────────────────────────────────────────────
 
 
@@ -270,6 +295,10 @@ def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> s
             problem="",
             habit_name=done.habit_name,
             streak=done.streak,
+            got_reward=done.got_reward,
+            reward_name=done.reward_name,
+            pieces_earned=done.pieces_earned,
+            pieces_required=done.pieces_required,
             sent_at=timezone.now(),
         )
         if done.time_zone:

@@ -97,6 +97,13 @@ class HabitRewardDelivery(models.Model):
     problem = models.CharField(max_length=16, blank=True, default="")
     habit_name = models.CharField(max_length=255, blank=True, default="")
     streak = models.PositiveIntegerField(null=True, blank=True)
+    # Whether the completion won a reward (feature 0139). Null: not known, as for
+    # every delivery sent before the feature or answered with 409.
+    got_reward = models.BooleanField(null=True, blank=True)
+    # The database default lets an older image insert rows after a rollback.
+    reward_name = models.CharField(max_length=255, blank=True, default="", db_default="")
+    pieces_earned = models.PositiveIntegerField(null=True, blank=True)
+    pieces_required = models.PositiveIntegerField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

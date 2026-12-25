@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
 import type { HabiticaTask } from "../types/habitica"
+import type { HabitRewardOfDay } from "../types/habitReward"
 import type { TodoistTask } from "../types/todoist"
 import HabiticaTasksSection from "./HabiticaTasksSection.vue"
 import TodoistTasksPanel from "./TodoistTasksPanel.vue"
@@ -16,6 +17,7 @@ const props = withDefaults(
     habiticaError: string | null
     showHabitica?: boolean
     habiticaNewDayDue?: boolean
+    habitRewards?: HabitRewardOfDay[]
     showExtra?: boolean
   }>(),
   { showTodoist: false, showHabitica: false, showExtra: false },
@@ -120,6 +122,7 @@ function toggle(): void {
           class="external-tasks-section-body"
           :tasks="habiticaTasks"
           :new-day-due="habiticaNewDayDue"
+          :habit-rewards="habitRewards"
           :loading="habiticaLoading"
           :error="habiticaError"
           @retry="emit('habiticaRetry')"

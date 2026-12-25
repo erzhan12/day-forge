@@ -19,7 +19,7 @@ from schedules.ratelimit import consume_rate_limit, rate_limited_response
 from schedules.window import user_time_zone_readonly
 
 from habit_reward_sync.models import HabitRewardAccount, HabitRewardDelivery, HabitRewardLink
-from habit_reward_sync.sync import is_enabled
+from habit_reward_sync.sync import is_enabled, reward_payload
 
 MAX_LINKS_PER_USER = 100
 # Live Habitica reads per user. Its own limit is shared with the scheduled sync.
@@ -46,6 +46,7 @@ def _delivery_payload(delivery: HabitRewardDelivery | None) -> dict | None:
         "problem": delivery.problem or None,
         "habit_name": delivery.habit_name or None,
         "streak": delivery.streak,
+        "reward": reward_payload(delivery),
     }
 
 

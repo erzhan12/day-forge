@@ -95,7 +95,7 @@ describe("HabitRewardPanel", () => {
   })
 
   it("shows the last result, warnings and a paused pair with Resume", async () => {
-    const last = { date: "2026-12-21", state: "done" as const, problem: null, habit_name: "Reading", streak: 3 }
+    const last = { date: "2026-12-21", state: "done" as const, problem: null, habit_name: "Reading", streak: 3, reward: null }
     const wrapper = await render(
       status({
         problem: "unavailable", habitica_zone_differs: true, reward_time_zone: "UTC",
@@ -110,6 +110,17 @@ describe("HabitRewardPanel", () => {
     await flushPromises()
     expect(calls().at(-1)?.slice(0, 2)).toEqual([`${BASE}/links/5/resume/`, "POST"])
     expect(wrapper.find(at("resume")).exists()).toBe(false)
+  })
+
+  it.each([
+    [{ won: true, name: "Coffee", pieces_earned: 2, pieces_required: 5 }, "streak 3, won “Coffee” (2 of 5)."],
+    [{ won: true, name: "Coffee", pieces_earned: 1, pieces_required: 1 }, "streak 3, won “Coffee”."],
+    [{ won: true, name: null, pieces_earned: null, pieces_required: null }, "streak 3, won a reward."],
+    [{ won: false, name: null, pieces_earned: null, pieces_required: null }, "streak 3, no reward."],
+  ])("adds the reward result to the last result: %o", async (reward, text) => {
+    const last = { date: "2026-12-21", state: "done" as const, problem: null, habit_name: "Reading", streak: 3, reward }
+    const wrapper = await render(status({ links: [link({ last })] }))
+    expect(wrapper.get(at("link")).text()).toContain(text)
   })
 
   it("asks for a new key when the old one was refused", async () => {

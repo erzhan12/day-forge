@@ -91,6 +91,69 @@ class TestAccount:
         assert client.delete(f"{LINKS}1/").status_code == 302
 
 
+def deliver(link, day=21, **fields):
+    defaults = {"state": "done", "habit_name": "Read", "got_reward": False}
+    return HabitRewardDelivery.objects.create(
+        link=link,
+        target_date=datetime.date(2026, 12, day),
+        first_marked_at=timezone.now(),
+        last_marked_at=timezone.now(),
+        **(defaults | fields),
+    )
+
+
+WIN = {"got_reward": True, "reward_name": "Coffee", "pieces_earned": 2, "pieces_required": 5}
+WON = {"won": True, "name": "Coffee", "pieces_earned": 2, "pieces_required": 5}
+LOST = {"won": False, "name": None, "pieces_earned": None, "pieces_required": None}
+
+
+class TestRewards:
+    @pytest.fixture
+    def rewards(self, auth_client, account, monkeypatch):  # noqa: F811
+        monkeypatch.setattr("habitica_sync.service.fetch_tasks_for_date", lambda *a, **k: [])
+        return lambda day: auth_client.get(f"/api/habitica/tasks/2026-12-{day}/").json()[
+            "habit_rewards"
+        ]
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"), [(WIN, WON), ({}, LOST), ({"got_reward": None}, None)]
+    )
+    def test_status_has_the_newest_result(self, auth_client, account, fields, expected):  # noqa: F811
+        deliver(pair(account), **fields)
+        assert auth_client.get(ACCOUNT).json()["links"][0]["last"]["reward"] == expected
+
+    def test_day_lists_its_known_results(self, rewards, account):  # noqa: F811
+        daily, habit = pair(account), pair(account, HABIT)
+        deliver(daily, **WIN)
+        deliver(daily, 20)
+        deliver(habit, 21, habit_name="")
+        deliver(habit, 20, got_reward=None)
+        assert rewards(21) == [
+            {"habit_name": "Read", "reward": WON},
+            {"habit_name": None, "reward": LOST},
+        ]
+        assert rewards(20) == [{"habit_name": "Read", "reward": LOST}]
+        assert rewards(19) == []
+
+    def test_a_cached_task_list_still_gets_new_results(self, rewards, account, monkeypatch):  # noqa: F811
+        assert rewards(21) == []
+        monkeypatch.setattr("habitica_sync.service.fetch_tasks_for_date", None)
+        deliver(pair(account), **WIN)
+        assert len(rewards(21)) == 1
+
+    def test_only_own_results(self, rewards, account, django_user_model):  # noqa: F811
+        link = pair(account)
+        deliver(link)
+        link.user = django_user_model.objects.create_user(username="other")
+        link.save()
+        assert rewards(21) == []
+
+    def test_nothing_while_disabled(self, rewards, account, settings):  # noqa: F811
+        deliver(pair(account))
+        settings.HABIT_REWARD_ENCRYPTION_KEY = ""
+        assert rewards(21) == []
+
+
 class TestItems:
     def test_lists_own_dailies_and_habits_with_plus(self, auth_client, account, titled):  # noqa: F811
         titled.tasks["minus"] = {"id": "minus", "type": "habit", "text": "Smoke", "up": False}

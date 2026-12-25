@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import type { HabiticaTask } from "../types/habitica"
+import type { HabitRewardOfDay } from "../types/habitReward"
 import type { TodoistTask } from "../types/todoist"
 import type { GoogleAccountError, NormalizedEvent, ProviderErrorBanner } from "../types/calendar"
 import TodoistTasksPanel from "./TodoistTasksPanel.vue"
@@ -20,7 +21,7 @@ const props = withDefaults(defineProps<{
   activeDate: string
   timeZone?: string; todayDate?: string
   todoistTasks: TodoistTask[]; todoistLoading: boolean; todoistError: string | null; showTodoist?: boolean
-  habiticaTasks: HabiticaTask[]; habiticaLoading: boolean; habiticaError: string | null; showHabitica?: boolean; habiticaNewDayDue?: boolean
+  habiticaTasks: HabiticaTask[]; habiticaLoading: boolean; habiticaError: string | null; showHabitica?: boolean; habiticaNewDayDue?: boolean; habitRewards?: HabitRewardOfDay[]
   showCalendars?: boolean; events: NormalizedEvent[]; eventsLoading: boolean; eventErrors: ProviderErrorBanner[]; accountErrors: GoogleAccountError[]; externalConnected: boolean; nowMinutes: number | null
 }>(), { showTodoist: false, showHabitica: false, showCalendars: false })
 
@@ -276,7 +277,7 @@ const calendarSummary = computed((): { counter: string; counterLabel: string; pe
         <template v-if="habiticaPeek" #peek>
           <span :role="habiticaPeek.tone === 'status' ? 'status' : undefined" :aria-live="habiticaPeek.tone === 'live' ? 'polite' : undefined">{{ habiticaPeek.text }}</span>
         </template>
-        <HabiticaTasksSection :tasks="habiticaTasks" :new-day-due="habiticaNewDayDue" :loading="habiticaLoading" :error="habiticaError" @retry="emit('habiticaRetry')" @complete="completeHabitica" />
+        <HabiticaTasksSection :tasks="habiticaTasks" :new-day-due="habiticaNewDayDue" :habit-rewards="habitRewards" :loading="habiticaLoading" :error="habiticaError" @retry="emit('habiticaRetry')" @complete="completeHabitica" />
       </RailSection>
       <RailSection
         v-if="showCalendars"
@@ -325,6 +326,7 @@ const calendarSummary = computed((): { counter: string; counterLabel: string; pe
 .rail-content :deep(.habitica-panel) { flex:0 0 auto; min-height:auto; overflow:visible; padding:0 6px 8px; }
 .rail-content :deep(.todoist-list),
 .rail-content :deep(.habitica-list),
+.rail-content :deep(.habitica-rewards),
 .rail-content :deep(.todoist-skeleton),
 .rail-content :deep(.habitica-skeleton) { flex:0 0 auto; min-height:auto; overflow:visible; }
 .rail-content :deep(.todoist-item),
