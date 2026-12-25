@@ -526,6 +526,24 @@ class TestAnthropicStructuredOutputFallback:
         assert len(bodies) == 1
         assert not anthropic_module.format_disabled_for(bodies[0]["model"])
 
+    def test_error_naming_effort_and_format_retries_keeping_effort(
+        self, anthropic_queue, draft_fixtures
+    ):
+        bodies, queue = anthropic_queue
+        row = get_llm_provider_config()
+        row.reasoning_effort = LlmProviderConfig.ReasoningEffort.LOW
+        row.save()
+        queue.append(
+            _anthropic_error(
+                "output_config.effort and output_config.format cannot be used together"
+            )
+        )
+        _draft(draft_fixtures)
+        assert len(bodies) == 2
+        assert "format" in bodies[0]["output_config"]
+        assert bodies[1]["output_config"] == {"effort": "low"}
+        assert anthropic_module.format_disabled_for(bodies[0]["model"])
+
     def test_other_bad_request_is_not_retried(self, anthropic_queue, draft_fixtures):
         bodies, queue = anthropic_queue
         queue.append(_anthropic_error("messages: roles must alternate"))
