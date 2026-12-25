@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import caldav
 import pytest
+import requests
 from caldav.lib.error import AuthorizationError, DAVError
 from calendar_sync import service
 from calendar_sync.models import CalDAVAccount
@@ -286,3 +287,97 @@ class TestCredentialsNeverLogged:
         # material to chip away at (review iter-6 P2 TESTING).
         ciphertext_hex = bytes(account.password_encrypted).hex()
         assert ciphertext_hex not in joined
+
+
+APPLE_ID = "alice@example.com"
+CALDAV_TEST_VALUE = "hunter2-app-specific"
+BASE_URL = "https://caldav.icloud.com/"
+
+
+class TestVerifyCredentials:
+    """Connect-time credential check (issue #422).
+
+    The view tests patch ``verify_credentials`` out, so these pin its own
+    contract: the client is built from the given credentials, the
+    second-endpoint ``calendars()`` probe runs, and each provider failure
+    maps onto the typed hierarchy the connect view translates to HTTP.
+    """
+
+    def _verify(self):
+        return service.verify_credentials(APPLE_ID, CALDAV_TEST_VALUE, BASE_URL)
+
+    def test_success_returns_none_and_builds_client_from_credentials(
+        self, settings, patched_dav_client
+    ):
+        patched_dav_client.principal.return_value = _build_fake_principal([])
+        with patch("calendar_sync.service.caldav.DAVClient") as cls:
+            cls.return_value = patched_dav_client
+            assert self._verify() is None
+            cls.assert_called_once_with(
+                url=BASE_URL,
+                username=APPLE_ID,
+                password=CALDAV_TEST_VALUE,
+                timeout=settings.CALDAV_REQUEST_TIMEOUT,
+            )
+
+    def test_success_probes_calendar_list_endpoint(self, patched_dav_client):
+        # ``principal()`` alone can succeed on iCloud even when the password
+        # is not valid for every endpoint, so the calendar listing must run.
+        principal = _build_fake_principal([])
+        patched_dav_client.principal.return_value = principal
+        self._verify()
+        principal.calendars.assert_called_once_with()
+
+    @pytest.mark.parametrize("failing_step", ["principal", "calendars"])
+    def test_authorization_error_raises_auth(self, patched_dav_client, failing_step):
+        principal = _build_fake_principal([])
+        patched_dav_client.principal.return_value = principal
+        if failing_step == "principal":
+            patched_dav_client.principal.side_effect = AuthorizationError("denied")
+        else:
+            principal.calendars.side_effect = AuthorizationError("denied")
+        with pytest.raises(service.CalDAVAuthError):
+            self._verify()
+
+    @pytest.mark.parametrize("exc", [TimeoutError("slow"), requests.Timeout("slow")])
+    @pytest.mark.parametrize("failing_step", ["principal", "calendars"])
+    def test_timeout_raises_timeout(self, patched_dav_client, exc, failing_step):
+        principal = _build_fake_principal([])
+        patched_dav_client.principal.return_value = principal
+        if failing_step == "principal":
+            patched_dav_client.principal.side_effect = exc
+        else:
+            principal.calendars.side_effect = exc
+        with pytest.raises(service.CalDAVTimeoutError):
+            self._verify()
+
+    @pytest.mark.parametrize("failing_step", ["principal", "calendars"])
+    def test_dav_error_raises_provider(self, patched_dav_client, failing_step):
+        principal = _build_fake_principal([])
+        patched_dav_client.principal.return_value = principal
+        if failing_step == "principal":
+            patched_dav_client.principal.side_effect = DAVError("boom")
+        else:
+            principal.calendars.side_effect = DAVError("boom")
+        with pytest.raises(service.CalDAVProviderError) as excinfo:
+            self._verify()
+        assert not isinstance(
+            excinfo.value, service.CalDAVAuthError | service.CalDAVTimeoutError
+        )
+
+    def test_unexpected_error_raises_provider(self, patched_dav_client):
+        patched_dav_client.principal.side_effect = RuntimeError("weird")
+        with pytest.raises(service.CalDAVProviderError):
+            self._verify()
+
+    def test_password_never_appears_in_logs(self, patched_dav_client, caplog):
+        principal = _build_fake_principal([])
+        patched_dav_client.principal.return_value = principal
+        with caplog.at_level(logging.DEBUG):
+            self._verify()
+            for exc in (AuthorizationError("denied"), TimeoutError("slow"), DAVError("boom")):
+                principal.calendars.side_effect = exc
+                with pytest.raises(service.CalDAVError):
+                    self._verify()
+        joined = "\n".join(r.getMessage() for r in caplog.records)
+        assert CALDAV_TEST_VALUE not in joined
