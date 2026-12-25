@@ -67,7 +67,6 @@ onUnmounted(() => {
       :aria-label="label"
       :aria-pressed="isOpen"
       :aria-description="shouldRestore && !isOpen ? 'Reopen focus indicator' : undefined"
-      :title="label"
       @click="handleClick"
     >
       <svg
@@ -125,7 +124,7 @@ onUnmounted(() => {
   flex: none;
 }
 
-.show-indicator-btn:hover:not(:disabled) {
+.show-indicator-btn:hover {
   background: var(--surface-hover, #f2f2f2);
 }
 
@@ -205,11 +204,11 @@ html[data-theme="dark_4a"] .show-indicator-btn {
     transform var(--duration-press) var(--ease-out);
 }
 
-html[data-theme="dark_4a"] .show-indicator-btn:hover:not(:disabled) {
+html[data-theme="dark_4a"] .show-indicator-btn:hover {
   background: transparent;
 }
 
-html[data-theme="dark_4a"] .show-indicator-btn:active:not(:disabled) {
+html[data-theme="dark_4a"] .show-indicator-btn:active {
   transform: scale(var(--press-scale));
 }
 
@@ -225,7 +224,7 @@ html[data-theme="dark_4a"] .show-indicator-control:focus-within::after {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="dark_4a"] .show-indicator-btn,
-  html[data-theme="dark_4a"] .show-indicator-btn:active:not(:disabled) {
+  html[data-theme="dark_4a"] .show-indicator-btn:active {
     transform: none;
     transition:
       opacity var(--duration-fast) var(--ease-out),

@@ -52,7 +52,6 @@ const PIP_STYLES = `
     min-height: 0;
     flex: 1;
   }
-  .fi-spacer { flex: 1; min-width: 0; }
   .fi-rail {
     flex: none;
     width: 3px;

@@ -22,7 +22,7 @@ describe("ShowIndicatorButton", () => {
     const w = mountBtn({ supported: true, isOpen: false })
     const btn = w.find("button")
     expect(btn.attributes("aria-label")).toBe("Show indicator (⌥I)")
-    expect(btn.attributes("title")).toBe("Show indicator (⌥I)")
+    expect(w.get(".show-indicator-control").attributes("data-tooltip")).toBe("Show indicator (⌥I)")
     expect(btn.attributes("aria-pressed")).toBe("false")
     expect(btn.attributes("disabled")).toBeUndefined()
     await btn.trigger("click")
@@ -33,10 +33,16 @@ describe("ShowIndicatorButton", () => {
     const w = mountBtn({ supported: true, isOpen: true })
     const btn = w.find("button")
     expect(btn.attributes("aria-label")).toBe("Hide indicator (⌥I)")
-    expect(btn.attributes("title")).toBe("Hide indicator (⌥I)")
+    expect(w.get(".show-indicator-control").attributes("data-tooltip")).toBe("Hide indicator (⌥I)")
     expect(btn.attributes("disabled")).toBeUndefined()
     await btn.trigger("click")
     expect(w.emitted("close")).toHaveLength(1)
+  })
+
+  it("has one tooltip: no native title next to the styled one", () => {
+    for (const props of [{ isOpen: false }, { isOpen: true }, { error: "Could not open" }]) {
+      expect(mountBtn(props).find("[title]").exists()).toBe(false)
+    }
   })
 
   it("renders nothing when unsupported", () => {
