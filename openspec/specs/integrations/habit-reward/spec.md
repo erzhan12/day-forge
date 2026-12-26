@@ -44,8 +44,8 @@ Tests: backend/tests/test_habit_reward_sync.py::TestHabit::test_day_counts_with_
 Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_marks_before_the_pair_are_ignored, backend/tests/test_habit_reward_sync.py::TestHabit::test_plus_before_the_pair_is_not_revived_by_a_later_minus
 
 ### Requirement: Date of a mark
-A mark SHALL count for its day in the user's saved time zone, shifted by Habitica's day start. A Daily tick followed by Habitica's day turnover on the same day SHALL count for the day before, unless Day Forge made it: then it counts for the user's today. A stored date SHALL NOT change.
-Enforced: backend/habit_reward_sync/marks.py::daily_mark_date, backend/habit_reward_sync/sync.py::record_daily_click
+A mark SHALL count for its day in the user's saved time zone, shifted by Habitica's day start. A Daily tick followed by a same-day turnover SHALL count for the day before, unless Day Forge made it after Habitica's cron (civil today). While `new_day_due`, a Day Forge click SHALL use Habitica's current day. A sent date SHALL NOT change; a waiting Habitica-only date MAY be recalculated when the yesterday-prompt turnover appears.
+Enforced: backend/habit_reward_sync/marks.py::daily_mark_date, backend/habit_reward_sync/sync.py::record_daily_click, backend/habit_reward_sync/sync.py::_reconcile_link, backend/habit_reward_sync/sync.py::_due
 
 #### Scenario: Yesterday prompt
 - **WHEN** a Daily is ticked in Habitica's prompt about yesterday
@@ -53,11 +53,29 @@ Enforced: backend/habit_reward_sync/marks.py::daily_mark_date, backend/habit_rew
 
 Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_yesterday_prompt_counts_for_yesterday, backend/tests/test_habit_reward_sync.py::TestDaily::test_catch_up_across_several_turnovers
 
+#### Scenario: Sync during the yesterday prompt
+- **WHEN** a run sees the tick before Habitica's cron of that morning
+- **THEN** it does not send for today, and after cron the tick counts for yesterday
+
+Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_yesterday_prompt_survives_a_sync_before_cron
+
 #### Scenario: Click in Day Forge
 - **WHEN** a Daily is ticked from Day Forge and Habitica's day turns over later that day
 - **THEN** it counts for today only
 
 Tests: backend/tests/test_habit_reward_sync.py::TestClickInDayForge::test_counts_for_today_despite_a_later_turnover, backend/tests/test_habit_reward_sync.py::TestClickInDayForge::test_a_lost_answer_still_counts_for_today
+
+#### Scenario: Failed click near midnight
+- **WHEN** a Day Forge click records today's date and a later Habitica tick falls inside its window after midnight
+- **THEN** the empty click is cancelled and the tick counts for the new day
+
+Tests: backend/tests/test_habit_reward_sync.py::TestClickInDayForge::test_a_failed_click_near_midnight_does_not_steal_the_next_day
+
+#### Scenario: Failed click while the new day is due
+- **WHEN** Habitica has not cronned yet, a Day Forge click fails, and the user then ticks the yesterday prompt inside the click window
+- **THEN** the tick counts for yesterday, not civil today
+
+Tests: backend/tests/test_habit_reward_sync.py::TestDaily::test_failed_morning_click_does_not_steal_yesterday_prompt
 
 #### Scenario: Night
 - **WHEN** an item is marked after midnight

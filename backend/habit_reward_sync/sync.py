@@ -2,8 +2,10 @@
 
 A completion in habit-reward cannot be taken back with an API key, so every
 doubt is resolved towards not sending: a mark must be ``SETTLE`` old and must
-still stand in the history read by the same run. No transaction is open while
-either service answers.
+still stand in the history read by the same run. A Habitica-only Daily mark
+seen before that morning's cron is held, and its date is corrected when the
+yesterday-prompt turnover appears. No transaction is open while either service
+answers.
 """
 
 import logging
@@ -54,12 +56,15 @@ def is_enabled() -> bool:
 
 
 def record_daily_click(user, task_id: str) -> None:
-    """Remember that Day Forge is about to tick a Daily for the user's today.
+    """Remember that Day Forge is about to tick a Daily.
 
-    Without this a turnover later the same day would make the tick look like an
-    answer about yesterday. Call it before the request to Habitica, whose answer
-    can be lost: if no tick follows, the next runs find none and cancel the
-    delivery. Never fails the click itself.
+    Usually the user's civil today: without this a turnover later the same day
+    would make the tick look like an answer about yesterday. When Habitica has
+    not cronned yet (``new_day_due``), Habitica still scores the previous day,
+    so the click is recorded for that day — claiming today would let a failed
+    click's window steal a later yesterday-prompt tick. Call it before the
+    request to Habitica, whose answer can be lost: if no tick follows, the next
+    runs find none and cancel the delivery. Never fails the click itself.
     """
     if not is_enabled():
         return
@@ -70,13 +75,20 @@ def record_daily_click(user, task_id: str) -> None:
         if not links.exists():
             return
         today = user_local_date_readonly(user)
+        # Habitica scores the day it has not cronned yet. Claiming civil today
+        # would steal a later yesterday-prompt tick inside the click window.
+        target = today
+        if new_day_due(user):
+            account = HabitRewardAccount.objects.filter(user=user).first()
+            if account is not None and account.habitica_day is not None:
+                target = account.habitica_day
         now = timezone.now()
         # One request, with a connect and a read timeout.
         latest = now + timedelta(seconds=2 * settings.HABITICA_REQUEST_TIMEOUT)
         with write_transaction():
             link = links.first()
             if link is not None:
-                _mark(link, today, now - CLOCK_SKEW, latest + CLOCK_SKEW)
+                _mark(link, target, now - CLOCK_SKEW, latest + CLOCK_SKEW)
     except Exception as e:
         logger.warning("habit-reward click was not recorded: %s", type(e).__name__)
 
@@ -202,7 +214,24 @@ def _reconcile_link(
             known = next(
                 (d for d in deliveries if d.first_marked_at <= moment <= d.last_marked_at), None
             )
-            marks.append((known.target_date if known else daily_mark_date(moment, day), moment))
+            computed = daily_mark_date(moment, day)
+            if known is not None:
+                # A failed Day Forge click near midnight must not claim a tick
+                # that belongs to the next Habitica day.
+                if (
+                    day.date_of(moment) != known.target_date
+                    and computed != known.target_date
+                ):
+                    known = None
+                # A Habitica-only mark locked before the yesterday-prompt cron
+                # still has equal first/last times; recalculate while waiting.
+                elif (
+                    known.state == State.WAITING
+                    and known.first_marked_at == known.last_marked_at
+                    and computed != known.target_date
+                ):
+                    known = None
+            marks.append((known.target_date if known is not None else computed, moment))
     for target, moment in marks:
         _mark(link, target, moment, moment)
     # A click recorded while Habitica was being read is missing from the
@@ -221,13 +250,18 @@ def _reconcile(
 ) -> None:
     day = HabiticaDay(zone, history.day_start, history.turnovers)
     offset = read_at.astimezone(zone).utcoffset()
+    habitica_day = max(map(day.date_of, history.turnovers), default=None)
     with write_transaction():
         _update_account(
             account,
             habitica_zone_differs=offset != timedelta(minutes=-history.timezone_offset),
-            habitica_day=max(map(day.date_of, history.turnovers), default=None),
+            habitica_day=habitica_day,
             habitica_day_start=history.day_start,
         )
+        # Keep the in-memory row in step: _due holds Habitica-only Daily marks
+        # until habitica_day catches up with a possible yesterday prompt.
+        account.habitica_day = habitica_day
+        account.habitica_day_start = history.day_start
         for link in _active_links(account.user):
             task_type, entries = history.tasks.get(link.task_id, (None, []))
             if (
@@ -249,9 +283,26 @@ def _due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime):
     today = timezone.now().astimezone(reward_zone).date()
     oldest = today - timedelta(days=MAX_AGE_DAYS)
     waiting.filter(target_date__lt=oldest).update(state=State.CANCELLED, problem="expired")
-    return waiting.filter(
-        target_date__gte=oldest, target_date__lte=today, last_marked_at__lte=read_at - SETTLE
-    ).select_related("link").order_by("target_date", "pk")[:MAX_SENDS_PER_RUN]
+    due = list(
+        waiting.filter(
+            target_date__gte=oldest, target_date__lte=today, last_marked_at__lte=read_at - SETTLE
+        )
+        .select_related("link")
+        .order_by("target_date", "pk")[:MAX_SENDS_PER_RUN]
+    )
+    # Habitica-only Daily marks use equal first/last times. When a prior
+    # turnover exists and Habitica's day is still before the stored date, cron
+    # of a yesterday prompt may still be pending — hold the send.
+    return [
+        delivery
+        for delivery in due
+        if not (
+            delivery.link.task_type == TaskType.DAILY
+            and delivery.first_marked_at == delivery.last_marked_at
+            and account.habitica_day is not None
+            and account.habitica_day < delivery.target_date
+        )
+    ]
 
 
 def _save_result(account: HabitRewardAccount, delivery: HabitRewardDelivery, **fields) -> None:

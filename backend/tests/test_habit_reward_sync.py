@@ -244,6 +244,49 @@ class TestDaily:
         sync.sync_account(account.pk)
         assert world.sent == [(7, "2026-12-21"), (7, "2026-12-22")]
 
+
+
+
+
+    def test_yesterday_prompt_survives_a_sync_before_cron(self, world, account):
+        """A run during the prompt must not lock or send today's date."""
+        link = pair(account)
+        world.at(21, "08:00")
+        world.turn_over()
+        world.at(22, "08:00")
+        world.tick()
+        world.at(22, "08:05")
+        sync.sync_account(account.pk)
+        assert states(link) == {(22, "waiting")} and world.sent == []
+        world.at(22, "08:06")
+        world.turn_over()
+        world.at(22, "08:10")
+        sync.sync_account(account.pk)
+        assert world.sent == [(7, "2026-12-21")]
+        assert states(link) == {(21, "done"), (22, "cancelled")}
+
+    def test_failed_morning_click_does_not_steal_yesterday_prompt(self, world, account):
+        """A failed morning Day Forge click must not claim the yesterday-prompt tick."""
+        link = pair(account)
+        world.at(21, "08:00")
+        world.turn_over()
+        # Worker still sees Habitica on the 21st shortly before the click.
+        world.at(22, "07:55")
+        sync.sync_account(account.pk)
+        world.at(22, "08:00")
+        assert sync.new_day_due(account.user)
+        sync.record_daily_click(account.user, DAILY)
+        world.at(22, "08:00:10")
+        world.tick()
+        world.at(22, "08:00:13")
+        world.turn_over()
+        world.at(22, "08:05")
+        sync.sync_account(account.pk)
+        assert world.sent == [(7, "2026-12-21")]
+        assert states(link) == {(21, "done")}
+
+
+
     def test_catch_up_across_several_turnovers(self, world, account):
         pair(account)
         world.at(22, "08:00")
@@ -371,6 +414,23 @@ class TestClickInDayForge:
         world.at(22, "09:10")
         sync.sync_account(account.pk)
         assert world.sent == [(7, "2026-12-22")]
+
+
+    def test_a_failed_click_near_midnight_does_not_steal_the_next_day(self, world, account):
+        """A tick inside the failed click's window still belongs to its Habitica day."""
+        link = pair(account)
+        world.at(21, "23:59:55")
+        sync.record_daily_click(account.user, DAILY)
+        world.at(22, "00:00:01")
+        world.turn_over()
+        world.at(22, "00:00:10")
+        world.tick()
+        world.at(22, "00:03")
+        sync.sync_account(account.pk)
+        world.at(22, "00:05")
+        sync.sync_account(account.pk)
+        assert world.sent == [(7, "2026-12-22")]
+        assert states(link) == {(21, "cancelled"), (22, "done")}
 
     def test_a_click_that_ticked_nothing_is_cancelled(self, world, account):
         link = pair(account)
