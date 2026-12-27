@@ -226,3 +226,28 @@ describe("Dark 4a control contrast (0106)", () => {
     expect(contrastRatio(rgb("danger-text"), rgb("bg-input"))).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+// ----- Planning groups on the Analytics page (feature 0142) --------------
+
+describe("planning group contrast (0142)", () => {
+  for (const theme of THEMES) {
+    const block = extractThemeBlock(theme)
+    const pageRgb = parseColor(readToken(block, "bg-page")).rgb
+    const panelRgb = resolveOpaque(block, "bg-panel", pageRgb)
+
+    for (const group of ["ahead", "on-the-go", "afterwards", "ai-draft", "unknown"]) {
+      it(`--plan-${group} on --bg-panel meets 3:1 in ${theme}`, () => {
+        expect(contrastRatio(parseColor(readToken(block, `plan-${group}`)).rgb, panelRgb)).toBeGreaterThanOrEqual(3)
+      })
+    }
+
+    it(`labels of the report meet 4.5:1 in ${theme}`, () => {
+      const elevatedRgb = resolveSurface(block, "bg-elevated", panelRgb, pageRgb)
+      for (const surface of [pageRgb, panelRgb, elevatedRgb]) {
+        for (const token of ["text-primary", "text-secondary"]) {
+          expect(contrastRatio(resolveOpaque(block, token, pageRgb), surface), token).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    })
+  }
+})

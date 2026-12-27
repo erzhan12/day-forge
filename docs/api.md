@@ -718,7 +718,9 @@ Render the Inertia analytics page for today or a past date. Compute current stat
 
 The `review` prop retains counts, category minutes, completion rate and notes. `id`, `created_at` and `updated_at` are null before the first notes save or review. `snapshot_kind` is `current` or `frozen`; `reviewed_revision` is the stored snapshot tag or null. A stale tag can be returned with `snapshot_kind: current`; only the kind establishes the authority of the displayed aggregates.
 
-Invalid or future dates return 400. A missing schedule returns 404; analytics never creates a schedule.
+Invalid or future dates return 400. A date without a schedule returns 200 with null `schedule` and `review` and empty `blocks`; analytics never creates a schedule.
+
+The page reads the [planning report](#planning-report--feature-0140) itself. `?view=period&days=7|30|90` selects the period view in the browser; the server ignores it.
 
 ### `POST /api/analytics/schedules/{date}/mark-reviewed/`
 
@@ -880,20 +882,21 @@ A later move does not change the group, and a deleted block keeps it. `planned_s
   "from": "2027-01-15",
   "to": "2027-01-15",
   "settings": {"planning_lead_minutes": 120, "planning_morning_time": "09:00"},
+  "history_start": "2026-12-27",
   "total": {"history_complete": true, "planned_share": 100, "groups": {"ahead": {"blocks": 1, "completed": 0, "deleted": 0}}, "changes": {"moved": {"operations": 1, "blocks": 1}}, "change_operations": 1},
   "days": [{"date": "2027-01-15"}],
   "blocks": [
     {
       "title": "Deep work", "start_time": "11:00", "end_time": "12:00", "category": "work",
       "is_completed": false, "deleted": false, "group": "ahead", "source": "manual",
-      "created_at": "2027-01-14T20:00:00+05:00", "planned_start": "10:00", "lead_minutes": 840,
-      "changes": [{"kind": "moved", "at": "2027-01-15T09:30:00+05:00", "source": "manual", "from": "10:00-11:00", "to": "11:00-12:00"}]
+      "created_at": "2027-01-14T20:00:00+05:00", "planned_start": "10:00", "planned_end": "11:00", "lead_minutes": 840,
+      "changes": [{"operation": 4, "kind": "moved", "at": "2027-01-15T09:30:00+05:00", "source": "manual", "from": "10:00-11:00", "to": "11:00-12:00"}]
     }
   ]
 }
 ```
 
-The example is shortened: `groups` and `changes` always hold every name, and each entry of `days` has the fields of `total` next to its `date`. `blocks` is present for one day only. In JSON every day of the period is listed; Markdown skips days without blocks. `lead_minutes` is negative for a block created after its start. `source`, `created_at`, `planned_start` and `lead_minutes` are `null` for `unknown` blocks.
+The example is shortened: `groups` and `changes` always hold every name, and each entry of `days` has the fields of `total` next to its `date`. `blocks` is present for one day only. In JSON every day of the period is listed; Markdown skips days without blocks. `lead_minutes` is negative for a block created after its start. `source`, `created_at`, `planned_start`, `planned_end` and `lead_minutes` are `null` for `unknown` blocks. Changes made by one action share `operation`, a number unique within the day. `history_start` is the local date of the user's first recorded event, or `null`; blocks created before it are `unknown`.
 
 Every response sends `Cache-Control: private, no-store`.
 

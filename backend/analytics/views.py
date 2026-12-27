@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Prefetch
-from django.http import Http404, HttpResponseBadRequest, JsonResponse
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from inertia import render as inertia_render
@@ -112,9 +112,9 @@ def _parse_date(date: str):
 def analytics_view(request, date):
     """Inertia render of the per-day analytics panel.
 
-    400 on future dates (analytics is past-/today-only). 404 when no
-    Schedule row exists — analytics is read-only on past data and
-    shouldn't auto-create.
+    400 on future dates (analytics is past-/today-only). A date without a
+    Schedule row renders as an empty day with a null ``schedule`` and ``review`` —
+    analytics is read-only and never creates one.
 
     Current statistics are computed in memory. A reviewed snapshot is used
     only when its recorded revision matches the schedule's revision.
@@ -151,10 +151,10 @@ def analytics_view(request, date):
             )
             .first()
         )
-        if schedule is None:
-            raise Http404("No schedule for this date.")
-
         categories = ordered_categories(request.user)
+        if schedule is None:
+            return None, None, now_local, categories, schedule_settings, []
+
         review = DailyReview.objects.filter(schedule=schedule).first()
         stats = None
         if not is_review_snapshot_current(schedule, review):
@@ -204,7 +204,9 @@ def analytics_view(request, date):
                 "date": schedule.date.isoformat(),
                 "status": schedule.status,
                 "revision": schedule.revision,
-            },
+            }
+            if schedule
+            else None,
             "blocks": blocks_data,
             "categories": [serialize_category(category) for category in categories],
             "date": parsed_date.isoformat(),

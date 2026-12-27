@@ -414,7 +414,7 @@ export function createScheduleRevision(
   }
   return state
 }
-export function provideScheduleRevision(date: DateSource, getSchedule: () => Schedule, options?: ScheduleRevisionOptions): ScheduleRevisionState {
+export function provideScheduleRevision(date: DateSource, getSchedule: () => Schedule | undefined, options?: ScheduleRevisionOptions): ScheduleRevisionState {
   const coordinator = useScheduleWriteCoordinator()
   const state = createScheduleRevision(date, getSchedule, { ...options, coordinator })
   provide(ScheduleRevisionKey, state)

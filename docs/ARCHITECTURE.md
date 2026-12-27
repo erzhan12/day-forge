@@ -65,6 +65,7 @@ Chat response validation отклоняет пустой assistant content до 
 | `useExternalSources`, `useEventImport` | Соединения провайдеров, lazy bootstrap и импорт событий |
 | `useDatedResource`, `useIntegrationAccount`, `useTaskCompletion` | Scoped загрузки, connect/disconnect и optimistic task completion |
 | `useAnalytics` | Заметки и упорядоченная фиксация обзора |
+| `usePlanningReport` | Загрузка отчёта о планировании для дня или периода; прежний запрос отменяется |
 
 `Schedule.vue` связывает UI с этими владельцами. Date/account/context/request identity ограничивают принятие поздних ответов. Отмена HTTP не доказывает отмену серверной записи. Неопределённый результат требует reconciliation. POST/PATCH не повторяются автоматически. Стек Undo не переживает reload и не отменяет изменения другого устройства.
 

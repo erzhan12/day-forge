@@ -5,6 +5,7 @@ import { getCategoryColor } from "../utils/categoryColors"
 import { useActiveTheme } from "../composables/useActiveTheme"
 import { timeToMinutes } from "../utils/scheduleTime"
 import { orderedCategories } from "../utils/categories"
+import { formatDuration } from "../utils/duration"
 
 // Reactive dep so the rows computed re-runs when the user switches
 // themes (shared with TimeBlock / SkippedTasks; see composable).
@@ -69,22 +70,14 @@ const rows = computed<Row[]>(() => {
     }
   })
 })
-
-function formatMinutes(m: number): string {
-  if (m === 0) return "0m"
-  if (m < 60) return `${m}m`
-  const h = Math.floor(m / 60)
-  const rem = m % 60
-  return rem > 0 ? `${h}h ${rem}m` : `${h}h`
-}
 </script>
 
 <template>
-  <section class="category-breakdown" aria-label="Category breakdown">
-    <header class="header">
-      <h3>By category</h3>
-      <span class="total">{{ formatMinutes(totalPlanned) }} planned</span>
-    </header>
+  <section class="card s6 category-breakdown" aria-label="Category breakdown">
+    <div class="card-head">
+      <h2>By category</h2>
+      <span class="meta">{{ formatDuration(totalPlanned) }} planned</span>
+    </div>
     <ul class="rows">
       <li v-for="row in rows" :key="row.key" class="row">
         <span class="label">
@@ -109,88 +102,9 @@ function formatMinutes(m: number): string {
           </div>
         </div>
         <span class="minutes">
-          {{ formatMinutes(row.completed) }} / {{ formatMinutes(row.planned) }}
+          {{ formatDuration(row.completed) }} / {{ formatDuration(row.planned) }}
         </span>
       </li>
     </ul>
   </section>
 </template>
-
-<style scoped>
-.category-breakdown {
-  background: var(--bg-panel);
-  border-radius: 8px;
-  padding: 16px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 12px;
-}
-.header h3 {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-.total {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.rows {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 8px;
-}
-.row {
-  display: grid;
-  grid-template-columns: 80px 1fr 100px;
-  align-items: center;
-  gap: 8px;
-}
-.label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  display: inline-block;
-}
-.bar-track {
-  background: var(--bg-schedule-gap);
-  height: 12px;
-  border-radius: 6px;
-  overflow: hidden;
-  position: relative;
-}
-.bar-planned {
-  height: 100%;
-  border-radius: 6px;
-  position: relative;
-}
-.bar-completed {
-  height: 100%;
-  border-radius: 6px;
-}
-.minutes {
-  text-align: right;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Dark 4a text floor (feature 0106): nothing below 13 px. */
-html[data-theme="dark_4a"] .total,
-html[data-theme="dark_4a"] .label,
-html[data-theme="dark_4a"] .minutes {
-  font-size: 13px;
-}
-</style>

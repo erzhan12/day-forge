@@ -474,7 +474,7 @@ def test_a_period_takes_a_fixed_number_of_queries(user, api, django_assert_num_q
     for number in range(1, 11):
         other = Schedule.objects.create(user=user, date=DATE - datetime.timedelta(days=number))
         TimeBlock.objects.create(schedule=other, title="B", start_time="09:00", end_time="10:00")
-    with django_assert_num_queries(6):  # two of them open and close the savepoint
+    with django_assert_num_queries(7):  # two of them open and close the savepoint
         build_report(user, DATE - datetime.timedelta(days=89), DATE)
 
 
@@ -518,3 +518,29 @@ def test_only_the_owner_reads_the_report(auth_client, user, api):
         assert ("Private" in response.content.decode()) is visible
     # A bad header is refused, whatever the session.
     assert auth_client.get(url(), HTTP_AUTHORIZATION="Bearer dfx_no").status_code == 401
+
+
+def test_history_starts_on_the_local_day_of_the_first_event(user, api, at):
+    assert report(user)["history_start"] is None
+    UserScheduleSettings.objects.update(time_zone="Asia/Almaty")
+    at("14 20:30")
+    api.add("A", "10:00", "11:00")
+    at("16 10:00")
+    api.add("B", "12:00", "13:00")
+    assert report(user)["history_start"] == "2027-01-15"
+    stranger = get_user_model().objects.create_user("stranger")
+    assert build_report(stranger, DATE, DATE)["history_start"] is None
+
+
+def test_changes_of_one_action_share_the_operation(user, api, at):
+    at("14 20:00")
+    first = api.add("A", "10:00", "11:00")
+    second = api.add("B", "11:00", "12:00")
+    at("15 09:00")
+    api.reorder((first["id"], "10:00", "11:30"), (second["id"], "11:30", "12:30"))
+    at("15 09:30")
+    api.patch(second, start_time="13:00", end_time="14:00")
+    a, b = report(user)["blocks"]
+    assert (b["planned_start"], b["planned_end"]) == ("11:00", "12:00")
+    assert a["changes"][0]["operation"] == b["changes"][0]["operation"]
+    assert b["changes"][1]["operation"] != b["changes"][0]["operation"]

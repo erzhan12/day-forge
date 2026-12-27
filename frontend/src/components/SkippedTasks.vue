@@ -36,9 +36,10 @@ const skipped = computed<TimeBlock[]>(() => {
 </script>
 
 <template>
-  <section v-if="skipped.length" class="skipped-tasks" aria-label="Skipped tasks">
-    <h3>Skipped</h3>
-    <ul>
+  <section class="card s6 skipped-tasks" aria-label="Skipped tasks">
+    <div class="card-head"><h2>Skipped</h2></div>
+    <p v-if="!skipped.length" class="empty">No skipped blocks.</p>
+    <ul v-else>
       <li v-for="b in skipped" :key="b.id" class="skipped-row">
         <span
           class="swatch"
@@ -51,56 +52,3 @@ const skipped = computed<TimeBlock[]>(() => {
     </ul>
   </section>
 </template>
-
-<style scoped>
-.skipped-tasks {
-  background: var(--bg-panel);
-  border-radius: 8px;
-  padding: 16px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-.skipped-tasks h3 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 6px;
-}
-.skipped-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--danger-surface);
-  border-radius: 6px;
-  font-size: 13px;
-}
-.swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  flex-shrink: 0;
-}
-.time {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-.title {
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Dark 4a text floor (feature 0106): nothing below 13 px. */
-html[data-theme="dark_4a"] .time {
-  font-size: 13px;
-}
-</style>
