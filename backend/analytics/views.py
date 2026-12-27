@@ -313,7 +313,12 @@ def mark_reviewed(request, date):
 
     try:
         result = execute_schedule_mutation(
-            request.user.pk, schedule.pk, expected_revision, mutate, precondition=precondition
+            request.user.pk,
+            schedule.pk,
+            expected_revision,
+            mutate,
+            source=None,
+            precondition=precondition,
         )
     except ScheduleChanged as exc:
         return schedule_changed_response(exc)

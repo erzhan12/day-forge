@@ -79,7 +79,7 @@ def test_deleting_the_block_clears_the_link_and_undo_brings_it_back(auth_client,
     undone = restore(auth_client, deleted.json()["revision"], before["blocks"])
     assert undone.status_code == 200, undone.content
     assert linked_title(undone.json()) == ["Pay rent"]
-    assert undone.json()["blocks"][0]["id"] != block.pk
+    assert undone.json()["blocks"][0]["id"] == block.pk
 
 
 def test_chained_undo_with_older_ids_keeps_the_link(auth_client, day):
@@ -97,7 +97,7 @@ def test_chained_undo_with_older_ids_keeps_the_link(auth_client, day):
         auth_client, "delete", f"/api/blocks/{block.pk}/", expected_revision=moved["revision"]
     ).json()
     one = restore(auth_client, deleted["revision"], moved["blocks"]).json()
-    # The next Undo entry still names the block ID from before the first restore.
+    # The next Undo entry was taken before the block was deleted.
     two = restore(auth_client, one["revision"], first["blocks"]).json()
     assert linked_title(one) == linked_title(two) == ["Pay rent"]
     assert two["blocks"][0]["start_time"] == "10:00"

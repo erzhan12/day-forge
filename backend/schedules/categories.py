@@ -11,7 +11,7 @@ from django.db.models import Q
 from templates_mgr.models import Template
 
 from schedules.category_palette import PALETTE, SEED_CATEGORIES
-from schedules.models import Category, Schedule, TimeBlock
+from schedules.models import Category, Schedule, TimeBlock, TimeBlockEvent
 from schedules.mutations import execute_schedule_maintenance, run_user_maintenance, user_write_lock
 
 MAX_CATEGORIES = 8
@@ -198,7 +198,9 @@ def delete_category(user, category):
                 ).update(category=sink.slug)
                 return context.schedule.revision
 
-            result = execute_schedule_maintenance(user.pk, schedule_id, remap)
+            result = execute_schedule_maintenance(
+                user.pk, schedule_id, remap, source=TimeBlockEvent.Source.CATEGORY_DELETE
+            )
             # A category-only block change preserves the frozen counts. Keep
             # that snapshot current only if it matched before this revision
             # bump; a previously stale review must stay stale.

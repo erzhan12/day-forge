@@ -17,6 +17,7 @@ from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 
+from schedules.history import capture, record_events
 from schedules.models import Schedule
 from schedules.serialization import serialize_schedule_snapshot
 
@@ -125,7 +126,7 @@ def _block_state(blocks):
 
 
 def _execute(
-    user_id, schedule_id, expected_revision, mutate, *, maintenance, precondition, date=None
+    user_id, schedule_id, expected_revision, mutate, *, source, maintenance, precondition, date=None
 ):
     def operation():
         with user_write_lock(user_id):
@@ -182,18 +183,25 @@ def _execute(
                         "Schedule version is missing or invalid. Refresh the page."
                     )
                 raise ScheduleChanged(snapshot=serialize_schedule_snapshot(schedule, blocks))
-            before = (schedule.status, _block_state(blocks))
+            # Copied before the callback, which changes the loaded blocks in place.
+            before_status, before_blocks = schedule.status, _block_state(blocks)
+            history = capture(blocks)
             value = mutate(context)
             if getattr(value, "status_code", 200) >= 400:
                 raise MutationRejected(value)
             # Re-read inside the transaction to include bulk/conditional writes.
             schedule.refresh_from_db()
             blocks = list(schedule.time_blocks.order_by("start_time", "sort_order", "id"))
-            changed = before != (schedule.status, _block_state(blocks))
+            blocks_changed = before_blocks != _block_state(blocks)
+            if blocks_changed and source is None:
+                raise ValueError("A writer that changes blocks must name its source.")
+            changed = blocks_changed or before_status != schedule.status
             if changed:
                 schedule.revision += 1
                 schedule.updated_at = timezone.now()
                 schedule.save(update_fields=["revision", "updated_at"])
+            if blocks_changed:
+                record_events(schedule, history, blocks, source=source)
             return MutationResult(
                 schedule, blocks, changed, value, serialize_schedule_snapshot(schedule, blocks)
             )
@@ -202,19 +210,24 @@ def _execute(
 
 
 def execute_schedule_mutation(
-    user_id, schedule_id, expected_revision, mutate, *, precondition=None, date=None
+    user_id, schedule_id, expected_revision, mutate, *, source, precondition=None, date=None
 ):
     """Run an expected-version write; callbacks must be safe to retry in full.
 
     A read-only precondition may return a value to complete an idempotent
     operation before version checking (for example, an already-reviewed day).
+
+    ``source`` (``TimeBlockEvent.Source``) labels the recorded block changes. A
+    writer that only changes the day's status passes ``None``.
     """
     return _execute(
         user_id, schedule_id, expected_revision, mutate,
-        maintenance=False, precondition=precondition, date=date,
+        source=source, maintenance=False, precondition=precondition, date=date,
     )
 
 
-def execute_schedule_maintenance(user_id, schedule_id, mutate):
+def execute_schedule_maintenance(user_id, schedule_id, mutate, *, source):
     """Internal writer deliberately obtaining the latest version under lock."""
-    return _execute(user_id, schedule_id, None, mutate, maintenance=True, precondition=None)
+    return _execute(
+        user_id, schedule_id, None, mutate, source=source, maintenance=True, precondition=None
+    )

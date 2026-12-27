@@ -1,0 +1,438 @@
+"""Block change history and stable identity through Undo (feature 0140)."""
+
+import datetime
+import json
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, OperationalError, connection, transaction
+from django.utils import timezone
+from schedules import history, mutations
+from schedules.categories import delete_category, ordered_categories
+from schedules.models import (
+    BlockTaskLink,
+    Schedule,
+    TimeBlock,
+    TimeBlockEvent,
+    UserScheduleSettings,
+)
+from schedules.mutations import execute_schedule_maintenance, execute_schedule_mutation
+from schedules.task_links import link_block
+
+pytestmark = pytest.mark.django_db
+
+DAY = "2027-01-15"
+LONG_AGO = datetime.datetime(2027, 1, 14, 18, 30, 5, 123456, tzinfo=datetime.UTC)
+Source = TimeBlockEvent.Source
+
+
+def call(client, method, url, **body):
+    return getattr(client, method)(url, json.dumps(body), content_type="application/json")
+
+
+def add(client, revision, title, hour, *, url="blocks/", day=DAY):
+    response = call(
+        client,
+        "post",
+        f"/api/schedules/{day}/{url}",
+        expected_revision=revision,
+        title=title,
+        category="personal",
+        start_time=f"{hour:02d}:00",
+        end_time=f"{hour:02d}:30",
+    )
+    assert response.status_code == 201, response.content
+    return response.json()
+
+
+def patch(client, block_id, revision, **fields):
+    response = call(
+        client, "patch", f"/api/blocks/{block_id}/", expected_revision=revision, **fields
+    )
+    assert response.status_code == 200, response.content
+    return response.json()
+
+
+def delete(client, block_id, revision):
+    response = call(client, "delete", f"/api/blocks/{block_id}/", expected_revision=revision)
+    assert response.status_code == 200, response.content
+    return response.json()
+
+
+def restore(client, revision, blocks, day=DAY):
+    response = call(
+        client,
+        "post",
+        f"/api/schedules/{day}/blocks/restore/",
+        expected_revision=revision,
+        blocks=blocks,
+    )
+    assert response.status_code == 200, response.content
+    return response.json()
+
+
+def rows():
+    return list(
+        TimeBlockEvent.objects.order_by("id").values_list("revision", "block_id", "kind", "source")
+    )
+
+
+def replay():
+    """The day's blocks as the events describe them."""
+    blocks = {}
+    for event in TimeBlockEvent.objects.order_by("id"):
+        if event.kind == TimeBlockEvent.Kind.DELETED:
+            stored = {k: v for k, v in event.before.items() if k != "created_at"}
+            assert blocks.pop(event.block_id) == stored
+        elif event.kind == TimeBlockEvent.Kind.CREATED:
+            assert event.block_id not in blocks
+            blocks[event.block_id] = event.after
+        else:
+            current = blocks[event.block_id]
+            assert {field: current[field] for field in event.before} == event.before
+            blocks[event.block_id] = {**current, **event.after}
+    return blocks
+
+
+def current():
+    return {block.pk: history.block_values(block) for block in TimeBlock.objects.all()}
+
+
+@pytest.fixture
+def day(user):
+    ordered_categories(user)
+    UserScheduleSettings.objects.create(user=user, time_zone="Asia/Almaty")
+    return Schedule.objects.create(user=user, date=DAY, status=Schedule.Status.ACTIVE)
+
+
+@pytest.fixture
+def two(auth_client, day):
+    """Two blocks with a creation time that a rewrite would visibly change."""
+    first = add(auth_client, 0, "First", 9)
+    second = add(auth_client, 1, "Second", 11)
+    TimeBlock.objects.update(created_at=LONG_AGO)
+    return first["id"], second["id"], second
+
+
+# --- What is recorded ---------------------------------------------------------
+
+
+def test_create_update_delete_are_recorded(auth_client, day):
+    before = timezone.now()
+    block_id = add(auth_client, 0, "Focus", 9)["id"]
+    patch(auth_client, block_id, 1, start_time="09:15", is_completed=True)
+    created_at = TimeBlock.objects.get().created_at
+    delete(auth_client, block_id, 2)
+
+    created, updated, deleted = TimeBlockEvent.objects.order_by("id")
+    values = {
+        "title": "Focus",
+        "start_time": "09:00:00",
+        "end_time": "09:30:00",
+        "category": "personal",
+        "is_completed": False,
+        "origin": "manual",
+    }
+    assert (created.kind, created.before, created.after) == ("created", None, values)
+    assert updated.before == {"start_time": "09:00:00", "is_completed": False}
+    assert updated.after == {"start_time": "09:15:00", "is_completed": True}
+    assert deleted.after is None
+    assert deleted.before == {
+        **values,
+        "start_time": "09:15:00",
+        "is_completed": True,
+        "created_at": created_at.isoformat(),
+    }
+    for revision, event in enumerate((created, updated, deleted), start=1):
+        assert (event.schedule_id, event.block_id, event.revision) == (day.pk, block_id, revision)
+        assert (event.source, event.time_zone) == (Source.MANUAL, "Asia/Almaty")
+        assert before <= event.at <= timezone.now()
+
+
+def test_a_day_without_settings_records_utc_and_creates_no_settings(user, day):
+    UserScheduleSettings.objects.all().delete()
+    execute_schedule_mutation(
+        user.pk,
+        day.pk,
+        0,
+        lambda ctx: TimeBlock.objects.create(
+            schedule=ctx.schedule, title="A", start_time="09:00", end_time="10:00"
+        )
+        and None,
+        source=Source.MANUAL,
+    )
+    assert TimeBlockEvent.objects.get().time_zone == "UTC"
+    assert not UserScheduleSettings.objects.exists()
+
+
+def test_import_is_recorded_as_calendar(auth_client, day):
+    add(auth_client, 0, "Meeting", 9, url="blocks/from-event/")
+    event = TimeBlockEvent.objects.get()
+    assert (event.source, event.after["origin"]) == (Source.CALENDAR, "calendar")
+
+
+def test_one_reorder_shares_a_revision_and_skips_order_only_changes(auth_client, two):
+    first, second, _ = two
+    TimeBlockEvent.objects.all().delete()
+    response = call(
+        auth_client,
+        "post",
+        "/api/blocks/reorder/",
+        expected_revision=2,
+        updates=[
+            {"id": first, "start_time": "10:00", "end_time": "10:30", "sort_order": 0},
+            {"id": second, "start_time": "11:30", "end_time": "12:00", "sort_order": 1},
+        ],
+    )
+    assert response.json()["revision"] == 3
+    assert rows() == [(3, first, "updated", "manual"), (3, second, "updated", "manual")]
+    assert "sort_order" not in TimeBlockEvent.objects.first().after
+
+    response = call(
+        auth_client,
+        "post",
+        "/api/blocks/reorder/",
+        expected_revision=3,
+        updates=[{"id": first, "start_time": "10:00", "end_time": "10:30", "sort_order": 5}],
+    )
+    assert response.json()["revision"] == 4
+    assert TimeBlockEvent.objects.count() == 2
+
+
+def test_nothing_is_recorded_without_an_accepted_change(auth_client, two):
+    first, _, page = two
+    TimeBlockEvent.objects.all().delete()
+    patch(auth_client, first, 2, title="First")
+    restore(auth_client, 2, page["blocks"])
+    stale = call(auth_client, "patch", f"/api/blocks/{first}/", expected_revision=0, title="X")
+    overlap = call(
+        auth_client, "patch", f"/api/blocks/{first}/", expected_revision=2, end_time="11:15"
+    )
+    assert (stale.status_code, overlap.status_code) == (409, 400)
+    assert not TimeBlockEvent.objects.exists()
+
+
+def test_deleting_a_category_records_the_remap_and_rolls_back_with_it(
+    auth_client, user, two, monkeypatch
+):
+    first, second, _ = two
+    TimeBlockEvent.objects.all().delete()
+    category = next(c for c in ordered_categories(user) if c.slug == "personal")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("later step failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("schedules.categories.Template.objects.select_for_update", broken)
+        with pytest.raises(RuntimeError):
+            delete_category(user, category)
+    assert not TimeBlockEvent.objects.exists()
+
+    delete_category(user, category)
+    assert rows() == [
+        (3, first, "updated", "category_delete"),
+        (3, second, "updated", "category_delete"),
+    ]
+    assert TimeBlockEvent.objects.first().after == {"category": "other"}
+
+
+def test_a_status_only_writer_cannot_change_blocks(user, day):
+    result = execute_schedule_mutation(
+        user.pk, day.pk, 0, lambda ctx: ctx.schedule.mark_reviewed_if_active() and None, source=None
+    )
+    assert result.changed and not TimeBlockEvent.objects.exists()
+
+    def write(ctx):
+        TimeBlock.objects.create(
+            schedule=ctx.schedule, title="A", start_time="09:00", end_time="10:00"
+        )
+
+    with pytest.raises(ValueError, match="source"):
+        execute_schedule_maintenance(user.pk, day.pk, write, source=None)
+    assert not TimeBlock.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_busy_retry_leaves_one_set_of_events(auth_client, day, monkeypatch):
+    original = mutations.record_events
+    calls = []
+
+    def busy_once(*args, **kwargs):
+        original(*args, **kwargs)
+        calls.append(1)
+        if len(calls) == 1:
+            raise OperationalError("database is locked")
+
+    monkeypatch.setattr(mutations, "record_events", busy_once)
+    block_id = add(auth_client, 0, "Focus", 9)["id"]
+    assert len(calls) == 2
+    assert rows() == [(1, block_id, "created", "manual")]
+
+
+def test_replay_gives_the_current_blocks(auth_client, user, day):
+    a = add(auth_client, 0, "A", 9)
+    add(auth_client, 1, "Import", 11, url="blocks/from-event/")
+    c = add(auth_client, 2, "C", 13)
+    moved = patch(auth_client, a["id"], 3, start_time="09:10", title="A2")
+    removed = delete(auth_client, c["id"], 4)
+    undone = restore(auth_client, removed["revision"], moved["blocks"])
+    undone = restore(auth_client, undone["revision"], c["blocks"])
+    # A restore that names no proof is a new block with an unknown origin.
+    restore(
+        auth_client,
+        undone["revision"],
+        [{"title": "Raw", "start_time": "07:00", "end_time": "08:00"}],
+    )
+    delete_category(user, next(x for x in ordered_categories(user) if x.slug == "personal"))
+    assert replay() == current()
+
+
+# --- Undo keeps identity ------------------------------------------------------
+
+
+def identity():
+    return dict(TimeBlock.objects.values_list("pk", "created_at"))
+
+
+def test_undo_keeps_ids_and_creation_times(auth_client, two):
+    first, second, page = two
+    before = identity()
+    moved = patch(auth_client, first, 2, start_time="09:10")
+    undone = restore(auth_client, moved["revision"], page["blocks"])
+    assert identity() == before
+    assert undone["blocks"] == page["blocks"]
+    # The untouched block has no event of its own.
+    assert rows()[2:] == [(3, first, "updated", "manual"), (4, first, "updated", "undo")]
+
+
+def test_undo_of_a_delete_brings_the_same_block_back(auth_client, two):
+    first, _, page = two
+    before = identity()
+    deleted = delete(auth_client, first, 2)
+    restore(auth_client, deleted["revision"], page["blocks"])
+    assert identity() == before
+    assert rows()[2:] == [(3, first, "deleted", "manual"), (4, first, "created", "undo")]
+
+
+def test_undo_of_an_add_removes_only_that_block(auth_client, two):
+    _, _, page = two
+    before = identity()
+    added = add(auth_client, 2, "Third", 14)
+    restore(auth_client, added["revision"], page["blocks"])
+    assert identity() == before
+    assert rows()[2:] == [
+        (3, added["id"], "created", "manual"),
+        (4, added["id"], "deleted", "undo"),
+    ]
+
+
+def test_a_chain_of_undos_keeps_identity(auth_client, two):
+    first, second, page = two
+    before = identity()
+    moved = patch(auth_client, first, 2, start_time="09:10")
+    one = delete(auth_client, first, moved["revision"])
+    other = delete(auth_client, second, one["revision"])
+    undone = restore(auth_client, other["revision"], one["blocks"])
+    undone = restore(auth_client, undone["revision"], moved["blocks"])
+    undone = restore(auth_client, undone["revision"], page["blocks"])
+    assert undone["blocks"] == page["blocks"]
+    assert identity() == before
+
+
+def test_a_block_deleted_twice_keeps_its_creation_time(auth_client, two):
+    first, _, page = two
+    before = identity()
+    revision = 2
+    for _ in range(2):
+        revision = delete(auth_client, first, revision)["revision"]
+        revision = restore(auth_client, revision, page["blocks"])["revision"]
+    assert identity() == before
+
+
+def test_swapped_times_are_restored_to_the_right_blocks(auth_client, two):
+    first, second, page = two
+    before = identity()
+    response = call(
+        auth_client,
+        "post",
+        "/api/blocks/reorder/",
+        expected_revision=2,
+        updates=[
+            {"id": first, "start_time": "11:00", "end_time": "11:30", "sort_order": 0},
+            {"id": second, "start_time": "09:00", "end_time": "09:30", "sort_order": 0},
+        ],
+    )
+    undone = restore(auth_client, response.json()["revision"], page["blocks"])
+    assert undone["blocks"] == page["blocks"]
+    assert identity() == before
+
+
+def test_a_block_without_a_deleted_event_gets_the_current_time(auth_client, two):
+    """An older image deletes blocks without recording it."""
+    first, _, page = two
+    started = timezone.now()
+    TimeBlock.objects.filter(pk=first).delete()
+    restore(auth_client, 2, page["blocks"])
+    assert TimeBlock.objects.get(pk=first).created_at >= started
+
+
+def test_a_taken_id_never_overwrites_another_day(auth_client, user, two):
+    first, _, page = two
+    TimeBlock.objects.filter(pk=first).delete()
+    other = Schedule.objects.create(user=user, date="2027-01-16")
+    TimeBlock.objects.create(
+        pk=first,
+        schedule=other,
+        title="Other day",
+        start_time=datetime.time(9, 0),
+        end_time=datetime.time(10, 0),
+    )
+    undone = restore(auth_client, 2, page["blocks"])
+    assert [block["title"] for block in undone["blocks"]] == ["First", "Second"]
+    assert undone["blocks"][0]["id"] != first
+    kept = TimeBlock.objects.get(pk=first)
+    assert (kept.schedule_id, kept.title) == (other.pk, "Other day")
+
+
+def test_a_restore_without_proof_is_a_new_block(auth_client, two):
+    first, second, page = two
+    plain = [
+        {k: v for k, v in block.items() if k != "restore_proof"} for block in page["blocks"]
+    ]
+    undone = restore(auth_client, 2, plain)
+    assert not {first, second} & {block["id"] for block in undone["blocks"]}
+    assert set(TimeBlock.objects.values_list("origin", flat=True)) == {"unknown"}
+
+
+def test_undo_updates_the_origin_of_a_kept_block(auth_client, two):
+    """The proof decides the origin, also when the row stays."""
+    first, _, page = two
+    TimeBlock.objects.filter(pk=first).update(origin="unknown", title="Changed")
+    restore(auth_client, 2, page["blocks"])
+    assert TimeBlock.objects.get(pk=first).origin == "manual"
+
+
+def test_undo_keeps_the_task_link_and_its_sync_state(auth_client, day, two):
+    first, _, _ = two
+    link_block(day, TimeBlock.objects.get(pk=first), "todoist", "item-1")
+    renamed = patch(auth_client, first, 2, title="Linked")
+    moved = patch(auth_client, first, renamed["revision"], start_time="09:10")
+    undone = restore(auth_client, moved["revision"], renamed["blocks"])
+    assert undone["task_links"] == renamed["task_links"]
+    assert BlockTaskLink.objects.get().block_id == first
+
+
+# --- Schema -------------------------------------------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_older_image_cannot_leave_events_of_a_deleted_account(auth_client, user, day):
+    add(auth_client, 0, "Private title", 9)
+    # The previous image does not collect the events it does not know.
+    with pytest.raises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("DELETE FROM schedules_timeblock")
+        cursor.execute("DELETE FROM schedules_schedule")
+    assert Schedule.objects.exists() and TimeBlock.objects.exists()
+
+    get_user_model().objects.get(pk=user.pk).delete()
+    assert not TimeBlockEvent.objects.exists()

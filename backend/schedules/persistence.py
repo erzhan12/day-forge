@@ -11,7 +11,8 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
 from schedules.commands import MutationDiff
-from schedules.models import TimeBlock
+from schedules.history import deleted_created_at
+from schedules.models import BlockTaskLink, TimeBlock
 
 
 class PersistenceError(Exception):
@@ -23,33 +24,66 @@ class PersistenceError(Exception):
         super().__init__(str(cause))
 
 
+def _persist_restore(schedule, locked_blocks: list[TimeBlock], creates) -> list[TimeBlock]:
+    """Make the day equal to the snapshot and keep the identity of its blocks.
+
+    ``restore_id`` comes from a verified proof. A block that still exists is
+    updated in place. A deleted one returns with its ID and creation time.
+    """
+    live = {block.pk: block for block in locked_blocks}
+    kept = {entry.restore_id for entry in creates} & live.keys()
+    TimeBlock.objects.filter(schedule=schedule).exclude(pk__in=kept).delete()
+    # The snapshot's proofs alone decide the links; the caller attaches them again.
+    BlockTaskLink.objects.filter(schedule=schedule, block_id__in=kept).update(block=None)
+
+    missing = {entry.restore_id for entry in creates if entry.restore_id is not None} - kept
+    # An ID can belong to a block of another day after SQLite reset its counter.
+    taken = set(TimeBlock.objects.filter(pk__in=missing).values_list("pk", flat=True))
+    created_at = deleted_created_at(schedule, missing - taken)
+
+    restored = []
+    for entry in creates:
+        values = {
+            "title": entry.title,
+            "start_time": entry.start_time,
+            "end_time": entry.end_time,
+            "category": entry.category,
+            "is_completed": entry.is_completed,
+            "sort_order": entry.sort_order if entry.sort_order is not None else 0,
+            "origin": entry.origin,
+        }
+        block = live.get(entry.restore_id)
+        if block is not None:
+            changed = [field for field, value in values.items() if getattr(block, field) != value]
+            for field in changed:
+                setattr(block, field, values[field])
+            if changed:
+                block.save(update_fields=changed)
+        else:
+            block_id = None if entry.restore_id in taken else entry.restore_id
+            block = TimeBlock(pk=block_id, schedule=schedule, **values)
+            # Never a plain save: with a taken ID it would overwrite that row.
+            block.save(force_insert=True)
+            if block_id in created_at:
+                # ``auto_now_add`` replaces any value given to the insert.
+                block.created_at = created_at[block_id]
+                block.save(update_fields=["created_at"])
+        restored.append(block)
+    return restored
+
+
 def persist_command_diff(
     schedule, locked_blocks: list[TimeBlock], diff: MutationDiff, *, restore: bool = False
 ) -> list[TimeBlock]:
     """Apply a planner diff and return created blocks in diff order.
 
-    Restore intentionally replaces identities on a changed snapshot, matching
-    the Undo endpoint's historical behavior. Empty diffs never write.
+    A restore returns every block of the snapshot. Empty diffs never write.
     """
     if not (diff.deletes or diff.updates or diff.creates):
         return []
 
     if restore:
-        TimeBlock.objects.filter(schedule=schedule).delete()
-        instances = [
-            TimeBlock(
-                schedule=schedule,
-                title=entry.title,
-                start_time=entry.start_time,
-                end_time=entry.end_time,
-                category=entry.category,
-                is_completed=entry.is_completed,
-                sort_order=entry.sort_order if entry.sort_order is not None else 0,
-                origin=entry.origin,
-            )
-            for entry in diff.creates
-        ]
-        return TimeBlock.objects.bulk_create(instances)
+        return _persist_restore(schedule, locked_blocks, diff.creates)
 
     blocks_by_id = {block.pk: block for block in locked_blocks}
     for entry in sorted(diff.deletes, key=lambda item: item.block_id):

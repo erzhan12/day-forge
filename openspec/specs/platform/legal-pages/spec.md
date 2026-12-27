@@ -128,3 +128,13 @@ Enforced: backend/templates/legal/privacy.html::habit-reward
 - **THEN** it says what habit-reward receives and that this also happens while Day Forge is closed
 
 Tests: backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_states_what_habit_reward_receives_and_when
+
+### Requirement: Change history disclosure
+The privacy page MUST say that block changes are recorded, and that titles and times of deleted and edited blocks stay in that history until the account is deleted.
+Enforced: backend/templates/legal/privacy.html::change history
+
+#### Scenario: Deleted blocks
+- **WHEN** the privacy page is fetched
+- **THEN** it describes the change history and does not promise that deleting a block erases it from the database
+
+Tests: backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_discloses_the_block_change_history

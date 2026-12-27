@@ -24,6 +24,7 @@
 <h3>Schedule content</h3>
 <ul>
     <li>Your schedules and their time blocks: title, start and end time, category, completion state, and ordering.</li>
+    <li>A change history of those blocks: when each one was created, changed or deleted, what the title, times, category and completion state were before and after, whether you, the AI assistant, an import or Undo made the change, and your time zone at that moment.</li>
     <li>Your categories, day templates, and planning rules.</li>
     <li>Your settings: time zone, day-window start and end, and interface preferences such as the selected theme.</li>
     <li>Daily reviews, including any notes you write and the computed completion ratio for the day.</li>
@@ -149,7 +150,7 @@
     <li>Schedules, reviews, templates, rules, and AI audit rows are kept until they are deleted.</li>
     <li>AI-chat request receipts, including saved responses, are retained until account deletion so a retried request cannot apply twice. Pending requests retain the source message, unfinished actions and accepted block IDs. They expire for execution after 15 minutes; their records remain until the schedule or account is deleted. Clearing the visible thread does not delete server records.</li>
     <li>Disconnecting an integration in Settings deletes the stored credential or token for it immediately.</li>
-    <li>Deleting a time block or schedule in the app deletes it from the database.</li>
+    <li>Deleting a time block removes it from your day, but its title and times stay in the change history, as do the earlier titles and times of blocks you edit. The change history has no expiry date and is deleted together with your account.</li>
     <li>To have your whole account and its data removed, use the contact route below. Backups of the underlying database, where the operator keeps them, may retain copies for a short period after deletion.</li>
 </ul>
 

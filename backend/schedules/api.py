@@ -28,7 +28,7 @@ from schedules.http import (
     validate_block_times,
     validate_sort_order,
 )
-from schedules.models import TimeBlock
+from schedules.models import TimeBlock, TimeBlockEvent
 from schedules.mutations import (
     MutationRejected,
     ScheduleChanged,
@@ -156,6 +156,7 @@ def _create_block(request, date, *, policy):
     except ValueError as exc:
         return JsonResponse({"errors": {"category": str(exc)}}, status=400)
     expected_revision = parse_expected_revision(data)
+    source = TimeBlockEvent.Source.CALENDAR if policy == IMPORT else TimeBlockEvent.Source.MANUAL
 
     def apply(ctx):
         try:
@@ -181,7 +182,7 @@ def _create_block(request, date, *, policy):
         return serialize_block(created[0])
 
     result = execute_schedule_mutation(
-        request.user.pk, None, expected_revision, apply, date=parsed_date
+        request.user.pk, None, expected_revision, apply, source=source, date=parsed_date
     )
     return JsonResponse({**result.value, **result.snapshot}, status=201)
 
@@ -234,7 +235,11 @@ def block_detail(request, pk):
             return {"ok": True}
 
         result = execute_schedule_mutation(
-            request.user.pk, schedule_id, expected_revision, apply_delete
+            request.user.pk,
+            schedule_id,
+            expected_revision,
+            apply_delete,
+            source=TimeBlockEvent.Source.MANUAL,
         )
         return JsonResponse({**result.value, **result.snapshot})
 
@@ -305,7 +310,13 @@ def block_detail(request, pk):
         links = live_links(ctx.schedule, [target])
         return serialize_block(target, link_id=links[0].pk if links else None)
 
-    result = execute_schedule_mutation(request.user.pk, schedule_id, expected_revision, apply)
+    result = execute_schedule_mutation(
+        request.user.pk,
+        schedule_id,
+        expected_revision,
+        apply,
+        source=TimeBlockEvent.Source.MANUAL,
+    )
     return JsonResponse({**result.value, **result.snapshot})
 
 
@@ -405,7 +416,13 @@ def reorder_blocks(request):
         if plan.diff.updates:
             ctx.schedule.mark_active_on_edit()
 
-    result = execute_schedule_mutation(request.user.pk, schedule_id, expected_revision, apply)
+    result = execute_schedule_mutation(
+        request.user.pk,
+        schedule_id,
+        expected_revision,
+        apply,
+        source=TimeBlockEvent.Source.MANUAL,
+    )
     logger.info("reorder_blocks: %d updates, %.3fs", len(updates), time.monotonic() - started)
     return JsonResponse(result.snapshot)
 
@@ -519,6 +536,7 @@ def restore_blocks(request, date):
                     command.is_completed,
                     command.sort_order,
                     origin=origin,
+                    restore_id=block_id if proof is not None else None,
                 )
             )
         try:
@@ -540,7 +558,12 @@ def restore_blocks(request, date):
             reattach_links(ctx.schedule, ((block, links[block.start_time]) for block in created))
 
     result = execute_schedule_mutation(
-        request.user.pk, None, expected_revision, apply, date=parsed_date
+        request.user.pk,
+        None,
+        expected_revision,
+        apply,
+        source=TimeBlockEvent.Source.UNDO,
+        date=parsed_date,
     )
     logger.info("restore_blocks: %d blocks, %.3fs", len(commands), time.monotonic() - started)
     return JsonResponse(result.snapshot)

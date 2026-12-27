@@ -295,6 +295,14 @@ does not reverse migrations or undo writes made after deployment. Do not run a
 backward migration on the working database merely to match an older tag. If a
 release needs database restoration, plan for writes made since the backup.
 
+### Rolling back across the block history (feature 0140)
+
+Keep `schedules_timeblockevent` and migration `schedules.0015`. An older image
+works on this schema, but it records no changes, and its Undo gives blocks new
+IDs, so the history has a gap for that time. It also cannot delete an account
+that has block events: the delete fails on the foreign key and rolls back.
+Delete the account after returning to the newer image.
+
 ### Rolling back across the durable-chat boundary (PR #252)
 
 Keep `ai_chatrequest` and migration `ai.0007_chatrequest` when rolling back the

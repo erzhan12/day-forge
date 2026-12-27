@@ -13,7 +13,7 @@ from analytics.models import DailyReview
 from analytics.services import freeze_review_snapshot
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from schedules.models import Schedule, TimeBlock
+from schedules.models import Schedule, TimeBlock, TimeBlockEvent
 from schedules.mutations import execute_schedule_maintenance, run_user_maintenance
 from schedules.window import user_local_date
 from templates_mgr.models import Template
@@ -31,6 +31,7 @@ def _replace_blocks(schedule: Schedule, blocks: list[dict]) -> None:
     execute_schedule_maintenance(
         schedule.user_id, schedule.pk,
         lambda context: _replace_blocks_locked(context.schedule, blocks),
+        source=TimeBlockEvent.Source.MAINTENANCE,
     )
 
 
@@ -45,7 +46,9 @@ def _upsert_schedule(user: User, spec: dict) -> Schedule:
             context.schedule.status = spec.get("status", Schedule.Status.DRAFT)
             context.schedule.save(update_fields=["status"])
 
-        return execute_schedule_maintenance(user.pk, schedule.pk, replace).schedule
+        return execute_schedule_maintenance(
+            user.pk, schedule.pk, replace, source=TimeBlockEvent.Source.MAINTENANCE
+        ).schedule
 
     return run_user_maintenance(user.pk, seed)
 
@@ -61,7 +64,9 @@ def _clear_schedules(user: User, dates) -> int:
                 context.schedule.save(update_fields=["status"])
                 DailyReview.objects.filter(schedule=context.schedule).delete()
 
-            execute_schedule_maintenance(user.pk, schedule.pk, reset)
+            execute_schedule_maintenance(
+                user.pk, schedule.pk, reset, source=TimeBlockEvent.Source.MAINTENANCE
+            )
         return len(schedules)
 
     return run_user_maintenance(user.pk, clear)

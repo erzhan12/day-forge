@@ -353,6 +353,7 @@ def plan_commands(
                     item.action_index,
                     order,
                     item.origin,
+                    item.restore_id,
                 )
                 next_temp_id -= 1
             elif isinstance(item, UpdateCommand):
@@ -459,6 +460,7 @@ def plan_commands(
                     block.is_completed,
                     block.sort_order,
                     block.origin,
+                    block.restore_id,
                 )
                 for block in candidates
             ),

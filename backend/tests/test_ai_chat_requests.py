@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from django.test import Client
 from django.utils import timezone
-from schedules.models import Schedule, TimeBlock
+from schedules.models import Schedule, TimeBlock, TimeBlockEvent
 from schedules.mutations import ScheduleChanged
 
 from tests.test_schedule_mutations_sqlite import copied_database, run_on_copy  # noqa: F401
@@ -84,6 +84,8 @@ class TestChatRequestHTTP:
         assert len(chat_provider) == 1
         assert schedule.time_blocks.count() == 1
         assert AIInteraction.objects.count() == 1
+        event = TimeBlockEvent.objects.get()
+        assert (event.kind, event.source, event.revision) == ("created", "ai_chat", 1)
         assert cache.get(f"ai_chat_rl:{user.id}") == 1
         assert recovered.json()["request_completed"] is True
         assert recovered.json()["request_id"] == payload["request_id"]
@@ -272,6 +274,7 @@ class TestChatRequestHTTP:
             with pytest.raises(RuntimeError, match="receipt commit"):
                 post(auth_client, payload)
         assert not TimeBlock.objects.exists()
+        assert not TimeBlockEvent.objects.exists()
         assert Schedule.objects.get().revision == 0
         row = ChatRequest.objects.get()
         assert row.completed_at is None
