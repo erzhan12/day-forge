@@ -247,7 +247,9 @@ def test_a_status_only_writer_cannot_change_blocks(user, day):
             schedule=ctx.schedule, title="A", start_time="09:00", end_time="10:00"
         )
 
-    with pytest.raises(ValueError, match="source"):
+    with pytest.raises(ValueError, match="Unknown source"):
+        execute_schedule_maintenance(user.pk, day.pk, lambda ctx: None, source="manaul")
+    with pytest.raises(ValueError, match="name its source"):
         execute_schedule_maintenance(user.pk, day.pk, write, source=None)
     assert not TimeBlock.objects.exists()
 
@@ -273,8 +275,20 @@ def test_replay_gives_the_current_blocks(auth_client, user, day):
     a = add(auth_client, 0, "A", 9)
     add(auth_client, 1, "Import", 11, url="blocks/from-event/")
     c = add(auth_client, 2, "C", 13)
-    moved = patch(auth_client, a["id"], 3, start_time="09:10", title="A2")
-    removed = delete(auth_client, c["id"], 4)
+    reordered = call(
+        auth_client,
+        "post",
+        "/api/blocks/reorder/",
+        expected_revision=3,
+        updates=[
+            {"id": a["id"], "start_time": "13:00", "end_time": "13:30", "sort_order": 0},
+            {"id": c["id"], "start_time": "09:00", "end_time": "09:30", "sort_order": 0},
+        ],
+    ).json()
+    c = restore(auth_client, reordered["revision"], c["blocks"])
+    c["id"] = next(block["id"] for block in c["blocks"] if block["title"] == "C")
+    moved = patch(auth_client, a["id"], 5, start_time="09:10", title="A2")
+    removed = delete(auth_client, c["id"], 6)
     undone = restore(auth_client, removed["revision"], moved["blocks"])
     undone = restore(auth_client, undone["revision"], c["blocks"])
     # A restore that names no proof is a new block with an unknown origin.
@@ -283,6 +297,7 @@ def test_replay_gives_the_current_blocks(auth_client, user, day):
         undone["revision"],
         [{"title": "Raw", "start_time": "07:00", "end_time": "08:00"}],
     )
+    assert replay() == current()
     delete_category(user, next(x for x in ordered_categories(user) if x.slug == "personal"))
     assert replay() == current()
 
@@ -367,6 +382,77 @@ def test_swapped_times_are_restored_to_the_right_blocks(auth_client, two):
     assert identity() == before
 
 
+def test_undo_of_swapping_two_look_alike_blocks(auth_client, day):
+    """Equal values are not enough: the blocks have traded places."""
+    first = add(auth_client, 0, "Momentum", 9)
+    page = add(auth_client, 1, "Momentum", 11)
+    second = page["id"]
+    link_block(day, TimeBlock.objects.get(pk=first["id"]), "todoist", "item-1")
+    page = auth_client.get(f"/schedule/{DAY}/", headers={"X-Inertia": "true"}).json()["props"]
+    TimeBlock.objects.filter(pk=first["id"]).update(created_at=LONG_AGO)
+    before = identity()
+    swapped = call(
+        auth_client,
+        "post",
+        "/api/blocks/reorder/",
+        expected_revision=2,
+        updates=[
+            {"id": first["id"], "start_time": "11:00", "end_time": "11:30", "sort_order": 0},
+            {"id": second, "start_time": "09:00", "end_time": "09:30", "sort_order": 0},
+        ],
+    ).json()
+    undone = restore(auth_client, swapped["revision"], page["blocks"])
+    assert undone["revision"] == swapped["revision"] + 1
+    assert undone["blocks"] == page["blocks"]
+    assert undone["task_links"] == page["task_links"]
+    assert identity() == before
+    assert replay() == current()
+
+
+@pytest.mark.parametrize("times", [("09:00", "09:30"), ("10:00", "10:30")])
+def test_undo_restores_the_sort_order(auth_client, two, times):
+    first, _, page = two
+    moved = call(
+        auth_client,
+        "post",
+        "/api/blocks/reorder/",
+        expected_revision=2,
+        updates=[{"id": first, "start_time": times[0], "end_time": times[1], "sort_order": 7}],
+    ).json()
+    assert TimeBlock.objects.get(pk=first).sort_order == 7
+    undone = restore(auth_client, moved["revision"], page["blocks"])
+    assert undone["revision"] == moved["revision"] + 1
+    assert TimeBlock.objects.get(pk=first).sort_order == 0
+
+
+def test_a_mixed_restore_keeps_returns_and_adds(auth_client, two):
+    first, second, page = two
+    before = identity()
+    deleted = delete(auth_client, first, 2)
+    raw = {"title": "Raw", "start_time": "07:00", "end_time": "08:00"}
+    undone = restore(auth_client, deleted["revision"], [*page["blocks"], raw])
+    added = next(block["id"] for block in undone["blocks"] if block["title"] == "Raw")
+    assert added not in before
+    assert {pk: at for pk, at in identity().items() if pk != added} == before
+    assert (4, added, "created", "undo") in rows()
+    assert replay() == current()
+
+
+def test_the_creation_time_comes_from_the_latest_deletion_of_this_day(auth_client, user, two):
+    """An ID can have had other owners before SQLite reset its counter."""
+    first, _, page = two
+    other = Schedule.objects.create(user=user, date="2027-01-16")
+    old = history.block_values(TimeBlock.objects.get(pk=first))
+    old["created_at"] = "2020-01-01T00:00:00+00:00"
+    common = {"block_id": first, "kind": "deleted", "source": "manual", "before": old}
+    common |= {"at": timezone.now(), "time_zone": "UTC"}
+    TimeBlockEvent.objects.create(schedule_id=page["schedule"]["id"], revision=0, **common)
+    deleted = delete(auth_client, first, 2)
+    TimeBlockEvent.objects.create(schedule=other, revision=9, **common)
+    restore(auth_client, deleted["revision"], page["blocks"])
+    assert TimeBlock.objects.get(pk=first).created_at == LONG_AGO
+
+
 def test_a_block_without_a_deleted_event_gets_the_current_time(auth_client, two):
     """An older image deletes blocks without recording it."""
     first, _, page = two
@@ -378,7 +464,7 @@ def test_a_block_without_a_deleted_event_gets_the_current_time(auth_client, two)
 
 def test_a_taken_id_never_overwrites_another_day(auth_client, user, two):
     first, _, page = two
-    TimeBlock.objects.filter(pk=first).delete()
+    deleted = delete(auth_client, first, 2)
     other = Schedule.objects.create(user=user, date="2027-01-16")
     TimeBlock.objects.create(
         pk=first,
@@ -387,9 +473,10 @@ def test_a_taken_id_never_overwrites_another_day(auth_client, user, two):
         start_time=datetime.time(9, 0),
         end_time=datetime.time(10, 0),
     )
-    undone = restore(auth_client, 2, page["blocks"])
+    undone = restore(auth_client, deleted["revision"], page["blocks"])
     assert [block["title"] for block in undone["blocks"]] == ["First", "Second"]
     assert undone["blocks"][0]["id"] != first
+    assert TimeBlock.objects.get(title="First").created_at == LONG_AGO
     kept = TimeBlock.objects.get(pk=first)
     assert (kept.schedule_id, kept.title) == (other.pk, "Other day")
 

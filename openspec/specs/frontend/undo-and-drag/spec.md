@@ -184,7 +184,7 @@ Tests: frontend/tests/useDrag.test.ts::resolveConflicts::returns null when casca
 Tests: frontend/tests/useDrag.test.ts::resolveConflicts off-grid neighbours (feature 0026)::rounds a displaced off-grid neighbour's duration up to the grid
 
 ### Requirement: Drag drop validation
-On drop the client SHALL send nothing when the date or drag context changed, the schedule became disabled, or any other block's ID set, start, end or sort_order differs from the drag-start snapshot.
+On drop the client SHALL send nothing when the date or drag context changed, the schedule became disabled, or the ID set or any block's start, end or sort_order differs from the drag-start snapshot.
 Enforced: frontend/src/composables/useDrag.ts::blocksExternallyMutated, frontend/src/composables/useDrag.ts::useDrag
 
 #### Scenario: Neighbour changed
@@ -198,6 +198,12 @@ Tests: frontend/tests/useDrag.test.ts::useDrag.endDrag (undo snapshot)::aborts d
 - **THEN** the drop is cancelled
 
 Tests: frontend/tests/useDrag.test.ts::useDrag.endDrag (undo snapshot)::cancels drop when the active date changed during the gesture, frontend/tests/useDrag.test.ts::useDrag.endDrag (undo snapshot)::cancels drop if the schedule became disabled while the gesture was held
+
+#### Scenario: Dragged block changed
+- **WHEN** the dragged block itself changed during the drag, for example through Undo
+- **THEN** the drop is aborted
+
+Tests: frontend/tests/useDrag.test.ts::blocksExternallyMutated::returns true when the dragged block itself changed
 
 ### Requirement: Drag commit
 A valid drop SHALL POST a reorder containing only blocks whose time or order changed, send nothing when none changed, and record a silent Undo entry from the controller's accepted snapshot.

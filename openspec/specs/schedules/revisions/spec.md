@@ -373,6 +373,12 @@ Tests: backend/tests/test_block_history.py::test_a_taken_id_never_overwrites_ano
 
 Tests: backend/tests/test_block_history.py::test_a_restore_without_proof_is_a_new_block
 
+#### Scenario: Look-alike blocks traded places
+- **WHEN** two blocks with equal values swap their times and the swap is undone
+- **THEN** the restore is not a no-op: each block and its task link return to their own slot
+
+Tests: backend/tests/test_block_history.py::test_undo_of_swapping_two_look_alike_blocks
+
 ### Requirement: Block change history
 The system SHALL record each accepted block change as an event with the day's revision, kind, source, time, the user's time zone and the values before and after, in the write's own transaction. A change of sort order alone is not recorded. A writer that changes blocks without naming a source MUST fail.
 Enforced: backend/schedules/mutations.py::_execute, backend/schedules/history.py::record_events

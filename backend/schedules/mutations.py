@@ -18,7 +18,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from schedules.history import capture, record_events
-from schedules.models import Schedule
+from schedules.models import Schedule, TimeBlockEvent
 from schedules.serialization import serialize_schedule_snapshot
 
 MAX_REVISION = 2**63 - 1
@@ -128,6 +128,9 @@ def _block_state(blocks):
 def _execute(
     user_id, schedule_id, expected_revision, mutate, *, source, maintenance, precondition, date=None
 ):
+    if source is not None and source not in TimeBlockEvent.Source.values:
+        raise ValueError(f"Unknown source of block changes: {source!r}.")
+
     def operation():
         with user_write_lock(user_id):
             query = Schedule.objects.select_for_update().filter(user_id=user_id)

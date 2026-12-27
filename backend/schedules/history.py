@@ -81,7 +81,8 @@ def deleted_created_at(schedule, block_ids: Iterable[int]) -> dict[int, datetime
     events = TimeBlockEvent.objects.filter(
         schedule=schedule, block_id__in=block_ids, kind=TimeBlockEvent.Kind.DELETED
     ).order_by("id")
+    # Oldest first, so the latest deletion of a block wins.
     return {
-        event.block_id: datetime.datetime.fromisoformat(event.before["created_at"])
-        for event in events
+        block_id: datetime.datetime.fromisoformat(before["created_at"])
+        for block_id, before in events.values_list("block_id", "before")
     }

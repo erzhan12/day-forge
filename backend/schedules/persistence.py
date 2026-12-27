@@ -39,7 +39,7 @@ def _persist_restore(schedule, locked_blocks: list[TimeBlock], creates) -> list[
     missing = {entry.restore_id for entry in creates if entry.restore_id is not None} - kept
     # An ID can belong to a block of another day after SQLite reset its counter.
     taken = set(TimeBlock.objects.filter(pk__in=missing).values_list("pk", flat=True))
-    created_at = deleted_created_at(schedule, missing - taken)
+    created_at = deleted_created_at(schedule, missing)
 
     restored = []
     for entry in creates:
@@ -64,9 +64,9 @@ def _persist_restore(schedule, locked_blocks: list[TimeBlock], creates) -> list[
             block = TimeBlock(pk=block_id, schedule=schedule, **values)
             # Never a plain save: with a taken ID it would overwrite that row.
             block.save(force_insert=True)
-            if block_id in created_at:
+            if entry.restore_id in created_at:
                 # ``auto_now_add`` replaces any value given to the insert.
-                block.created_at = created_at[block_id]
+                block.created_at = created_at[entry.restore_id]
                 block.save(update_fields=["created_at"])
         restored.append(block)
     return restored

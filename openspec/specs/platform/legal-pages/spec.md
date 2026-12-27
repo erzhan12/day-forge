@@ -130,7 +130,7 @@ Enforced: backend/templates/legal/privacy.html::habit-reward
 Tests: backend/tests/test_legal_pages.py::TestPrivacyDisclosures::test_states_what_habit_reward_receives_and_when
 
 ### Requirement: Change history disclosure
-The privacy page MUST say that block changes are recorded, and that titles and times of deleted and edited blocks stay in that history until the account is deleted.
+The privacy page MUST say that block changes are recorded, and that the recorded details of deleted and edited blocks stay in that history until the account is deleted.
 Enforced: backend/templates/legal/privacy.html::change history
 
 #### Scenario: Deleted blocks
