@@ -1,14 +1,15 @@
-"""Stateless MCP proxy in front of the Day Forge export API (daily report, WHOOP day)."""
+"""Stateless MCP proxy in front of the Day Forge export API (daily, planning, WHOOP)."""
 
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -94,6 +95,30 @@ async def get_daily_report(
     _validate_date(date)
     params = {"format": "json"} if format == "json" else None
     return await _forward(ctx, f"/api/export/daily/{date}/", params, STATUS_ERRORS)
+
+
+@server.tool()
+async def get_planning_report(
+    ctx: Context,
+    date: str = "today",
+    days: Annotated[int, Field(ge=1, le=90)] = 1,
+    format: Literal["markdown", "json"] = "markdown",
+) -> str:
+    """Get how the user's days were planned, from the change history of blocks.
+
+    Which blocks were planned ahead, added on the go or entered afterwards, and
+    how the plan changed: moved, postponed, corrected, resized, deleted.
+    date: "today" or a YYYY-MM-DD date, the last day of the period.
+    days: 1 to 90. One day lists every block; a longer period gives totals per day.
+    format: "markdown" or "json". Requires the same
+    ``Authorization: Bearer <export token>`` header as get_daily_report;
+    the token is forwarded unchanged and never stored.
+    """
+    _validate_date(date)
+    params = {"days": str(days)}
+    if format == "json":
+        params["format"] = "json"
+    return await _forward(ctx, f"/api/export/planning/{date}/", params, STATUS_ERRORS)
 
 
 @server.tool()

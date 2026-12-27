@@ -2,8 +2,9 @@
 
 A personal export token (feature 0088) authenticates reads on exactly the
 routes named in ``BEARER_ROUTE_NAMES``, through this module's explicit
-per-view check: the daily schedule export and, since feature 0107, the WHOOP
-morning summary (health data). It is never wired into
+per-view check: the daily schedule export, since feature 0107 the WHOOP morning
+summary (health data), and since feature 0140 the planning report, which also
+holds the titles of deleted blocks. It is never wired into
 ``AUTHENTICATION_BACKENDS`` or middleware, so it can never authenticate any
 other route, call Django ``login()``, or establish a session.
 """
@@ -18,7 +19,7 @@ _BEARER_PREFIX = "Bearer "
 # set widens what a leaked export token can read: review it as a security
 # change. ``tests/test_daily_export_api.py`` builds its Bearer matrix
 # exclusions from this constant.
-BEARER_ROUTE_NAMES = frozenset({"daily_export", "whoop_export"})
+BEARER_ROUTE_NAMES = frozenset({"daily_export", "planning_export", "whoop_export"})
 
 
 def _unauthorized() -> JsonResponse:

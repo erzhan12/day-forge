@@ -101,6 +101,16 @@ def resolve_time_zone(value: object) -> datetime.tzinfo:
         return datetime.UTC
 
 
+def parse_hhmm(raw: object) -> datetime.time | None:
+    """A strict two-digit ``HH:MM`` time, or ``None``."""
+    if not isinstance(raw, str) or not _HHMM_RE.fullmatch(raw):
+        return None
+    try:
+        return datetime.datetime.strptime(raw, "%H:%M").time()
+    except ValueError:
+        return None
+
+
 def validate_window(day_start_str, day_end_str) -> tuple[ScheduleWindow | None, dict | None]:
     """Parse and validate a coupled ``HH:MM`` day-window pair."""
     errors: dict[str, str] = {}
@@ -132,7 +142,7 @@ def validate_window(day_start_str, day_end_str) -> tuple[ScheduleWindow | None, 
     return ScheduleWindow(parsed["day_start"], parsed["day_end"]), None
 
 
-def get_schedule_settings(user) -> ScheduleSettings:
+def get_schedule_settings_row(user) -> UserScheduleSettings:
     """Read policy cheaply; serialize first-use creation with other policy writes."""
     settings = UserScheduleSettings.objects.filter(user=user).first()
     if settings is None:
@@ -148,6 +158,11 @@ def get_schedule_settings(user) -> ScheduleSettings:
             return row
 
         settings = run_user_maintenance(user.pk, create_settings)
+    return settings
+
+
+def get_schedule_settings(user) -> ScheduleSettings:
+    settings = get_schedule_settings_row(user)
     return ScheduleSettings(
         ScheduleWindow(settings.day_start, settings.day_end), settings.time_zone
     )

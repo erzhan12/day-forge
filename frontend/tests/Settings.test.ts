@@ -110,6 +110,7 @@ function mountSettings(
       travel_rules: [],
       categories,
       schedule_window: { start: "06:00", end: "23:00", time_zone: "Asia/Almaty" },
+      planning_settings: { lead_minutes: 120, morning_time: "09:00" },
       ...extraProps,
     },
     global: {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue"
 import { Link, router } from "@inertiajs/vue3"
-import type { Rule, ScheduleSettingsWire, Template, TravelRule, UserCategory } from "../types"
+import type { PlanningSettings, Rule, ScheduleSettingsWire, Template, TravelRule, UserCategory } from "../types"
 import TimeZoneMismatchPrompt from "../components/TimeZoneMismatchPrompt.vue"
 import SettingsCategoriesPanel from "../components/settings/SettingsCategoriesPanel.vue"
 import SettingsAiAssistantPanel from "../components/settings/SettingsAiAssistantPanel.vue"
@@ -36,6 +36,7 @@ const props = defineProps<{
   travel_rules: TravelRule[]
   categories: UserCategory[]
   schedule_window: ScheduleSettingsWire
+  planning_settings: PlanningSettings
   // Shared on every Inertia response by InertiaIdentityMiddleware; not
   // declared by every page, only those that need it (see `.claude/rules/frontend-undo.md`).
   auth_user_id?: number | null
@@ -280,7 +281,7 @@ async function handleHabiticaDisconnect(): Promise<void> {
             data-settings-topic="schedule"
             :hidden="activeTopic !== 'schedule'"
             :inert="activeTopic === 'schedule' ? undefined : true"
-          ><SettingsSchedulePanel :window="schedule_window" /></div>
+          ><SettingsSchedulePanel :window="schedule_window" :planning="planning_settings" /></div>
           <div
             v-show="activeTopic === 'ai-assistant'"
             data-settings-topic="ai-assistant"

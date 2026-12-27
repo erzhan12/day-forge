@@ -1,7 +1,8 @@
-"""``GET /api/export/daily/<date>/`` — personal daily Markdown/JSON export (feature 0088).
+"""Personal exports: ``/api/export/daily/<date>/`` (feature 0088) and
+``/api/export/planning/<date>/`` (feature 0140).
 
-Authenticates via ``export_auth.resolve_export_owner`` (Bearer export token
-or an active session — see that module for precedence). Loads the day
+Both authenticate via ``export_auth.resolve_export_owner`` (Bearer export token
+or an active session — see that module for precedence). The daily export loads the day
 through the shared read-only ``reads.read_schedule_day`` snapshot; an absent
 day returns a ``200`` empty report with ``0/0`` counts without creating a
 schedule. Every response — including errors — is ``private, no-store``.
@@ -15,10 +16,13 @@ from django.views.decorators.http import require_http_methods
 
 from schedules.daily_export import format_daily_export
 from schedules.export_auth import resolve_export_owner
+from schedules.planning_report import build_report, format_report
 from schedules.reads import read_schedule_day
 from schedules.window import user_local_date_readonly
 
 _STRICT_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DAYS_RE = re.compile(r"[0-9]{1,2}")
+_MAX_DAYS = 90
 _VALID_FORMATS = {"markdown", "json"}
 
 
@@ -97,5 +101,37 @@ def daily_export(request, date: str) -> HttpResponse:
         markdown = format_daily_export(date=iso_date, blocks=blocks, note=note)
         response = HttpResponse(markdown, content_type="text/markdown; charset=utf-8")
 
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@require_http_methods(["GET"])
+def planning_export(request, date: str) -> HttpResponse:
+    """How the days up to ``date`` were planned: ``?days=1..90&format=markdown|json``."""
+    owner, error_response = resolve_export_owner(request)
+    if error_response is not None:
+        return error_response
+    export_format, error_response = _resolve_format(request)
+    if error_response is not None:
+        return error_response
+    raw_days = request.GET.get("days", "1")
+    days = int(raw_days) if _DAYS_RE.fullmatch(raw_days) else 0
+    if not 1 <= days <= _MAX_DAYS:
+        return _error(f"Invalid days. Use a whole number from 1 to {_MAX_DAYS}.", 400)
+    last, error_response = _parse_date(date, owner)
+    if error_response is not None:
+        return error_response
+    try:
+        first = last - datetime.timedelta(days=days - 1)
+    except OverflowError:
+        return _error("The period starts before the first supported date.", 400)
+
+    report = build_report(owner, first, last)
+    if export_format == "json":
+        response = JsonResponse(report)
+    else:
+        response = HttpResponse(
+            format_report(report), content_type="text/markdown; charset=utf-8"
+        )
     response["Cache-Control"] = "private, no-store"
     return response

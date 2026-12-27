@@ -162,6 +162,12 @@ export interface ScheduleSettingsWire extends ScheduleWindow {
   time_zone: string
 }
 
+/** What the planning report counts as planned ahead (feature 0140). */
+export interface PlanningSettings {
+  lead_minutes: number
+  morning_time: string
+}
+
 // Augment Inertia's shared PageProps so every `usePage()` call site can
 // reach `page.props.ui_preferences` without an inline generic.
 //

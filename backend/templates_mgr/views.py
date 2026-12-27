@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.csrf import ensure_csrf_cookie
 from inertia import render as inertia_render
 from schedules.categories import ordered_categories, serialize_category
-from schedules.window import get_schedule_settings
+from schedules.window import get_schedule_settings_row
 
 from templates_mgr.models import Rule, Template
 from templates_mgr.preferences import (
@@ -31,7 +31,7 @@ def settings_view(request):
     # Resolve preferences exactly once per render so the SSR data-theme
     # and the Inertia ``ui_preferences`` prop always agree.
     prefs = get_user_preferences(request.user)
-    schedule_settings = get_schedule_settings(request.user)
+    schedule_settings = get_schedule_settings_row(request.user)
     categories = ordered_categories(request.user)
 
     return inertia_render(
@@ -63,9 +63,13 @@ def settings_view(request):
             "categories": [serialize_category(category) for category in categories],
             "ui_preferences": ui_preferences_payload(prefs),
             "schedule_window": {
-                "start": schedule_settings.window.start_str,
-                "end": schedule_settings.window.end_str,
+                "start": schedule_settings.day_start.strftime("%H:%M"),
+                "end": schedule_settings.day_end.strftime("%H:%M"),
                 "time_zone": schedule_settings.time_zone,
+            },
+            "planning_settings": {
+                "lead_minutes": schedule_settings.planning_lead_minutes,
+                "morning_time": schedule_settings.planning_morning_time.strftime("%H:%M"),
             },
         },
         template_data={"initial_theme": prefs.theme},

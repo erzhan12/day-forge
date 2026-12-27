@@ -219,6 +219,11 @@ class TestPrivacyDisclosures:
         assert "creation time) stay in the change history" in text
         assert "deletes it from the database" not in text
 
+    def test_discloses_what_the_export_token_can_read(self, body):
+        text = " ".join(body.split())
+        assert "whoever holds it can read your schedule, your planning report" in text
+        assert "includes the titles and times of blocks you deleted" in text
+
     def test_cache_window_prose_matches_the_settings_it_describes(self, body):
         # The page tells readers events are cached "five minutes by default".
         # Pinning the prose to the two settings it paraphrases turns the

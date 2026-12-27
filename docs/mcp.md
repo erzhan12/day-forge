@@ -13,9 +13,10 @@ Thin, **stateless** [Model Context Protocol](https://modelcontextprotocol.io/) p
 |---|---|---|
 | `ping` | _(none)_ | `"pong"` — connectivity check |
 | `get_daily_report` | `date` (`"today"` or `YYYY-MM-DD`, default `today`); `format` (`"markdown"` \| `"json"`, default `markdown`) | Report body as text, or a tool error |
+| `get_planning_report` | `date` (as above, the last day of the period); `days` (1 to 90, default 1); `format` (as above) | How the days were planned, from the block change history (feature 0140), or a tool error |
 | `get_whoop_day` | `date` (`"today"` or `YYYY-MM-DD`, default `today`) | WHOOP morning summary as Markdown (feature 0107), or a tool error |
 
-Both data tools require an `Authorization: Bearer <export token>` **request header** on the MCP call and share one forwarding helper (`_forward`); `get_whoop_day` calls `GET /api/export/whoop/<date>/` (see [api.md](api.md#whoop-morning-summary--feature-0107)). The proxy forwards it verbatim and never logs the value (only `auth=present/absent` if logging is added later). Mint a token in Settings → Integrations, or `POST /api/user/export-token/` (session-only) — see [api.md](api.md#daily-export--feature-0088).
+The data tools require an `Authorization: Bearer <export token>` **request header** on the MCP call and share one forwarding helper (`_forward`); `get_planning_report` calls `GET /api/export/planning/<date>/` (see [api.md](api.md#planning-report--feature-0140)) and `get_whoop_day` calls `GET /api/export/whoop/<date>/` (see [api.md](api.md#whoop-morning-summary--feature-0107)). The proxy forwards it verbatim and never logs the value (only `auth=present/absent` if logging is added later). Mint a token in Settings → Integrations, or `POST /api/user/export-token/` (session-only) — see [api.md](api.md#daily-export--feature-0088).
 
 ### Error semantics
 
@@ -61,7 +62,7 @@ Add a custom MCP connector with the same URL and the same `Authorization: Bearer
 
 ## Privacy
 
-Schedule text flows **client → MCP proxy → export API** only. Day Forge never sends the report to an LLM provider; the client's own model sees it because the client asked. The same holds for WHOOP summaries (feature 0107): Day Forge reads them from WHOOP on request, returns them to the connector and stores none of them. Revoke the export token in Settings to cut off every connector at once, including WHOOP reads.
+Schedule text flows **client → MCP proxy → export API** only. Day Forge never sends the report to an LLM provider; the client's own model sees it because the client asked. The same holds for WHOOP summaries (feature 0107): Day Forge reads them from WHOOP on request, returns them to the connector and stores none of them. The planning report includes the titles of blocks that were deleted (feature 0140). Revoke the export token in Settings to cut off every connector at once, including WHOOP reads.
 
 ## Local development
 

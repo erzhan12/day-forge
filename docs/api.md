@@ -677,12 +677,12 @@ Per-user schedule day window and IANA timezone. The timezone is the sole server-
 Returns the current user's window. Creates the default row if none exists.
 
 ```json
-{"day_start": "06:00", "day_end": "23:00", "time_zone": "UTC"}
+{"day_start": "06:00", "day_end": "23:00", "time_zone": "UTC", "planning_lead_minutes": 120, "planning_morning_time": "09:00"}
 ```
 
 ### `PATCH /api/user/schedule-settings/`
 
-Partial update over the coupled window and independent timezone. `day_start` and `day_end` must be supplied together; `time_zone` can be sent alone. An empty body or a lone window bound is invalid. On validation failure the stored row is unchanged.
+Partial update over the coupled window, the timezone and the two planning rules. `day_start` and `day_end` must be supplied together; every other field can be sent alone. An empty body or a lone window bound is invalid. On validation failure the stored row is unchanged.
 
 **Body**
 
@@ -691,6 +691,8 @@ Partial update over the coupled window and independent timezone. `day_start` and
 | `day_start` | string | `HH:MM`, 5-minute aligned. |
 | `day_end` | string | `HH:MM`, 5-minute aligned, later than `day_start` (same calendar day — overnight windows are not supported). |
 | `time_zone` | string | Optional IANA identifier, such as `Asia/Almaty`. Invalid values return the stable error below. |
+| `planning_lead_minutes` | integer | Optional, 0 to 1440. How long before its start a block must be created to count as planned ahead in the [planning report](#planning-report--feature-0140). |
+| `planning_morning_time` | string | Optional `HH:MM`, any minute. A block created before this time of its day, and before its start, also counts as planned ahead. |
 
 **Errors**
 
@@ -699,6 +701,7 @@ Partial update over the coupled window and independent timezone. `day_start` and
 | `400` | `body` | Invalid JSON or non-object body. |
 | `400` | `day_start` / `day_end` | `"{field} is required."`, `"Use HH:MM format."`, `"Must align to 5-minute granularity."`, or (on `day_end`) `"Must be later than day_start; overnight windows are not supported."` |
 | `400` | `time_zone` | `"Must be a valid IANA time zone."` when a present value is invalid. |
+| `400` | `planning_lead_minutes` / `planning_morning_time` | `"Must be a whole number from 0 to 1440."` / `"Use HH:MM format."` |
 | `413` | `body` | Request body exceeds 100 KB. |
 
 Unauthenticated requests return a `302` redirect (per the conventions header), not a JSON `401`.
@@ -840,13 +843,65 @@ Every response — success or error — sends `Cache-Control: private, no-store`
 
 ### `GET` / `POST` / `DELETE /api/user/export-token/`
 
-Session-only management of the same credential — which authorizes exactly `GET /api/export/daily/{date}/` and `GET /api/export/whoop/{date}/` (`export_auth.BEARER_ROUTE_NAMES`), so it can also read WHOOP health summaries. Any `Authorization` header here is rejected with `401`, even with a valid session, so a leaked token alone can never inspect, mint, or revoke itself. One active token per user; the raw value is persisted nowhere — only its SHA-256 digest.
+Session-only management of the same credential — which authorizes exactly `GET /api/export/daily/{date}/`, `GET /api/export/planning/{date}/` and `GET /api/export/whoop/{date}/` (`export_auth.BEARER_ROUTE_NAMES`), so it can also read WHOOP health summaries and the titles of deleted blocks. Any `Authorization` header here is rejected with `401`, even with a valid session, so a leaked token alone can never inspect, mint, or revoke itself. One active token per user; the raw value is persisted nowhere — only its SHA-256 digest.
 
 - `GET` → `{"has_token": bool, "created_at": "<iso>"|null}`. Never the raw token or its digest.
 - `POST` → `201 {"token": "<raw, shown once>", "has_token": true, "created_at": "<iso>"}` on success. `409 {"errors": {...}, "code": "token_exists"}` if one already exists — revoke it first.
 - `DELETE` → `204`, including when no token exists (idempotent).
 
 CSRF, the frontend-release handshake and `X-Schedule-User` identity all apply normally (unlike the export read above). Every response is `Cache-Control: private, no-store`. Anonymous or Bearer-only requests return `401` JSON, never a login redirect.
+
+## Planning report — feature 0140
+
+### `GET /api/export/planning/{date}/?days=N&format=markdown|json`
+
+How the days were planned, computed on each request from the block change history. Authentication, `{date}` and `format` are identical to `GET /api/export/daily/{date}/`. `days` is a whole number from 1 (default) to 90; the period ends on `{date}`. One read snapshot holds settings, blocks and events, and nothing is created or written.
+
+**Groups.** Each block belongs to one, by the moment it was created against the start it was first given, in the zone saved at that moment:
+
+| Group | Created |
+|---|---|
+| `ahead` | `planning_lead_minutes` or more before the start, or before `planning_morning_time` of its day and before the start |
+| `on_the_go` | later than that, but before the start |
+| `afterwards` | at the start or later |
+| `ai_draft` | by an AI draft, which can also start without a click |
+| `unknown` | not recorded: the block is older than the history |
+
+A later move does not change the group, and a deleted block keeps it. `planned_share` is the percentage of `ahead` among `ahead`, `on_the_go` and `afterwards`, or `null` without such blocks. A changed setting also changes the report of past days.
+
+**Changes.** `moved`: a new start, set before the old one. `postponed`: set at or after the old start, to a start still ahead. `corrected`: the same, to a start already past. `resized`: only the end changed. `deleted_before_start` and `deleted_after_start`. `operations` counts actions and `blocks` the distinct blocks they changed, so one drag that pushes five blocks is 1 and 5. Replacing a draft counts as deletions of its blocks. Category deletion is not counted. An action and the Undo that exactly reverses it both disappear from the report.
+
+`history_complete` is `false` when the events do not explain the current blocks: the day has blocks older than the history, or was changed by an older release after a rollback.
+
+`?format=json` for one day:
+
+```json
+{
+  "from": "2027-01-15",
+  "to": "2027-01-15",
+  "settings": {"planning_lead_minutes": 120, "planning_morning_time": "09:00"},
+  "total": {"history_complete": true, "planned_share": 100, "groups": {"ahead": {"blocks": 1, "completed": 0, "deleted": 0}}, "changes": {"moved": {"operations": 1, "blocks": 1}}, "change_operations": 1},
+  "days": [{"date": "2027-01-15"}],
+  "blocks": [
+    {
+      "title": "Deep work", "start_time": "11:00", "end_time": "12:00", "category": "work",
+      "is_completed": false, "deleted": false, "group": "ahead", "source": "manual",
+      "created_at": "2027-01-14T20:00:00+05:00", "planned_start": "10:00", "lead_minutes": 840,
+      "changes": [{"kind": "moved", "at": "2027-01-15T09:30:00+05:00", "source": "manual", "from": "10:00-11:00", "to": "11:00-12:00"}]
+    }
+  ]
+}
+```
+
+The example is shortened: `groups` and `changes` always hold every name, and each entry of `days` has the fields of `total` next to its `date`. `blocks` is present for one day only. In JSON every day of the period is listed; Markdown skips days without blocks. `lead_minutes` is negative for a block created after its start. `source`, `created_at`, `planned_start` and `lead_minutes` are `null` for `unknown` blocks.
+
+Every response sends `Cache-Control: private, no-store`.
+
+| Status | Cause |
+|---|---|
+| 400 | Invalid date, `days` or `format` value. |
+| 401 | Missing/malformed/invalid/revoked Bearer, or no session. |
+| 405 | Method other than GET. |
 
 ## WHOOP morning summary — feature 0107
 
