@@ -40,6 +40,7 @@ class BlockCandidate:
     source_action_index: int | None = None
     sort_order: int = 0
     origin: str = "manual"
+    restore_id: int | None = None
 
     @classmethod
     def from_snapshot(cls, snap: BlockSnapshot) -> BlockCandidate:
@@ -66,6 +67,8 @@ class CreateCommand:
     sort_order: int | None = 0
     action_index: int | None = None
     origin: str = "manual"
+    # Restore only: the block's own ID, taken from a verified proof.
+    restore_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +130,7 @@ class CreateDiffEntry:
     is_completed: bool = False
     sort_order: int | None = None
     origin: str = "manual"
+    restore_id: int | None = None
 
 
 @dataclass(frozen=True)

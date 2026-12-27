@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from schedules.categories import ordered_categories, serialize_category, sink_category
 from schedules.commands import CreateCommand, MutationDiff
-from schedules.models import Category, Schedule, TimeBlock
+from schedules.models import Category, Schedule, TimeBlock, TimeBlockEvent
 from schedules.mutations import (
     MutationRejected,
     ScheduleChanged,
@@ -630,7 +630,13 @@ def _apply_actions_sync(
         return plan_result
 
     try:
-        return execute_schedule_mutation(schedule.user_id, schedule.pk, expected_revision, mutate)
+        return execute_schedule_mutation(
+            schedule.user_id,
+            schedule.pk,
+            expected_revision,
+            mutate,
+            source=TimeBlockEvent.Source.AI_CHAT,
+        )
     except ScheduleChanged as exc:
         raise _Rollback(schedule_changed_response(exc)) from exc
     except MutationRejected as exc:
@@ -715,7 +721,13 @@ def _apply_draft_sync(
         _persist_mutation_diff(locked_schedule, ctx.blocks, plan.diff)
 
     try:
-        return execute_schedule_mutation(schedule.user_id, schedule.pk, expected_revision, mutate)
+        return execute_schedule_mutation(
+            schedule.user_id,
+            schedule.pk,
+            expected_revision,
+            mutate,
+            source=TimeBlockEvent.Source.AI_DRAFT,
+        )
     except ScheduleChanged as exc:
         raise _Rollback(schedule_changed_response(exc)) from exc
     except MutationRejected as exc:

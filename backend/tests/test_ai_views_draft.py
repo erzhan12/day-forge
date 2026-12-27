@@ -20,7 +20,7 @@ from ai.service import (
 from ai.views import AI_PARSE_ERROR_DETAIL
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from schedules.models import Schedule, TimeBlock, UserScheduleSettings
+from schedules.models import Schedule, TimeBlock, TimeBlockEvent, UserScheduleSettings
 from schedules.planning import CommandError
 from templates_mgr.models import Rule, Template
 
@@ -118,6 +118,9 @@ class TestHappyPath:
         schedule = Schedule.objects.get(user=user, date="2026-05-04")
         assert schedule.status == Schedule.Status.DRAFT
         assert TimeBlock.objects.filter(schedule=schedule).count() == 2
+        events = TimeBlockEvent.objects.filter(schedule=schedule)
+        assert set(events.values_list("kind", "source")) == {("created", "ai_draft")}
+        assert events.count() == 2
 
         log = AIInteraction.objects.get(schedule=schedule)
         assert log.kind == AIInteraction.Kind.DRAFT

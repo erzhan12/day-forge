@@ -793,8 +793,8 @@ describe("blocksExternallyMutated", () => {
       category: "work", is_completed: false, sort_order: 10 },
   ]
 
-  it("returns false when only the dragged block may change", () => {
-    expect(blocksExternallyMutated(snapshot, snapshot, 1)).toBe(false)
+  it("returns false when nothing changed", () => {
+    expect(blocksExternallyMutated(snapshot, snapshot)).toBe(false)
   })
 
   it("returns true when a neighbour's times changed", () => {
@@ -802,7 +802,7 @@ describe("blocksExternallyMutated", () => {
       snapshot[0],
       { ...snapshot[1], start_time: "14:00", end_time: "15:00" },
     ]
-    expect(blocksExternallyMutated(snapshot, live, 1)).toBe(true)
+    expect(blocksExternallyMutated(snapshot, live)).toBe(true)
   })
 
   it("returns true when a neighbour's sort_order changed", () => {
@@ -810,15 +810,15 @@ describe("blocksExternallyMutated", () => {
       snapshot[0],
       { ...snapshot[1], sort_order: 99 },
     ]
-    expect(blocksExternallyMutated(snapshot, live, 1)).toBe(true)
+    expect(blocksExternallyMutated(snapshot, live)).toBe(true)
   })
 
-  it("returns false when the dragged block itself changed", () => {
+  it("returns true when the dragged block itself changed", () => {
     const live = [
       { ...snapshot[0], start_time: "11:00", end_time: "12:00" },
       snapshot[1],
     ]
-    expect(blocksExternallyMutated(snapshot, live, 1)).toBe(false)
+    expect(blocksExternallyMutated(snapshot, live)).toBe(true)
   })
 
   it("returns true when a block was added during drag", () => {
@@ -827,7 +827,7 @@ describe("blocksExternallyMutated", () => {
       { id: 3, title: "C", start_time: "11:00", end_time: "12:00",
         category: "work", is_completed: false, sort_order: 20 },
     ]
-    expect(blocksExternallyMutated(snapshot, live, 1)).toBe(true)
+    expect(blocksExternallyMutated(snapshot, live)).toBe(true)
   })
 
   it("returns true when block ids differ (substitution, same count)", () => {
@@ -835,23 +835,23 @@ describe("blocksExternallyMutated", () => {
       snapshot[0],
       { ...snapshot[1], id: 99 },
     ]
-    expect(blocksExternallyMutated(snapshot, live, 1)).toBe(true)
+    expect(blocksExternallyMutated(snapshot, live)).toBe(true)
   })
 
   it("returns true when block ids differ (deletion)", () => {
-    expect(blocksExternallyMutated(snapshot, [snapshot[0]], 1)).toBe(true)
+    expect(blocksExternallyMutated(snapshot, [snapshot[0]])).toBe(true)
   })
 
   it("returns true when dragged block was deleted during drag", () => {
-    expect(blocksExternallyMutated(snapshot, [snapshot[1]], 1)).toBe(true)
+    expect(blocksExternallyMutated(snapshot, [snapshot[1]])).toBe(true)
   })
 
   it("returns false for two empty block lists", () => {
-    expect(blocksExternallyMutated([], [], 1)).toBe(false)
+    expect(blocksExternallyMutated([], [])).toBe(false)
   })
 
   it("returns true when snapshot is empty but current has blocks", () => {
-    expect(blocksExternallyMutated([], [snapshot[0]], 1)).toBe(true)
+    expect(blocksExternallyMutated([], [snapshot[0]])).toBe(true)
   })
 })
 

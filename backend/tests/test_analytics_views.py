@@ -790,7 +790,7 @@ def test_analytics_snapshot_keeps_revision_and_blocks_from_same_capture(
         nonlocal preferences_calls
         preferences_calls += 1
         if preferences_calls == 2:
-            execute_schedule_mutation(user.pk, active_schedule.pk, 0, rename)
+            execute_schedule_mutation(user.pk, active_schedule.pk, 0, rename, source="manual")
         return original_preferences(user)
 
     monkeypatch.setattr(analytics_views, "get_user_preferences", preferences_after_write)

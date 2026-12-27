@@ -91,7 +91,8 @@ def worker(index):
             context.schedule.time_blocks.filter(pk=block.pk).update(title='Edited-' + str(index))
     try:
         result = execute_schedule_mutation(
-            user.pk, schedule.pk if schedule else None, 0, write, date='2026-10-10'
+            user.pk, schedule.pk if schedule else None, 0, write, date='2026-10-10',
+            source="manual",
         )
         return ('ok', result.snapshot)
     except ScheduleChanged:
@@ -148,7 +149,7 @@ def edit():
             return JsonResponse({}, status=400)
         context.schedule.time_blocks.filter(pk=block.pk).update(title='Edited')
     try:
-        execute_schedule_mutation(user.pk, schedule.pk, 0, write)
+        execute_schedule_mutation(user.pk, schedule.pk, 0, write, source="manual")
         return 'edited'
     except (ScheduleChanged, MutationRejected):
         return 'conflict'
@@ -261,7 +262,7 @@ def never_called(context):
 try:
     with connection.execute_wrapper(capture):
         try:
-            execute_schedule_mutation(user.pk, schedule.pk, 0, never_called)
+            execute_schedule_mutation(user.pk, schedule.pk, 0, never_called, source="manual")
         except ScheduleChanged:
             pass
         else:

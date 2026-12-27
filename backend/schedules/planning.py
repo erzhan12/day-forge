@@ -353,6 +353,7 @@ def plan_commands(
                     item.action_index,
                     order,
                     item.origin,
+                    item.restore_id,
                 )
                 next_temp_id -= 1
             elif isinstance(item, UpdateCommand):
@@ -429,21 +430,20 @@ def plan_commands(
 
     candidates = tuple(sorted(after.values(), key=lambda b: (b.start_time, b.sort_order, b.id)))
     if restore:
-        old_values = sorted(
-            (
-                (
-                    b.title, b.start_time, b.end_time, b.category,
-                    b.is_completed, b.sort_order, b.origin,
-                )
-                for b in before.values()
-            ),
-            key=lambda values: (values[1], values[5]),
-        )
+        old_blocks = sorted(before.values(), key=lambda b: (b.start_time, b.sort_order))
+        old_values = [
+            (b.title, b.start_time, b.end_time, b.category, b.is_completed, b.sort_order, b.origin)
+            for b in old_blocks
+        ]
         new_values = [
             (b.title, b.start_time, b.end_time, b.category, b.is_completed, b.sort_order, b.origin)
             for b in candidates
         ]
-        if old_values == new_values:
+        # Two blocks can look alike and still have traded places.
+        if old_values == new_values and all(
+            new.restore_id in (None, old.id)
+            for old, new in zip(old_blocks, candidates, strict=True)
+        ):
             return CommandPlan(MutationDiff(), candidates, restore=True)
         diff = MutationDiff(
             tuple(DeleteDiffEntry(block_id) for block_id in sorted(before)),
@@ -459,6 +459,7 @@ def plan_commands(
                     block.is_completed,
                     block.sort_order,
                     block.origin,
+                    block.restore_id,
                 )
                 for block in candidates
             ),

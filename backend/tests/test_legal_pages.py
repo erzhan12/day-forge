@@ -213,6 +213,12 @@ class TestPrivacyDisclosures:
     def test_covers_deletion(self, body):
         assert "Retention and deletion" in body
 
+    def test_discloses_the_block_change_history(self, body):
+        text = " ".join(body.split())
+        assert "A change history of those blocks" in text
+        assert "creation time) stay in the change history" in text
+        assert "deletes it from the database" not in text
+
     def test_cache_window_prose_matches_the_settings_it_describes(self, body):
         # The page tells readers events are cached "five minutes by default".
         # Pinning the prose to the two settings it paraphrases turns the

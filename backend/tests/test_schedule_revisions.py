@@ -171,7 +171,7 @@ def test_response_snapshot_is_from_its_own_commit(revision_case, monkeypatch):
             ctx.blocks[0].title = "Later writer"
             ctx.blocks[0].save(update_fields=["title"])
 
-        execute_schedule_maintenance(schedule.user_id, schedule.pk, next_write)
+        execute_schedule_maintenance(schedule.user_id, schedule.pk, next_write, source="manual")
         return result
 
     monkeypatch.setattr(api, "execute_schedule_mutation", followed_by_another_write)

@@ -256,9 +256,9 @@ class BlockTaskLink(models.Model):
     """One external task item placed on one day as a block (feature 0130).
 
     A link is live only while ``block`` names a current block of its schedule.
-    Deleting the block clears it; adding the item again reuses the row. Undo
-    gives every block a new ID, so a signed restore proof carries this row's
-    primary key (``schedules.provenance``) and restore attaches it again.
+    Deleting the block clears it; adding the item again reuses the row. A signed
+    restore proof carries this row's primary key (``schedules.provenance``), and
+    Undo attaches it again.
 
     ``db_constraint=False``: ``SET_NULL`` is done by Django, so an older image
     after a rollback would fail on the foreign key when it deletes a linked
@@ -307,6 +307,59 @@ class BlockTaskLink(models.Model):
 
     def __str__(self):
         return f"{self.provider}:{self.external_id} on schedule {self.schedule_id}"
+
+
+class TimeBlockEvent(models.Model):
+    """One recorded change of one block (feature 0140). Rows are never edited.
+
+    ``schedules.history`` writes them inside the schedule mutation executor. The
+    events of one operation share the day's ``revision``. ``block_id`` is a plain
+    number, so the history outlives the block.
+
+    ``schedule`` keeps its database constraint on purpose: an older image does
+    not know this table, so its delete of an account fails instead of leaving
+    block titles behind.
+    """
+
+    class Kind(models.TextChoices):
+        CREATED = "created", "Created"
+        UPDATED = "updated", "Updated"
+        DELETED = "deleted", "Deleted"
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        CALENDAR = "calendar", "Calendar import"
+        AI_CHAT = "ai_chat", "AI chat"
+        AI_DRAFT = "ai_draft", "AI draft"
+        UNDO = "undo", "Undo"
+        CATEGORY_DELETE = "category_delete", "Category deletion"
+        MAINTENANCE = "maintenance", "Maintenance"
+
+    schedule = models.ForeignKey(Schedule, related_name="block_events", on_delete=models.CASCADE)
+    block_id = models.BigIntegerField()
+    revision = models.PositiveBigIntegerField()
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    source = models.CharField(max_length=16, choices=Source.choices)
+    # Created: ``after`` has every value. Deleted: ``before`` has every value and
+    # the block's ``created_at``. Updated: both have only the changed values.
+    before = models.JSONField(null=True)
+    after = models.JSONField(null=True)
+    at = models.DateTimeField()
+    # The user's zone at that moment; block times are local wall times.
+    time_zone = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["schedule", "revision", "block_id"], name="unique_block_event"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["schedule", "block_id", "id"], name="block_event_by_block"),
+        ]
+
+    def __str__(self):
+        return f"{self.kind} block {self.block_id} at revision {self.revision}"
 
 
 class PersonalExportToken(models.Model):

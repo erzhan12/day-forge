@@ -226,9 +226,10 @@ export function resolveConflicts(
 }
 
 /**
- * Return true when any block other than the one being dragged changed
- * between drag start and drop. Covers concurrent AI edits, manual
- * mutations, undo, and cross-tab writes while the pointer is down.
+ * Return true when any block changed between drag start and drop. Covers
+ * concurrent AI edits, manual mutations, undo, and cross-tab writes while
+ * the pointer is down. The dragged block counts too: the drop sends its
+ * length from drag start, and Undo keeps block IDs (feature 0140).
  *
  * Only position fields are compared (start_time, end_time, sort_order)
  * because those are the only ones the reorder endpoint touches.
@@ -254,7 +255,6 @@ export function hasOverlappingBlocks(blocks: TimeBlock[]): boolean {
 export function blocksExternallyMutated(
   savedSnapshot: TimeBlock[],
   currentBlocks: TimeBlock[],
-  draggedId: number,
 ): boolean {
   const snapIds = new Set(savedSnapshot.map((b) => b.id))
   const curIds = new Set(currentBlocks.map((b) => b.id))
@@ -265,7 +265,6 @@ export function blocksExternallyMutated(
 
   const currentById = new Map(currentBlocks.map((b) => [b.id, b]))
   for (const b of savedSnapshot) {
-    if (b.id === draggedId) continue
     const live = currentById.get(b.id)
     if (!live) return true
     if (
@@ -591,7 +590,6 @@ export function useDrag(
     // Undo uses the controller's snapshot taken at mutation acceptance.
     const savedSnapshot = snapshot
     const savedScheduleDate = snapshotDate
-    const draggedId = originalBlock.id
     const title = originalBlock.title
     const targetTime = previewStartTime.value
 
@@ -600,7 +598,7 @@ export function useDrag(
     // would clobber those changes. Silent abort matches cancelDrag();
     // user feedback deferred — see tasks/todo.md § "Drag / Undo".
     if (readDate(date) !== savedScheduleDate || isDisabled?.() ||
-        blocksExternallyMutated(savedSnapshot, getCurrentBlocks(), draggedId)) {
+        blocksExternallyMutated(savedSnapshot, getCurrentBlocks())) {
       resetState()
       return
     }

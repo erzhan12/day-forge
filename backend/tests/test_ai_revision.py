@@ -193,7 +193,7 @@ def test_draft_rejects_concurrent_create_with_expected_revision(user, revision_c
 
     async def run(*args):
         await sync_to_async(execute_schedule_mutation, thread_sensitive=True)(
-            user.pk, schedule.pk, 0, create
+            user.pk, schedule.pk, 0, create, source="manual"
         )
         return result(True)
 
@@ -221,7 +221,7 @@ def test_ai_response_snapshot_precedes_later_audit_boundary_write(
 
     async def mark_success(*args):
         await sync_to_async(execute_schedule_mutation, thread_sensitive=True)(
-            user.pk, schedule.pk, 1, rename
+            user.pk, schedule.pk, 1, rename, source="manual"
         )
 
     monkeypatch.setattr("ai.views.run_draft" if draft else "ai.views.run_chat", run)

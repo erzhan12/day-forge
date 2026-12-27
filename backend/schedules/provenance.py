@@ -17,7 +17,7 @@ class RestoredIdentity(NamedTuple):
 def restore_proof(block: TimeBlock, link_id: int | None = None) -> str:
     # Sign only stable identity and title. Changes to time/category/completion
     # must not discard the import classification during Undo. A linked block
-    # also signs its BlockTaskLink key, because Undo replays old block IDs.
+    # also signs its BlockTaskLink key, because deleting a block clears it.
     payload = [block.schedule_id, block.id, block.title, block.origin]
     if link_id is not None:
         payload.append(link_id)
