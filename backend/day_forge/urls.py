@@ -115,8 +115,8 @@ urlpatterns = [
         schedules_export_api.planning_export,
         name="planning_export",
     ),
-    # WHOOP morning summary (feature 0107): the second and last route the
-    # personal export token may read (export_auth.BEARER_ROUTE_NAMES).
+    # WHOOP morning summary (feature 0107). The personal export token may read
+    # exactly the routes in export_auth.BEARER_ROUTE_NAMES.
     path(
         "api/export/whoop/<str:date>/",
         whoop_views.whoop_export,

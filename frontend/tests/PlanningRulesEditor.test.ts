@@ -57,13 +57,13 @@ describe("PlanningRulesEditor", () => {
     expect(wrapper.get('[role="alert"]').text()).toBe("Use HH:MM format.")
   })
 
-  it("shows a server error and returns to the saved values", async () => {
+  it("shows a server error and keeps what was typed", async () => {
     mocks.requestJson.mockResolvedValueOnce({ ok: false, errors: { detail: "Try again." } })
     const { wrapper, lead, save } = mountEditor()
     await lead.setValue("45")
     await save()
     expect(wrapper.get('[role="alert"]').text()).toBe("Try again.")
-    expect(lead.element.value).toBe("120")
+    expect(lead.element.value).toBe("45")
     expect(mocks.reload).not.toHaveBeenCalled()
   })
 

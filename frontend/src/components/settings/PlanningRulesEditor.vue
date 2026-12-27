@@ -14,12 +14,10 @@ const saving = ref(false)
 const saved = ref(false)
 const errors = ref<string[]>([])
 
-function reset(): void {
-  lead.value = props.planning.lead_minutes
-  morning.value = props.planning.morning_time
-}
-
-watch(() => props.planning, reset, { deep: true })
+watch(() => props.planning, (value) => {
+  lead.value = value.lead_minutes
+  morning.value = value.morning_time
+}, { deep: true })
 
 function validate(): boolean {
   const next: string[] = []
@@ -43,7 +41,6 @@ async function save(): Promise<void> {
   saving.value = false
   if (!result.ok) {
     errors.value = Object.values(result.errors ?? { detail: "Unable to save planning rules." }).flat()
-    reset()
     return
   }
   saved.value = true
