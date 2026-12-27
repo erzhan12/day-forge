@@ -410,11 +410,14 @@ def test_matrix_covers_every_other_api_route_in_the_urlconf():
         "whoop_connect", "whoop_callback",
     } <= names
     assert "daily_export" not in names
+    assert "planning_export" not in names
     assert "whoop_export" not in names
 
 
-def test_bearer_allowlist_is_exactly_the_two_export_routes():
-    assert export_auth.BEARER_ROUTE_NAMES == frozenset({"daily_export", "whoop_export"})
+def test_bearer_allowlist_is_exactly_the_three_export_routes():
+    assert export_auth.BEARER_ROUTE_NAMES == frozenset(
+        {"daily_export", "planning_export", "whoop_export"}
+    )
     resolver = get_resolver()
     named = {getattr(pattern, "name", None) for pattern in resolver.url_patterns}
     assert export_auth.BEARER_ROUTE_NAMES <= named

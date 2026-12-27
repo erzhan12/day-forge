@@ -303,6 +303,9 @@ IDs, so the history has a gap for that time. It also cannot delete an account
 that has block events: the delete fails on the foreign key and rolls back.
 Delete the account after returning to the newer image.
 
+Keep migration `schedules.0016` too. Its two planning columns have database
+defaults, so an older image can still create settings rows.
+
 ### Rolling back across the durable-chat boundary (PR #252)
 
 Keep `ai_chatrequest` and migration `ai.0007_chatrequest` when rolling back the

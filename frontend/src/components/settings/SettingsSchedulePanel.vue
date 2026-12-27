@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { ScheduleSettingsWire } from "../../types"
+import type { PlanningSettings, ScheduleSettingsWire } from "../../types"
 import DayWindowEditor from "../DayWindowEditor.vue"
 import DefaultBlockGapEditor from "./DefaultBlockGapEditor.vue"
+import PlanningRulesEditor from "./PlanningRulesEditor.vue"
 
-defineProps<{ window: ScheduleSettingsWire }>()
+defineProps<{ window: ScheduleSettingsWire; planning: PlanningSettings }>()
 </script>
 
 <template>
@@ -11,6 +12,7 @@ defineProps<{ window: ScheduleSettingsWire }>()
     <h2 id="settings-topic-schedule" class="settings-topic-heading" tabindex="-1">Schedule</h2>
     <DayWindowEditor :window="window" />
     <DefaultBlockGapEditor />
+    <PlanningRulesEditor :planning="planning" />
   </section>
 </template>
 

@@ -44,7 +44,7 @@ Development rules live in `.claude/rules/`. Codex does not load them by path, so
 | `deployment/`, `.github/`, Docker, Caddy, static assets | `.claude/rules/repo-deploy.md` |
 | Schedule mutations, revisions, window validation | `.claude/rules/schedule-writes.md` |
 | Analytics, review snapshots, notes, streak | `.claude/rules/analytics.md` |
-| Daily export and the personal export token | `.claude/rules/export.md` |
+| Daily export, planning report and the personal export token | `.claude/rules/export.md` |
 | `backend/ai/`, chat, draft, pending intent, replay guard | `.claude/rules/ai-safety.md` |
 | Page ownership, Undo, Inertia release, theme bootstrap | `.claude/rules/frontend-undo.md` |
 | Calendar, Google, Todoist, Habitica, WHOOP, habit-reward, external rail | `.claude/rules/integrations.md` |

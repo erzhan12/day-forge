@@ -154,7 +154,7 @@ class TestAuthentication:
         assert response.status_code == 404  # the other owner has no WHOOP account
 
     def test_route_is_in_the_bearer_allowlist(self):
-        assert export_auth.BEARER_ROUTE_NAMES == frozenset({"daily_export", "whoop_export"})
+        assert "whoop_export" in export_auth.BEARER_ROUTE_NAMES
 
 
 class TestErrors:

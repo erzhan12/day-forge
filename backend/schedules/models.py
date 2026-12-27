@@ -2,6 +2,7 @@ import datetime
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower, Trim
@@ -119,6 +120,14 @@ class UserScheduleSettings(models.Model):
     day_start = models.TimeField(default=datetime.time(6, 0))
     day_end = models.TimeField(default=datetime.time(23, 0))
     time_zone = models.CharField(max_length=64, default="UTC")
+    # What counts as "planned ahead" in the planning report (feature 0140). The
+    # database defaults let the previous image keep inserting rows.
+    planning_lead_minutes = models.PositiveSmallIntegerField(
+        default=120, db_default=120, validators=[MaxValueValidator(24 * 60)]
+    )
+    planning_morning_time = models.TimeField(
+        default=datetime.time(9, 0), db_default=datetime.time(9, 0)
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

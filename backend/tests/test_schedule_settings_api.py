@@ -25,6 +25,7 @@ import json
 
 import pytest
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import Client
 from django.urls import reverse
 from schedules.models import UserScheduleSettings
@@ -32,6 +33,7 @@ from schedules.models import UserScheduleSettings
 pytestmark = pytest.mark.django_db
 
 URL_NAME = "schedule_settings"
+PLANNING = {"planning_lead_minutes": 120, "planning_morning_time": "09:00"}
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +46,7 @@ def test_get_first_call_returns_default_window(auth_client, user):
     assert not UserScheduleSettings.objects.filter(user=user).exists()
     resp = auth_client.get(reverse(URL_NAME))
     assert resp.status_code == 200
-    assert resp.json() == {"day_start": "06:00", "day_end": "23:00", "time_zone": "UTC"}
+    assert resp.json() == {"day_start": "06:00", "day_end": "23:00", "time_zone": "UTC", **PLANNING}
     assert resp.headers["Cache-Control"] == "private, no-store"
 
 
@@ -54,7 +56,7 @@ def test_get_first_use_busy_conflict_is_controlled_and_private(auth_client, user
     def busy(_user):
         raise ScheduleChanged()
 
-    monkeypatch.setattr("schedules.settings_api.get_schedule_settings", busy)
+    monkeypatch.setattr("schedules.settings_api.get_schedule_settings_row", busy)
     response = auth_client.get(reverse(URL_NAME))
     assert response.status_code == 409
     assert response.json()["code"] == "schedule_changed"
@@ -68,7 +70,7 @@ def test_get_returns_saved_window(auth_client, user):
     )
     resp = auth_client.get(reverse(URL_NAME))
     assert resp.status_code == 200
-    assert resp.json() == {"day_start": "08:00", "day_end": "22:30", "time_zone": "UTC"}
+    assert resp.json() == {"day_start": "08:00", "day_end": "22:30", "time_zone": "UTC", **PLANNING}
     assert resp.headers["Cache-Control"] == "private, no-store"
 
 
@@ -92,7 +94,7 @@ def test_patch_valid_persists_and_echoes_normalized_window(auth_client, user):
         content_type="application/json",
     )
     assert resp.status_code == 200
-    assert resp.json() == {"day_start": "07:00", "day_end": "21:15", "time_zone": "UTC"}
+    assert resp.json() == {"day_start": "07:00", "day_end": "21:15", "time_zone": "UTC", **PLANNING}
     assert resp.headers["Cache-Control"] == "private, no-store"
     # Persisted to the DB.
     row = UserScheduleSettings.objects.get(user=user)
@@ -110,7 +112,7 @@ def test_patch_updates_existing_row(auth_client, user):
         content_type="application/json",
     )
     assert resp.status_code == 200
-    assert resp.json() == {"day_start": "09:00", "day_end": "18:00", "time_zone": "UTC"}
+    assert resp.json() == {"day_start": "09:00", "day_end": "18:00", "time_zone": "UTC", **PLANNING}
     # Exactly one row — the update did not create a duplicate.
     assert UserScheduleSettings.objects.filter(user=user).count() == 1
     row = UserScheduleSettings.objects.get(user=user)
@@ -128,7 +130,12 @@ def test_patch_first_time_with_time_zone_persists_zone_via_defaults(auth_client,
         content_type="application/json",
     )
     assert resp.status_code == 200
-    assert resp.json() == {"day_start": "07:00", "day_end": "21:00", "time_zone": "Asia/Almaty"}
+    assert resp.json() == {
+        "day_start": "07:00",
+        "day_end": "21:00",
+        "time_zone": "Asia/Almaty",
+        **PLANNING,
+    }
     row = UserScheduleSettings.objects.get(user=user)
     assert row.time_zone == "Asia/Almaty"
     assert (row.day_start, row.day_end) == (datetime.time(7, 0), datetime.time(21, 0))
@@ -148,6 +155,7 @@ def test_patch_all_fields_and_timezone_only_are_partial_updates(auth_client, use
         "day_start": "08:00",
         "day_end": "20:00",
         "time_zone": "Asia/Almaty",
+        **PLANNING,
     }
     response = auth_client.patch(
         reverse(URL_NAME),
@@ -361,6 +369,7 @@ def test_get_isolated_per_user(db):
         "day_start": "07:00",
         "day_end": "19:00",
         "time_zone": "UTC",
+        **PLANNING,
     }
 
     client_b = Client()
@@ -369,6 +378,7 @@ def test_get_isolated_per_user(db):
         "day_start": "05:00",
         "day_end": "22:00",
         "time_zone": "UTC",
+        **PLANNING,
     }
 
 
@@ -411,6 +421,7 @@ def test_patch_does_not_leak_across_users(db):
         "day_start": "08:00",
         "day_end": "20:00",
         "time_zone": "UTC",
+        **PLANNING,
     }
 
 
@@ -431,3 +442,63 @@ def test_custom_time_zone_patch_does_not_leak_across_users(db):
     assert response.status_code == 200
     assert UserScheduleSettings.objects.get(user=alice).time_zone == "Asia/Almaty"
     assert UserScheduleSettings.objects.get(user=bob).time_zone == "Europe/Berlin"
+
+
+# ---------------------------------------------------------------------------
+# Planning rules (feature 0140)
+# ---------------------------------------------------------------------------
+
+
+def _patch(client, **body):
+    return client.patch(
+        reverse(URL_NAME), data=json.dumps(body), content_type="application/json"
+    )
+
+
+@pytest.mark.parametrize("row_exists", [True, False])
+def test_patch_planning_rules_alone(auth_client, user, row_exists):
+    if row_exists:
+        UserScheduleSettings.objects.create(user=user, time_zone="Asia/Almaty")
+    response = _patch(auth_client, planning_lead_minutes=0, planning_morning_time="08:07")
+    assert response.status_code == 200
+    assert response.json() == {
+        "day_start": "06:00",
+        "day_end": "23:00",
+        "time_zone": "Asia/Almaty" if row_exists else "UTC",
+        "planning_lead_minutes": 0,
+        "planning_morning_time": "08:07",
+    }
+    assert _patch(auth_client, planning_lead_minutes=1440).json()["planning_morning_time"] == (
+        "08:07"
+    )
+    assert auth_client.get(reverse(URL_NAME)).json()["planning_lead_minutes"] == 1440
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        *[("planning_lead_minutes", value) for value in (-1, 1441, 1.5, True, "60", None)],
+        *[("planning_morning_time", value) for value in ("9:00", "24:00", "09:00:00", 9, None)],
+    ],
+)
+def test_patch_invalid_planning_rule_changes_nothing(auth_client, user, field, value):
+    row = UserScheduleSettings.objects.create(user=user)
+    response = _patch(auth_client, time_zone="Asia/Almaty", **{field: value})
+    assert response.status_code == 400
+    assert list(response.json()["errors"]) == [field]
+    row.refresh_from_db()
+    assert (row.time_zone, row.planning_lead_minutes) == ("UTC", 120)
+
+
+def test_an_older_image_can_still_insert_a_row(user):
+    """It does not know the planning columns, so the database fills them."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO schedules_userschedulesettings"
+            " (user_id, day_start, day_end, time_zone, created_at, updated_at)"
+            " VALUES (%s, '06:00:00', '23:00:00', 'UTC', '2027-01-01', '2027-01-01')",
+            [user.pk],
+        )
+    row = UserScheduleSettings.objects.get(user=user)
+    assert row.planning_lead_minutes == 120
+    assert row.planning_morning_time == datetime.time(9, 0)
