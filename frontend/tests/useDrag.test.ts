@@ -321,6 +321,29 @@ describe("useDrag.endDrag (undo snapshot)", () => {
     expect(pushUndo).not.toHaveBeenCalled()
   })
 
+  it("cancels drop after Undo moved the dragged block under its own ID", async () => {
+    const original = [
+      makeBlock({ id: 1 }),
+      makeBlock({ id: 2, start_time: "10:00", end_time: "11:00", sort_order: 10 }),
+    ]
+    let live = original
+    const reorderBlocks = vi.fn(async () => acceptedMutation(live))
+    const pushUndo = vi.fn()
+    const drag = useDrag("2026-04-16", () => live, reorderBlocks, pushUndo,
+      () => live.map((block) => ({ ...block })))
+    drag.startDrag({ pointerId: 1, clientY: 0 } as PointerEvent, original[0], makeFakeContainer())
+    drag.previewBlocks.value = [
+      { ...original[1] },
+      { ...original[0], start_time: "11:00", end_time: "12:00" },
+    ]
+    // Undo keeps block IDs, so only the dragged block's time differs.
+    live = [{ ...original[0], start_time: "08:00", end_time: "08:30" }, original[1]]
+    await drag.endDrag()
+    expect(drag.isDragging.value).toBe(false)
+    expect(reorderBlocks).not.toHaveBeenCalled()
+    expect(pushUndo).not.toHaveBeenCalled()
+  })
+
   it("pushes pre-drag blocks (not [], not the post-reset snapshot) into the undo action", async () => {
     // Regression test for the snapshot-after-resetState bug:
     //   - resetState() clears the module-scoped `snapshot` to []

@@ -2,10 +2,14 @@
 
 import datetime
 import json
+import uuid
 
 import pytest
+from ai.service import AIChatResult
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 from schedules import history, mutations
 from schedules.categories import delete_category, ordered_categories
@@ -302,6 +306,42 @@ def test_replay_gives_the_current_blocks(auth_client, user, day):
     assert replay() == current()
 
 
+def test_replay_covers_a_chat_turn_that_adds_updates_and_deletes(auth_client, two, monkeypatch):
+    first, second, _ = two
+
+    async def provider(*args):
+        return AIChatResult(
+            raw_response_text="{}",
+            parsed_actions=[
+                {"type": "add", "title": "Walk", "category": "personal",
+                 "start_time": "14:00", "end_time": "14:30"},
+                {"type": "update", "task_id": first, "changes": {"category": "work"}},
+                {"type": "remove", "task_id": second},
+            ],
+            explanation="Done.",
+            ask=None,
+        )
+
+    monkeypatch.setattr("ai.views.run_chat", provider)
+    text = "Add Walk at 14:00 for 30 minutes, set First to work and delete Second"
+    response = call(
+        auth_client,
+        "post",
+        f"/api/ai/schedules/{DAY}/chat/",
+        request_id=str(uuid.uuid4()),
+        expected_revision=2,
+        messages=[{"role": "user", "content": text}],
+    )
+    assert response.status_code == 200, response.content
+    added = TimeBlock.objects.get(title="Walk").pk
+    assert rows()[2:] == [
+        (3, first, "updated", "ai_chat"),
+        (3, second, "deleted", "ai_chat"),
+        (3, added, "created", "ai_chat"),
+    ]
+    assert replay() == current()
+
+
 # --- Undo keeps identity ------------------------------------------------------
 
 
@@ -491,6 +531,44 @@ def test_a_restore_without_proof_is_a_new_block(auth_client, two):
     assert set(TimeBlock.objects.values_list("origin", flat=True)) == {"unknown"}
 
 
+def test_a_restore_without_proof_that_equals_the_day_changes_nothing(auth_client, two):
+    """No proof means origin ``unknown``, so only such a day can be equal."""
+    _, _, page = two
+    TimeBlock.objects.update(origin="unknown")
+    before = identity()
+    events = rows()
+    plain = [
+        {k: v for k, v in block.items() if k != "restore_proof"} for block in page["blocks"]
+    ]
+    assert restore(auth_client, 2, plain)["revision"] == 2
+    assert identity() == before
+    assert rows() == events
+
+
+def test_an_automatic_id_does_not_take_one_the_restore_brings_back(auth_client, user, day, two):
+    first, second, _ = two
+    link_block(day, TimeBlock.objects.get(pk=first), "todoist", "item-1")
+    link_block(day, TimeBlock.objects.get(pk=second), "todoist", "item-2")
+    page = auth_client.get(f"/schedule/{DAY}/", headers={"X-Inertia": "true"}).json()["props"]
+    revision = delete(auth_client, first, 2)["revision"]
+    revision = delete(auth_client, second, revision)["revision"]
+    # After a reset, another day got the first ID and the second is next in line.
+    TimeBlock.objects.create(
+        pk=first,
+        schedule=Schedule.objects.create(user=user, date="2027-01-16"),
+        title="Other day",
+        start_time=datetime.time(9, 0),
+        end_time=datetime.time(10, 0),
+    )
+    set_id_counter(first)
+    undone = restore(auth_client, revision, page["blocks"])
+    ids = {block["title"]: block["id"] for block in undone["blocks"]}
+    assert ids["Second"] == second
+    assert ids["First"] not in (first, second)
+    links = dict(BlockTaskLink.objects.values_list("external_id", "block_id"))
+    assert links == {"item-1": ids["First"], "item-2": second}
+
+
 def test_undo_updates_the_origin_of_a_kept_block(auth_client, two):
     """The proof decides the origin, also when the row stays."""
     first, _, page = two
@@ -509,6 +587,73 @@ def test_undo_keeps_the_task_link_and_its_sync_state(auth_client, day, two):
     assert BlockTaskLink.objects.get().block_id == first
 
 
+# --- Block IDs are never reused -----------------------------------------------
+
+
+def id_counter():
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT seq FROM sqlite_sequence WHERE name = 'schedules_timeblock'")
+        return [seq for (seq,) in cursor.fetchall()]
+
+
+def set_id_counter(value):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE sqlite_sequence SET seq = %s WHERE name = 'schedules_timeblock'", [value]
+        )
+
+
+def rebuild_block_table():
+    """What a Django migration that alters ``TimeBlock`` does on SQLite."""
+    with connection.schema_editor() as editor:
+        editor._remake_table(TimeBlock)
+
+
+def migrate():
+    call_command("migrate", verbosity=0, interactive=False)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migrate_keeps_the_id_counter_above_the_history(auth_client, two):
+    first, second, _ = two
+    revision = delete(auth_client, second, 2)["revision"]
+    rebuild_block_table()
+    assert id_counter() == [first]
+    migrate()
+    assert id_counter() == [second]
+    migrate()
+    assert id_counter() == [second]
+    assert add(auth_client, revision, "Third", 14)["id"] > second
+
+    set_id_counter(second + 100)
+    migrate()
+    assert id_counter() == [second + 100]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migrate_restores_a_missing_id_counter(auth_client, two):
+    _, second, _ = two
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM sqlite_sequence WHERE name = 'schedules_timeblock'")
+    migrate()
+    assert id_counter() == [second]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_undo_after_a_rebuild_does_not_take_a_look_alike_for_the_original(auth_client, two):
+    _, second, page = two
+    revision = delete(auth_client, second, 2)["revision"]
+    rebuild_block_table()
+    migrate()
+    look_alike = add(auth_client, revision, "Second", 15)
+    restore(auth_client, look_alike["revision"], page["blocks"])
+    assert TimeBlock.objects.get(title="Second").created_at == LONG_AGO
+    assert rows()[-2:] == [
+        (5, second, "created", "undo"),
+        (5, look_alike["id"], "deleted", "undo"),
+    ]
+
+
 # --- Schema -------------------------------------------------------------------
 
 
@@ -523,3 +668,37 @@ def test_an_older_image_cannot_leave_events_of_a_deleted_account(auth_client, us
 
     get_user_model().objects.get(pk=user.pk).delete()
     assert not TimeBlockEvent.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_0015_keeps_existing_blocks_and_older_models_can_still_insert(user):
+    old_target = [("schedules", "0014_block_task_link_sync")]
+    executor = MigrationExecutor(connection)
+    executor.migrate(old_target)
+    try:
+        old_apps = executor.loader.project_state(old_target).apps
+        OldBlock = old_apps.get_model("schedules", "TimeBlock")
+        schedule = old_apps.get_model("schedules", "Schedule").objects.create(
+            user_id=user.pk, date=datetime.date(2027, 1, 15), revision=3
+        )
+
+        def insert(title, hour):
+            return OldBlock.objects.create(
+                schedule_id=schedule.pk,
+                title=title,
+                start_time=datetime.time(hour, 0),
+                end_time=datetime.time(hour, 30),
+            ).pk
+
+        existing = insert("Existing", 9)
+        before = OldBlock.objects.filter(pk=existing).values().get()
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([("schedules", "0015_time_block_event")])
+        assert OldBlock.objects.filter(pk=existing).values().get() == before
+        # During a deploy the previous image still writes to the new schema.
+        assert insert("From the old image", 11) > existing
+        assert not TimeBlockEvent.objects.exists()
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
