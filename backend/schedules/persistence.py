@@ -42,7 +42,8 @@ def _persist_restore(schedule, locked_blocks: list[TimeBlock], creates) -> list[
     created_at = deleted_created_at(schedule, missing)
 
     restored = []
-    for entry in creates:
+    # Known IDs first: an automatic ID must not take one that this restore brings back.
+    for entry in sorted(creates, key=lambda e: e.restore_id is None or e.restore_id in taken):
         values = {
             "title": entry.title,
             "start_time": entry.start_time,

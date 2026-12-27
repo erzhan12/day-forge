@@ -566,6 +566,9 @@ each need room for a full database on the live database's disk.
    them again is safe, because habit-reward answers 409 for a completed day. Writes made after the copy's time are lost; see Rollback.
 6. When the app works, delete `backups/day_forge-restore.sqlite3`; rotation
    never removes it.
+7. Reload every Day Forge tab that was open before the restore. Block IDs newer
+   than the copy are given out again, so Undo in an old tab could change a
+   different block.
 
 `backend/tests/test_backup_sqlite.py` rehearses this restore on a WAL database
 whose newest commit exists only in the `-wal` file.
