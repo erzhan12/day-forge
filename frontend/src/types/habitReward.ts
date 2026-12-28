@@ -31,6 +31,16 @@ export interface HabitRewardLink {
   last: HabitRewardDelivery | null
 }
 
+/** The WHOOP step goal paired with a habit (feature 0145). Steps themselves never get here. */
+export interface HabitRewardSteps {
+  id: number
+  goal: number
+  habit_id: number
+  pause_reason: string | null
+  problem: string | null
+  last: HabitRewardDelivery | null
+}
+
 export interface HabitRewardStatus {
   enabled: boolean
   connected: boolean
@@ -41,6 +51,9 @@ export interface HabitRewardStatus {
   reward_time_zone: string | null
   last_checked_at: string | null
   links: HabitRewardLink[]
+  /** Null when the server has no WHOOP. */
+  whoop: "connected" | "disconnected" | null
+  steps: HabitRewardSteps | null
 }
 
 /** A Habitica Habit or Daily that can be paired. */

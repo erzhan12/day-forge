@@ -908,7 +908,7 @@ Every response sends `Cache-Control: private, no-store`.
 
 ## WHOOP morning summary — feature 0107
 
-A read-only Markdown summary of one day's WHOOP recovery, sleep, previous-day strain and workouts, for the planning coach through the MCP `get_whoop_day` tool ([mcp.md](mcp.md)), and the day's step count as JSON (feature 0144). WHOOP data is fetched on each request and is never stored, cached or logged; only the OAuth tokens are stored, Fernet-encrypted under `WHOOP_OAUTH_TOKEN_KEY`. WHOOP is optional: with no `WHOOP_OAUTH_*` setting it is disabled.
+A read-only Markdown summary of one day's WHOOP recovery, sleep, previous-day strain and workouts, for the planning coach through the MCP `get_whoop_day` tool ([mcp.md](mcp.md)), and the day's step count as JSON (feature 0144). WHOOP data is fetched on each request, and in the background for a [step goal](#habit-reward--feature-0131) (feature 0145). It is never stored, cached or logged; only the dates on which that goal was reached are kept, and the OAuth tokens, Fernet-encrypted under `WHOOP_OAUTH_TOKEN_KEY`. WHOOP is optional: with no `WHOOP_OAUTH_*` setting it is disabled.
 
 ### `GET /api/whoop/connect/`
 
@@ -1240,7 +1240,8 @@ account, `504` timeout, `500` misconfigured encryption key.
 
 ## habit-reward — feature 0131
 
-Pairs Habitica Habits and Dailies with habit-reward habits by ID. A server job
+Pairs Habitica Habits and Dailies, and a WHOOP step goal (feature 0145), with
+habit-reward habits by ID. A server job
 (`sync_habit_reward`, every 5 minutes) sends the completions; these endpoints
 only manage the key and the pairs. Session authentication only. The API key is
 encrypted with `HABIT_REWARD_ENCRYPTION_KEY` and never returned.
@@ -1272,7 +1273,16 @@ Every successful request except `items` returns the whole status:
         "reward": { "won": true, "name": "Coffee", "pieces_earned": 2, "pieces_required": 5 }
       }
     }
-  ]
+  ],
+  "whoop": "connected",
+  "steps": {
+    "id": 2,
+    "goal": 3000,
+    "habit_id": 22,
+    "pause_reason": null,
+    "problem": null,
+    "last": null
+  }
 }
 ```
 
@@ -1283,6 +1293,12 @@ Every successful request except `items` returns the whole status:
   `configuration`, `internal` or `null`.
 - `reward_time_zone` is set only when it differs from the saved zone.
 - `pause_reason`: `missing`, `not_found`, `inactive`, `rejected` or `null`.
+- `whoop` is `"connected"`, `"disconnected"`, or `null` when the server has no
+  WHOOP.
+- `steps` is `null` or the step goal: `id`, `goal`, `habit_id`, `pause_reason`,
+  `problem` and `last`. Its `pause_reason` can also be `whoop_missing` or
+  `whoop_auth`; its `problem` is `unavailable`, `internal` or `null`. The number
+  of steps is never stored or returned. The step goal is not in `links`.
 - `last` is the newest delivery or `null`; `state` is `waiting`, `done` or
   `cancelled`.
 - `reward` (feature 0139) is the result of habit-reward's draw, or `null` when it
@@ -1297,12 +1313,13 @@ Every successful request except `items` returns the whole status:
 | `DELETE /api/habit-reward/account/` | — | Deletes the key and keeps the pairs. Idempotent. |
 | `GET /api/habit-reward/items/` | — | `{"items": [{"id", "title", "type"}]}`: the user's own Dailies and the Habits with "+", read live. Titles are not stored. Shares a limit of 120 an hour per user with creating a pair. |
 | `POST /api/habit-reward/links/` | `{"task_id": "...", "habit_id": 7}` | Pairs an item from now on. At most 100 pairs. A second pair or one over the limit is refused without a live read. |
-| `POST /api/habit-reward/links/{id}/resume/` | — | Ends a pair's pause from now on; what it missed is not sent. An active pair is returned unchanged. |
-| `DELETE /api/habit-reward/links/{id}/` | — | Removes the pair. Idempotent. |
+| `POST /api/habit-reward/steps/` | `{"goal": 3000, "habit_id": 22}` | Adds the step goal (1 to 100,000), or changes the goal of the present one. Counts from the start of today; a lower goal does too. Another habit ID needs the goal removed first. |
+| `POST /api/habit-reward/links/{id}/resume/` | — | Ends the pause of a pair or of the step goal from now on; what it missed is not sent. An active pair is returned unchanged. |
+| `DELETE /api/habit-reward/links/{id}/` | — | Removes the pair or the step goal. Idempotent. |
 
 Errors: `400` validation or an item Habitica does not have, `404` unknown pair
 on resume, `409` a second pair for the same item or habit ID, too many pairs, or
-no Habitica account, `429` more than 120 live reads an hour, `502` Habitica
+no Habitica or WHOOP account, `429` more than 120 live reads an hour, `502` Habitica
 failure (also refused credentials), `503` feature off, `500` misconfigured encryption key.
 
 ## Travel-time rules — feature 0026

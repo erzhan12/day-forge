@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue"
 import { useHabitReward } from "../../composables/useHabitReward"
-import type { HabitRewardItem, HabitRewardLink, RewardResult } from "../../types/habitReward"
+import type { HabitRewardDelivery, HabitRewardItem, HabitRewardLink, RewardResult } from "../../types/habitReward"
 import { zonedDateTime } from "../../utils/date"
 import { rewardParts } from "../../utils/habitReward"
 
@@ -20,7 +20,7 @@ const PROBLEMS: Record<string, string> = {
   credentials: "habit-reward refused the API key. Nothing is sent until you save a new one.",
   unavailable: "habit-reward did not answer. The next check tries again.",
   no_time_zone: "Save your time zone in Schedule settings. Nothing is sent until then.",
-  habitica_disconnected: "Habitica is not connected. Nothing is sent until you connect it.",
+  habitica_disconnected: "Habitica is not connected. No Habitica completions are sent until you connect it.",
   habitica_credentials: "Habitica refused its credentials. Reconnect Habitica.",
   habitica_unavailable: "Habitica did not answer. The next check tries again.",
   configuration: "The server cannot read a stored credential. Save the API key again.",
@@ -31,7 +31,15 @@ const PAUSES: Record<string, string> = {
   not_found: "Paused: habit-reward has no habit with this ID.",
   inactive: "Paused: the habit is not active in habit-reward.",
   rejected: "Paused: habit-reward refused a completion.",
+  whoop_missing: "Paused: WHOOP is not connected. Connect it, then resume.",
+  whoop_auth: "Paused: WHOOP refused access. Connect it again, then resume.",
 }
+
+const MAX_STEP_GOAL = 100000
+const stepGoal = ref("3000")
+const stepHabitId = ref("")
+/** The step goal waiting for its confirmation. */
+const pendingSteps = ref<{ goal: number; habitId: number } | null>(null)
 
 const problem = computed(() => {
   const code = state.status?.problem
@@ -56,9 +64,15 @@ const groups = computed(() => [
   { label: "Habits", items: unpaired.value.filter((item) => item.type === "habit") },
 ].filter((group) => group.items.length > 0))
 
-const parsedHabitId = computed(() => {
-  const text = habitId.value.trim()
-  return /^[1-9]\d{0,9}$/.test(text) ? Number(text) : null
+function positiveInteger(text: string): number | null {
+  return /^[1-9]\d{0,9}$/.test(text.trim()) ? Number(text) : null
+}
+
+const parsedHabitId = computed(() => positiveInteger(habitId.value))
+const parsedSteps = computed(() => {
+  const goal = positiveInteger(stepGoal.value)
+  const id = state.status?.steps?.habit_id ?? positiveInteger(stepHabitId.value)
+  return goal !== null && goal <= MAX_STEP_GOAL && id !== null ? { goal, habitId: id } : null
 })
 
 function linkTitle(link: HabitRewardLink): string {
@@ -72,12 +86,11 @@ function rewardText(reward: RewardResult | null): string {
   return `, won ${reward.name ? `“${reward.name}”` : "a reward"}${parts ? ` (${parts})` : ""}`
 }
 
-function lastResult(link: HabitRewardLink): string {
-  const last = link.last
+function lastResult(last: HabitRewardDelivery | null, dropped = "mark removed, not sent"): string {
   if (!last) return "Nothing sent yet."
   if (last.state === "waiting") return `${last.date}: waiting to be sent.`
   if (last.state === "cancelled") {
-    return last.problem === "expired" ? `${last.date}: not sent within 7 days.` : `${last.date}: mark removed, not sent.`
+    return last.problem === "expired" ? `${last.date}: not sent within 7 days.` : `${last.date}: ${dropped}.`
   }
   const name = last.habit_name ? ` as “${last.habit_name}”` : ""
   const streak = last.streak === null ? "" : `, streak ${last.streak}`
@@ -92,6 +105,12 @@ watch(
     if (ready) void reward.fetchItems()
     else reward.clearItems()
   },
+)
+
+// The form shows the saved goal, also after another change of the status.
+watch(
+  () => state.status?.steps?.goal,
+  (goal) => { stepGoal.value = String(goal ?? 3000) },
 )
 
 onMounted(() => reward.fetchStatus())
@@ -114,6 +133,20 @@ async function onConfirm() {
   taskId.value = ""
   habitId.value = ""
 }
+
+/** Only a new pair needs the confirmation; a new goal changes nothing already sent. */
+async function onSaveSteps() {
+  if (!parsedSteps.value) return
+  if (state.status?.steps) await reward.saveSteps(parsedSteps.value.goal, parsedSteps.value.habitId)
+  else pendingSteps.value = parsedSteps.value
+}
+
+async function onConfirmSteps() {
+  if (!pendingSteps.value) return
+  const result = await reward.saveSteps(pendingSteps.value.goal, pendingSteps.value.habitId)
+  pendingSteps.value = null
+  if (result.ok) stepHabitId.value = ""
+}
 </script>
 
 <template>
@@ -121,7 +154,8 @@ async function onConfirm() {
     <h3 class="subsection-title">habit-reward</h3>
     <p class="reward-text">
       Marks a habit done in habit-reward when you complete its paired Habitica Habit or Daily,
-      in Day Forge or in Habitica itself. Day Forge checks every 5 minutes.
+      in Day Forge or in Habitica itself<template v-if="state.status.whoop">, or reach a step goal in WHOOP</template>.
+      Day Forge checks every 5 minutes.
     </p>
 
     <p v-if="state.error" role="alert" class="reward-error" data-testid="habit-reward-error">{{ state.error }}</p>
@@ -163,7 +197,7 @@ async function onConfirm() {
         <li v-for="link in state.status.links" :key="link.id" class="reward-link" data-testid="habit-reward-link">
           <div class="reward-link-text">
             <span class="reward-link-title">{{ linkTitle(link) }}</span>
-            <span class="reward-text">habit ID {{ link.habit_id }}. {{ lastResult(link) }}</span>
+            <span class="reward-text">habit ID {{ link.habit_id }}. {{ lastResult(link.last) }}</span>
             <span v-if="link.pause_reason" class="reward-pause">
               {{ PAUSES[link.pause_reason] ?? "Paused." }}
             </span>
@@ -242,13 +276,92 @@ async function onConfirm() {
         >Add pair</button>
       </form>
 
+      <div v-if="state.status.whoop || state.status.steps" class="reward-steps" data-testid="habit-reward-steps">
+        <h4 class="reward-steps-title">WHOOP steps</h4>
+        <p class="reward-text">
+          Marks a habit done when your steps of the day reach the goal. Day Forge asks WHOOP every 5 minutes until
+          then, also while it is closed. It stores and sends the date, not the number of steps.
+        </p>
+
+        <div v-if="state.status.steps" class="reward-link">
+          <div class="reward-link-text">
+            <span class="reward-link-title">{{ state.status.steps.goal }} steps</span>
+            <span class="reward-text">habit ID {{ state.status.steps.habit_id }}. {{ lastResult(state.status.steps.last, "not sent, the goal was paused or disconnected") }}</span>
+            <span v-if="state.status.steps.pause_reason" class="reward-pause">
+              {{ PAUSES[state.status.steps.pause_reason] ?? "Paused." }}
+            </span>
+            <span v-else-if="state.status.steps.problem" class="reward-pause" data-testid="habit-reward-steps-problem">
+              WHOOP could not be read. The next check tries again.
+            </span>
+          </div>
+          <button
+            v-if="state.status.steps.pause_reason"
+            type="button"
+            class="reward-action df-btn df-btn--field"
+            aria-label="Resume the step goal"
+            data-testid="habit-reward-steps-resume"
+            :disabled="state.loading"
+            @click="reward.resumeLink(state.status.steps.id)"
+          >Resume</button>
+          <button
+            type="button"
+            class="reward-action reward-danger"
+            aria-label="Remove the step goal"
+            data-testid="habit-reward-steps-remove"
+            :disabled="state.loading"
+            @click="reward.removeLink(state.status.steps.id)"
+          >Remove</button>
+        </div>
+
+        <p v-if="state.status.whoop === 'disconnected'" class="reward-text">
+          <a href="/api/whoop/connect/" data-testid="habit-reward-whoop-connect">Connect WHOOP</a>, then come back here.
+        </p>
+        <p v-else-if="state.status.steps?.pause_reason === 'whoop_auth'" class="reward-text">
+          <a href="/api/whoop/connect/" data-testid="habit-reward-whoop-connect">Connect WHOOP again</a>
+        </p>
+
+        <div v-if="pendingSteps" class="reward-confirm" role="group" aria-label="Confirm the step goal" data-testid="habit-reward-steps-confirm">
+          <p class="reward-status">
+            Complete habit ID {{ pendingSteps.habitId }} at {{ pendingSteps.goal }} steps? Check the ID: a completion
+            sent to habit-reward cannot be undone. Today counts at once if the goal is already reached. If you remove
+            the goal and add it again, a day you reverted in habit-reward can be completed again.
+          </p>
+          <div class="reward-row">
+            <button
+              type="button"
+              class="reward-action reward-primary df-btn df-btn--primary"
+              data-testid="habit-reward-steps-confirm-save"
+              :disabled="state.loading"
+              @click="onConfirmSteps"
+            >Turn on</button>
+            <button type="button" class="reward-action df-btn df-btn--field" :disabled="state.loading" @click="pendingSteps = null">Cancel</button>
+          </div>
+        </div>
+        <form v-else-if="state.status.whoop === 'connected'" class="reward-form" @submit.prevent="onSaveSteps">
+          <label class="reward-field">
+            <span>Steps a day</span>
+            <input v-model="stepGoal" type="text" inputmode="numeric" autocomplete="off" class="df-field" data-testid="habit-reward-steps-goal" />
+          </label>
+          <label v-if="!state.status.steps" class="reward-field">
+            <span>habit-reward habit ID for the steps</span>
+            <input v-model="stepHabitId" type="text" inputmode="numeric" autocomplete="off" class="df-field" data-testid="habit-reward-steps-habit-id" />
+          </label>
+          <button
+            type="submit"
+            class="reward-action df-btn df-btn--field"
+            data-testid="habit-reward-steps-save"
+            :disabled="state.loading || !parsedSteps || parsedSteps.goal === state.status.steps?.goal"
+          >{{ state.status.steps ? "Change goal" : "Add step goal" }}</button>
+        </form>
+      </div>
+
       <button
         type="button"
-        class="reward-action reward-danger"
+        class="reward-action reward-danger reward-disconnect"
         data-testid="habit-reward-disconnect"
         :disabled="state.loading"
         @click="reward.disconnect"
-      >Disconnect</button>
+      >Disconnect habit-reward</button>
     </template>
   </section>
 </template>
@@ -258,6 +371,7 @@ async function onConfirm() {
    SettingsIntegrationsPanel.vue do not reach a separately mounted panel. */
 .habit-reward-panel,
 .reward-form,
+.reward-steps,
 .reward-confirm {
   display: flex;
   flex-direction: column;
@@ -269,6 +383,10 @@ async function onConfirm() {
   border-top: 1px solid var(--border);
 }
 .subsection-title { margin: 0; font-size: 18px; color: var(--text-primary); }
+.reward-steps,
+.reward-disconnect { margin-top: 8px; }
+.reward-steps-title { margin: 0; font-size: 15px; color: var(--text-primary); }
+.reward-steps a { color: var(--accent); }
 .reward-text,
 .reward-status { margin: 0; font-size: 13px; }
 .reward-text { color: var(--text-muted); }

@@ -45,18 +45,22 @@ class HabitRewardAccount(models.Model):
 
 
 class HabitRewardLink(models.Model):
-    """A Habitica Habit or Daily paired with one habit-reward habit."""
+    """A Habitica Habit or Daily, or a WHOOP step goal, paired with one habit."""
+
+    # The ``task_id`` of the steps pair (feature 0145), so a user has at most one.
+    STEPS_TASK_ID = "whoop-steps"
 
     class TaskType(models.TextChoices):
         HABIT = "habit"
         DAILY = "daily"
+        STEPS = "steps"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="habit_reward_links",
     )
-    # The Habitica account the item belongs to.
+    # The Habitica account the item belongs to. Empty for the steps pair.
     habitica_user_id = models.CharField(max_length=128)
     task_id = models.CharField(max_length=64)
     task_type = models.CharField(max_length=8, choices=TaskType.choices)
@@ -65,6 +69,11 @@ class HabitRewardLink(models.Model):
     active_since = models.DateTimeField()
     # Empty while the pair is active.
     pause_reason = models.CharField(max_length=16, blank=True, default="")
+    # Only the steps pair has these two. The steps themselves are never stored.
+    step_goal = models.PositiveIntegerField(null=True, blank=True)
+    # Why the last WHOOP read failed, or empty. The database default lets an
+    # older image insert rows after a rollback.
+    problem = models.CharField(max_length=16, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

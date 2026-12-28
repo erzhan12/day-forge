@@ -161,9 +161,20 @@ class TestPrivacyDisclosures:
     def test_states_what_whoop_data_is_read_and_where_it_goes(self, body):
         assert (
             "With them Day Forge reads your WHOOP sleep, recovery, cycle strain, workouts"
-            " and step count only when you, or an app you gave your export token,"
+            " and step count when you, or an app you gave your export token,"
             " request a day (for example your own MCP connector to Claude); it returns"
             " them to whoever asked and does not store those readings."
+        ) in body
+
+    def test_states_what_a_step_goal_reads_stores_and_sends(self, body):
+        assert (
+            "Only if you set a step goal for habit-reward does the server also read your"
+            " sleep times and step count by itself; it then stores the dates on which you"
+            " reached the goal, not the number of steps."
+        ) in body
+        assert (
+            "sends habit-reward the habit ID and the date once you reach the goal, never"
+            " the number of steps"
         ) in body
 
     def test_states_what_habit_reward_receives_and_when(self, body):

@@ -1,4 +1,4 @@
-"""Settings endpoints for habit-reward (feature 0131). Session only.
+"""Settings endpoints for habit-reward (features 0131, 0145). Session only.
 
 Every successful write answers with the whole status, so the page never merges.
 """
@@ -17,19 +17,29 @@ from habitica_sync import service as habitica
 from habitica_sync.models import HabiticaAccount
 from schedules.ratelimit import consume_rate_limit, rate_limited_response
 from schedules.window import user_time_zone_readonly
+from whoop_sync import service as whoop
+from whoop_sync.models import WhoopAccount
 
 from habit_reward_sync.models import HabitRewardAccount, HabitRewardDelivery, HabitRewardLink
-from habit_reward_sync.sync import is_enabled, reward_payload
+from habit_reward_sync.sync import (
+    cancel_missed_steps,
+    is_enabled,
+    reopen_waiting_steps,
+    reward_payload,
+)
 
 MAX_LINKS_PER_USER = 100
 # Live Habitica reads per user. Its own limit is shared with the scheduled sync.
 READS_PER_HOUR = 120
 MAX_HABIT_ID = 2**31 - 1
+MAX_STEP_GOAL = 100_000
+STEPS = HabitRewardLink.TaskType.STEPS
 # Printable ASCII without spaces: the key becomes an HTTP header value.
 _API_KEY = re.compile(r"[\x21-\x7e]{1,255}")
 
 _NOT_ENABLED = "habit-reward is not set up on this server."
 _NO_HABITICA = "Connect Habitica first."
+_NO_WHOOP = "Connect WHOOP first."
 _MISCONFIGURED = "The stored credentials cannot be used. Contact the administrator."
 
 
@@ -50,7 +60,8 @@ def _delivery_payload(delivery: HabitRewardDelivery | None) -> dict | None:
     }
 
 
-def _links_payload(user) -> list[dict]:
+def _links_payload(user) -> tuple[list[dict], dict | None]:
+    """The Habitica pairs, and the steps pair or ``None``."""
     newest = HabitRewardDelivery.objects.filter(link=OuterRef("pk")).order_by("-target_date")
     links = list(
         HabitRewardLink.objects.filter(user=user)
@@ -58,20 +69,30 @@ def _links_payload(user) -> list[dict]:
         .order_by("pk")
     )
     deliveries = HabitRewardDelivery.objects.in_bulk([x.last_id for x in links if x.last_id])
-    return [
-        {
+    pairs, steps = [], None
+    for link in links:
+        payload = {
             "id": link.pk,
-            "task_id": link.task_id,
-            "task_type": link.task_type,
             "habit_id": link.habit_id,
             "pause_reason": link.pause_reason or None,
             "last": _delivery_payload(deliveries.get(link.last_id)),
         }
-        for link in links
-    ]
+        if link.task_type == STEPS:
+            steps = payload | {"goal": link.step_goal, "problem": link.problem or None}
+        else:
+            pairs.append(payload | {"task_id": link.task_id, "task_type": link.task_type})
+    return pairs, steps
+
+
+def _whoop_state(user) -> str | None:
+    """``None`` when the server has no WHOOP."""
+    if not whoop.is_configured():
+        return None
+    return "connected" if WhoopAccount.objects.filter(user=user).exists() else "disconnected"
 
 
 def _status(user) -> JsonResponse:
+    pairs, steps = _links_payload(user)
     account = HabitRewardAccount.objects.filter(user=user).first()
     zone = str(user_time_zone_readonly(user))
     reward_zone = account.reward_time_zone if account else ""
@@ -86,7 +107,9 @@ def _status(user) -> JsonResponse:
             "last_checked_at": (
                 account.last_checked_at.isoformat() if account and account.last_checked_at else None
             ),
-            "links": _links_payload(user),
+            "links": pairs,
+            "whoop": _whoop_state(user),
+            "steps": steps,
         }
     )
 
@@ -116,9 +139,9 @@ def account(request: HttpRequest) -> JsonResponse:
             if row is None:
                 row = HabitRewardAccount(user=request.user)
                 # Marks made while disconnected are not sent in one go.
-                HabitRewardLink.objects.filter(user=request.user).update(
-                    active_since=timezone.now()
-                )
+                now = timezone.now()
+                HabitRewardLink.objects.filter(user=request.user).update(active_since=now)
+                cancel_missed_steps(request.user, now)
             row.set_api_key(api_key)
             row.is_paused = False
             row.problem = ""
@@ -160,6 +183,12 @@ def items(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"items": [{"id": i.id, "title": i.title, "type": i.type} for i in found]})
 
 
+def _habit_id_error(habit_id: object) -> JsonResponse | None:
+    if type(habit_id) is int and 1 <= habit_id <= MAX_HABIT_ID:
+        return None
+    return _error("Enter the habit ID as a positive whole number.", 400)
+
+
 def _pair_refusal(user, task_id: str, habit_id: int) -> JsonResponse | None:
     mine = HabitRewardLink.objects.filter(user=user)
     if mine.filter(task_id=task_id).exists():
@@ -182,8 +211,9 @@ def links(request: HttpRequest) -> JsonResponse:
     task_id, habit_id = data.get("task_id"), data.get("habit_id")
     if not isinstance(task_id, str) or not task_id:
         return _error("Choose a Habitica item.", 400)
-    if type(habit_id) is not int or not 1 <= habit_id <= MAX_HABIT_ID:
-        return _error("Enter the habit ID as a positive whole number.", 400)
+    error = _habit_id_error(habit_id)
+    if error is not None:
+        return error
     # Before the live read, so that a refused pair does not use up its limit.
     refusal = _pair_refusal(request.user, task_id, habit_id)
     if refusal is not None:
@@ -211,6 +241,56 @@ def links(request: HttpRequest) -> JsonResponse:
 
 
 @login_required
+@require_http_methods(["POST"])
+def steps(request: HttpRequest) -> JsonResponse:
+    """Pair the WHOOP step goal with a habit, or change the goal of the pair.
+
+    Unlike a Habitica pair, a new one counts the whole of today.
+    """
+    if not is_enabled():
+        return _error(_NOT_ENABLED, 503)
+    data, error = parse_json_object(request, error_field="detail")
+    if error is not None:
+        return error
+    goal, habit_id = data.get("goal"), data.get("habit_id")
+    if type(goal) is not int or not 1 <= goal <= MAX_STEP_GOAL:
+        return _error(f"Enter the goal as a whole number from 1 to {MAX_STEP_GOAL}.", 400)
+    error = _habit_id_error(habit_id)
+    if error is not None:
+        return error
+    if _whoop_state(request.user) != "connected":
+        return _error(_NO_WHOOP, 409)
+    with write_transaction():
+        link = HabitRewardLink.objects.filter(user=request.user, task_type=STEPS).first()
+        if link is None:
+            refusal = _pair_refusal(request.user, HabitRewardLink.STEPS_TASK_ID, habit_id)
+            if refusal is not None:
+                return refusal
+            HabitRewardLink.objects.create(
+                user=request.user,
+                habitica_user_id="",
+                task_id=HabitRewardLink.STEPS_TASK_ID,
+                task_type=STEPS,
+                habit_id=habit_id,
+                step_goal=goal,
+                active_since=timezone.now(),
+            )
+        elif link.habit_id != habit_id:
+            # The days already sent belong to the other habit.
+            return _error("Remove the step goal first to use another habit ID.", 409)
+        else:
+            now = timezone.now()
+            if goal > link.step_goal:
+                reopen_waiting_steps(link, now)
+            elif goal < link.step_goal:
+                # Yesterday missed the goal it had. It must not be completed now.
+                link.active_since = now
+            link.step_goal = goal
+            link.save(update_fields=["step_goal", "active_since"])
+    return _status(request.user)
+
+
+@login_required
 @require_http_methods(["DELETE"])
 def link_detail(request: HttpRequest, pk: int) -> JsonResponse:
     HabitRewardLink.objects.filter(user=request.user, pk=pk).delete()
@@ -230,7 +310,15 @@ def resume_link(request: HttpRequest, pk: int) -> JsonResponse:
         link = HabitRewardLink.objects.filter(user=request.user, pk=pk).first()
         if link is None:
             return _error("Not found.", 404)
-        if link.pause_reason:
+        if link.pause_reason and link.task_type == STEPS:
+            if _whoop_state(request.user) != "connected":
+                return _error(_NO_WHOOP, 409)
+            now = timezone.now()
+            link.pause_reason = link.problem = ""
+            link.active_since = now
+            link.save(update_fields=["pause_reason", "problem", "active_since"])
+            cancel_missed_steps(request.user, now)
+        elif link.pause_reason:
             habitica_account = HabiticaAccount.objects.filter(user=request.user).first()
             if habitica_account is None:
                 return _error(_NO_HABITICA, 409)
