@@ -330,7 +330,8 @@ const calendarSummary = computed((): { counter: string; counterLabel: string; pe
 .rail-content :deep(.todoist-skeleton),
 .rail-content :deep(.habitica-skeleton) { flex:0 0 auto; min-height:auto; overflow:visible; }
 .rail-content :deep(.todoist-item),
-.rail-content :deep(.habitica-item) { padding:6px 8px; margin:0 -8px; border-radius:6px; }
+.rail-content :deep(.habitica-item) { padding:6px; margin:0 -6px; border-radius:6px; }
+.rail-content :deep(.habitica-list) { margin:0; }
 .rail-content :deep(.todoist-item:hover),
 .rail-content :deep(.habitica-item:hover) { background:var(--bg-elevated); }
 .rail-content :deep(.todoist-task-title),

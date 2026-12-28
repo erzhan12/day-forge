@@ -251,3 +251,19 @@ describe("planning group contrast (0142)", () => {
     })
   }
 })
+
+// ----- Habitica Daily health rail (feature 0146) --------------------------
+
+describe("Habitica health contrast (0146)", () => {
+  for (const theme of THEMES) {
+    const block = extractThemeBlock(theme)
+    const pageRgb = parseColor(readToken(block, "bg-page")).rgb
+    const panelRgb = resolveOpaque(block, "bg-panel", pageRgb)
+
+    for (const tier of ["darkred", "red", "orange", "yellow", "neutral-quiet", "green", "lightblue", "brightblue"]) {
+      it(`--hh-${tier} on --bg-panel meets 3:1 in ${theme}`, () => {
+        expect(contrastRatio(parseColor(readToken(block, `hh-${tier}`)).rgb, panelRgb)).toBeGreaterThanOrEqual(3)
+      })
+    }
+  }
+})

@@ -55,7 +55,15 @@
     "--plan-on-the-go": "#3d6a96",
     "--plan-afterwards": "#7e4f96",
     "--plan-ai-draft": "#5f6670",
-    "--plan-unknown": "#6e685e"
+    "--plan-unknown": "#6e685e",
+    "--hh-darkred": "#8e2f2a",
+    "--hh-red": "#b4453a",
+    "--hh-orange": "#a8651a",
+    "--hh-yellow": "#8a7420",
+    "--hh-neutral-quiet": "#8c8262",
+    "--hh-green": "#3f7d52",
+    "--hh-lightblue": "#2f7a9c",
+    "--hh-brightblue": "#2b5fb3"
   },
   "classic": {
     "--bg-page": "#f5f5f5",
@@ -95,7 +103,15 @@
     "--plan-on-the-go": "#3d6a96",
     "--plan-afterwards": "#7e4f96",
     "--plan-ai-draft": "#5f6670",
-    "--plan-unknown": "#6e685e"
+    "--plan-unknown": "#6e685e",
+    "--hh-darkred": "#8e2f2a",
+    "--hh-red": "#b4453a",
+    "--hh-orange": "#a8651a",
+    "--hh-yellow": "#8a7420",
+    "--hh-neutral-quiet": "#8c8262",
+    "--hh-green": "#3f7d52",
+    "--hh-lightblue": "#2f7a9c",
+    "--hh-brightblue": "#2b5fb3"
   },
   "strategic": {
     "--bg-page": "#0b1220",
@@ -147,7 +163,15 @@
     "--plan-on-the-go": "#8fb3d9",
     "--plan-afterwards": "#c9a0dc",
     "--plan-ai-draft": "#a3a8b0",
-    "--plan-unknown": "#9a948a"
+    "--plan-unknown": "#9a948a",
+    "--hh-darkred": "#c9706a",
+    "--hh-red": "#dc8a7c",
+    "--hh-orange": "#d6a066",
+    "--hh-yellow": "#c9b878",
+    "--hh-neutral-quiet": "#a8a08a",
+    "--hh-green": "#86b58f",
+    "--hh-lightblue": "#7fb3cc",
+    "--hh-brightblue": "#6f9fe0"
   },
   "light_premium": {
     "--bg-page": "#f6f1ea",
@@ -187,6 +211,14 @@
     "--plan-on-the-go": "#3d6a96",
     "--plan-afterwards": "#7e4f96",
     "--plan-ai-draft": "#5f6670",
-    "--plan-unknown": "#6e685e"
+    "--plan-unknown": "#6e685e",
+    "--hh-darkred": "#8e2f2a",
+    "--hh-red": "#b4453a",
+    "--hh-orange": "#a8651a",
+    "--hh-yellow": "#8a7420",
+    "--hh-neutral-quiet": "#8c8262",
+    "--hh-green": "#3f7d52",
+    "--hh-lightblue": "#2f7a9c",
+    "--hh-brightblue": "#2b5fb3"
   }
 }
