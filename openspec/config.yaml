@@ -8,8 +8,8 @@ context: |
   Day Forge: Django 5 / Python 3.14 (uv) backend, Vue 3 + TypeScript + Inertia frontend, SQLite.
   `.claude/rules/` holds mutation, concurrency, privacy and security invariants (see RULES.md for the index); specs must not contradict them.
   docs/api.md is the API contract; docs/ARCHITECTURE.md maps module ownership.
-  Never edit tracked files on main; changes are archived on the feature branch before the fast-forward merge.
-  Task, calendar and Habitica text never reaches the LLM provider; do not specify behavior that would send it.
+  Never edit tracked files on main; changes are archived on the feature branch before the merge.
+  Todoist and Habitica text reaches the LLM provider only after the user adds the item with "Add to day"; imported calendar titles are masked. Do not specify any other path that sends it.
 
 rules:
   proposal:
@@ -30,5 +30,5 @@ rules:
 operations:
   archive:
     guidance:
-      - Archive on the feature branch before the fast-forward merge, never on main
+      - Archive on the feature branch before the merge, never on main
       - Run make spec-check after archiving

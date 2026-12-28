@@ -181,7 +181,7 @@ docs/
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current code map and data flow.
 - [RULES.md](RULES.md): index of current invariants in `.claude/rules/`.
 - [docs/api.md](docs/api.md): JSON API reference.
-- [tasks/todo.md](tasks/todo.md) and [docs/REFACTORING_PLAN.md](docs/REFACTORING_PLAN.md): tracked work and refactor status.
+- [tasks/todo.md](tasks/todo.md): open decisions that span features (tracked work is in GitHub Issues). [docs/REFACTORING_PLAN.md](docs/REFACTORING_PLAN.md): refactor status.
 - [tasks/lessons.md](tasks/lessons.md): bugs and corrections to review before coding.
 - [docs/features/README.md](docs/features/README.md): how to read historical feature plans and reviews.
 - [PHASES.md](PHASES.md) and [day_forge_prd.md](day_forge_prd.md): original roadmap and product requirements.

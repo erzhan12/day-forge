@@ -86,7 +86,11 @@ async def _forward(
 async def get_daily_report(
     ctx: Context, date: str = "today", format: Literal["markdown", "json"] = "markdown"
 ) -> str:
-    """Get the user's Day Forge daily schedule report.
+    """Get the user's Day Forge schedule for one day: the blocks and what was completed.
+
+    Use it for what is planned or done on a day. For how the plan changed, or for
+    several days at once, use get_planning_report. A day without a schedule returns
+    an empty 0/0 report, not an error. The user's daily notes are not included.
 
     date: "today" or a YYYY-MM-DD date. format: "markdown" or "json".
     Requires an ``Authorization: Bearer <export token>`` request header;

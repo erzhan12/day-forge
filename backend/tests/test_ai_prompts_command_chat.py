@@ -522,3 +522,23 @@ class TestExplicitTimeAndConfirmationRule:
         assert "closer than the usual 15-minute gap are NOT reasons to ask" in prompt
         assert '"add anyway" (including typos like "anywhay")' in prompt
         assert "never ask the user\n    to confirm something they stated" in prompt
+
+
+class TestResponseShapes:
+    """#456: the shapes must agree with the partial-request rule and the schema."""
+
+    def test_confident_shape_can_carry_unresolved_work(self):
+        prompt = build_system_prompt_chat(DEFAULT_WINDOW)
+        shape = prompt.split("1. Confident", 1)[1].split("2. Need more info", 1)[0]
+        assert '"pending_actions": [<work still unresolved, else empty>]' in shape
+
+    def test_unset_values_for_a_schema_that_requires_every_key(self):
+        squashed = " ".join(build_system_prompt_chat(DEFAULT_WINDOW).split())
+        assert (
+            'If the response format requires every key, send "" for a string, 0 for an '
+            "integer and an all-empty changes object" in squashed
+        )
+
+    def test_question_limit_allows_a_missing_move_time_and_an_unclear_block(self):
+        squashed = " ".join(build_system_prompt_chat(DEFAULT_WINDOW).split())
+        assert "or the block they mean is absent or ambiguous (equal titles alone" in squashed

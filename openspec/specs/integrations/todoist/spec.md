@@ -1,7 +1,7 @@
 # integrations/todoist Specification
 
 ## Purpose
-Read-and-complete integration with Todoist through a per-user personal API token. A user connects, re-verifies or disconnects one token. The server encrypts it at rest and lists that user's active tasks for a schedule date, with overdue carry-over on the user's local today. Lists are served from a versioned cache, and closing a task invalidates them. Task text is display-only and never reaches the AI provider.
+Read-and-complete integration with Todoist through a per-user personal API token. A user connects, re-verifies or disconnects one token. The server encrypts it at rest and lists that user's active tasks for a schedule date, with overdue carry-over on the user's local today. Lists are served from a versioned cache, and closing a task invalidates them. Task text stays out of AI prompts until the user adds the task with "Add to day".
 
 ## Requirements
 

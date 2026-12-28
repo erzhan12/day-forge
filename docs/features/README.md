@@ -4,7 +4,7 @@ The numbered `*_PLAN.md` files record a feature proposal at the time it was writ
 
 Do not treat the absence of a review file as proof that a plan is still active. Some work was implemented or superseded without a matching review document. Check the current code and tests before using a plan as a specification.
 
-For current work, start with [`tasks/todo.md`](../../tasks/todo.md) and the status in [`docs/REFACTORING_PLAN.md`](../REFACTORING_PLAN.md). For the implemented design, use [`openspec/specs/`](../../openspec/specs/), [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md), [`RULES.md`](../../RULES.md) (index of `.claude/rules/`), and [`docs/api.md`](../api.md). [`PHASES.md`](../../PHASES.md) is the original roadmap. A feature plan remains useful for the decision and constraints it documents, but current contracts take precedence when they differ.
+Current work is tracked in GitHub Issues; [`tasks/todo.md`](../../tasks/todo.md) holds open decisions that span features. For the implemented design, use [`openspec/specs/`](../../openspec/specs/), [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md), [`RULES.md`](../../RULES.md) (index of `.claude/rules/`), and [`docs/api.md`](../api.md). [`PHASES.md`](../../PHASES.md) is the original roadmap. A feature plan remains useful for the decision and constraints it documents, but current contracts take precedence when they differ.
 
 Examples of historical plans:
 
@@ -27,7 +27,7 @@ Steps:
 1. Write and review `docs/features/NNNN_PLAN.md` as before.
 2. After the plan is approved and the feature branch exists, create the change with `/openspec-propose` or `openspec new change NNNN-slug`. Its spec deltas use `## ADDED`, `## MODIFIED`, `## REMOVED` or `## RENAMED Requirements`. Skip `design.md` when the plan already records the design.
 3. Track implementation in the change's `tasks.md`. `tasks/todo.md` keeps only open decisions that span features.
-4. Before the fast-forward merge, run `openspec archive NNNN-slug` on the feature branch. It folds the deltas into `openspec/specs/` and moves the change to `openspec/changes/archive/`. Main is never edited directly, so archiving happens in the feature PR.
+4. Before the merge, run `openspec archive NNNN-slug` on the feature branch. It folds the deltas into `openspec/specs/` and moves the change to `openspec/changes/archive/`. Main is never edited directly, so archiving happens in the feature PR.
 5. Run `make spec-check`. It runs `openspec validate --all --strict` and checks that every `Enforced:` and `Tests:` anchor still exists.
 
 Renaming or deleting a test or symbol that a spec cites breaks `make spec-check`. Update the anchor in the same change, even when the change is a refactor that alters no behavior.

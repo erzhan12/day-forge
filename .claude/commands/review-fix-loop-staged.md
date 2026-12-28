@@ -12,7 +12,7 @@ For each iteration:
 
 ### 2a. Run code review
 
-For each category below, run a parallel subagent that reads the changed files and the full diff (`git diff --staged` or `git diff HEAD`, matching step 1). Only report actual issues, not generic advice.
+Read the full diff (`git diff --staged` or `git diff HEAD`, matching step 1) and check it against every category below yourself. Use subagents only when the diff splits into large independent parts, one per part. Only report actual issues, not generic advice.
 
 **Categories:**
 
@@ -20,11 +20,11 @@ For each category below, run a parallel subagent that reads the changed files an
 2. **Security** — unsanitized input to shell/DB/HTML, hardcoded secrets, missing auth checks, unsafe deserialization or file paths
 3. **Performance** — N+1 queries, missing temp file cleanup, blocking calls in async code, unbounded fetches
 4. **Testing** — new logic without tests, uncovered edge cases, trivially passing tests
-5. **Documentation** — public API changes without docstring updates, new env vars not in `rules/project.md`
+5. **Documentation** — public API changes without docstring updates, new env vars not in `.claude/rules/project.md`
 
 ### 2b. Classify findings
 
-After subagents complete, classify each finding:
+Classify each finding:
 - **CRITICAL**: Must fix — security vulnerabilities, data loss, crashes, broken functionality
 - **WARNING**: Should fix — bugs, performance issues, missing tests
 - **INFO**: Nice to have — readability, minor improvements
