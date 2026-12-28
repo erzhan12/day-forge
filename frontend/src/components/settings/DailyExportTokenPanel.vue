@@ -51,8 +51,8 @@ function selectValue(event: Event): void {
       <code>GET /api/export/whoop/&lt;date&gt;/</code>. It only authorizes these three
       export endpoints — it cannot edit your schedule or manage this token itself.
       The planning report also shows the titles of blocks you deleted.
-      If WHOOP is connected, it also reads your WHOOP sleep and recovery summary,
-      so treat it as access to health data.
+      If WHOOP is connected, it also reads your WHOOP sleep and recovery summary
+      and your step count, so treat it as access to health data.
     </p>
 
     <p v-if="token.state.error" role="alert" class="export-token-error">

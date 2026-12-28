@@ -2,7 +2,8 @@
 
   - GET /api/whoop/connect/   — login required; 302 → WHOOP consent
   - GET /api/whoop/callback/  — login required; code → tokens, upsert, plain page
-  - GET /api/export/whoop/<date>/ — Bearer export token or session; Markdown
+  - GET /api/export/whoop/<date>/ — Bearer export token or session; Markdown,
+    or the step count with ``?format=json`` (feature 0144)
 
 There is no Settings UI in the MVP (D4), so the callback answers with a
 plain-text "WHOOP connected" / "WHOOP connection failed" page instead of a
@@ -11,6 +12,8 @@ acceptable only because it is bound to the session, popped before it is
 compared (single use) and compared with ``secrets.compare_digest``.
 """
 
+import dataclasses
+import datetime
 import logging
 import secrets
 
@@ -18,15 +21,15 @@ from common.db import write_transaction
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
-from schedules.export_api import _error, _parse_date
+from schedules.export_api import _error, _parse_date, _resolve_format
 from schedules.export_auth import resolve_export_owner
-from schedules.window import user_time_zone_readonly
+from schedules.window import user_local_date_readonly, user_time_zone_readonly
 
 from whoop_sync import service
-from whoop_sync.day import load_day
+from whoop_sync.day import load_day, load_step_day
 from whoop_sync.formatting import format_whoop_day
 from whoop_sync.models import WhoopAccount
 
@@ -111,9 +114,13 @@ _EXPORT_ERRORS = (
 _EXPORT_EXCEPTION_TYPES = tuple(error for error, _, _ in _EXPORT_ERRORS)
 
 
+FIRST_STEP_DATE = datetime.date.min + datetime.timedelta(days=2)
+
+
 @require_http_methods(["GET"])
 def whoop_export(request: HttpRequest, date: str) -> HttpResponse:
-    """Markdown WHOOP summary for one date (feature 0107).
+    """Markdown WHOOP summary for one date (feature 0107), or with
+    ``?format=json`` the step count of its cycle (feature 0144).
 
     Authenticates exactly like the daily export (Bearer export token or an
     active session) and shares its date parsing. Every response is
@@ -123,9 +130,19 @@ def whoop_export(request: HttpRequest, date: str) -> HttpResponse:
     owner, error_response = resolve_export_owner(request)
     if error_response is not None:
         return error_response
+    export_format, error_response = _resolve_format(request)
+    if error_response is not None:
+        return error_response
     parsed_date, error_response = _parse_date(date, owner)
     if error_response is not None:
         return error_response
+    # Read after "today" is parsed, so midnight cannot turn it into a future date.
+    today = user_local_date_readonly(owner) if export_format == "json" else None
+    if today is not None and parsed_date > today:
+        return _error("The date is in the future.", 400)
+    # The sleep window starts a day earlier and is sent in UTC.
+    if today is not None and parsed_date < FIRST_STEP_DATE:
+        return _error("The date is before the first supported date.", 400)
     if not service.is_configured():
         return _error("WHOOP is not configured.", 404)
     account = WhoopAccount.objects.filter(user=owner).first()
@@ -133,14 +150,19 @@ def whoop_export(request: HttpRequest, date: str) -> HttpResponse:
         return _error("WHOOP is not connected.", 404)
 
     try:
-        markdown = format_whoop_day(
-            load_day(account, parsed_date, user_time_zone_readonly(owner))
-        )
+        tz = user_time_zone_readonly(owner)
+        if today is not None:
+            steps = load_step_day(account, parsed_date, tz, today)
+            response = JsonResponse(dataclasses.asdict(steps))
+        else:
+            response = HttpResponse(
+                format_whoop_day(load_day(account, parsed_date, tz)),
+                content_type="text/markdown; charset=utf-8",
+            )
     except _EXPORT_EXCEPTION_TYPES as exc:
         status, detail = next((s, d) for e, s, d in _EXPORT_ERRORS if isinstance(exc, e))
         logger.info("WHOOP export failed for user %s (%s)", owner.pk, type(exc).__name__)
         return _error(detail, status)
 
-    response = HttpResponse(markdown, content_type="text/markdown; charset=utf-8")
     response["Cache-Control"] = "private, no-store"
     return response

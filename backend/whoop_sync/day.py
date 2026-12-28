@@ -9,6 +9,9 @@ For date D in the user's zone:
 3. Previous day's strain: the cycle that ended at the sleep's start.
 4. Workouts: those that started inside that previous cycle, oldest first.
 
+The step count (feature 0144, ``load_step_day``) belongs to a whole cycle, so
+it takes the day from the cycle's main sleep and needs none of steps 2-4.
+
 Records stay in memory; nothing is stored, cached or logged.
 """
 
@@ -31,6 +34,18 @@ class WhoopDay:
     tz: datetime.tzinfo = datetime.UTC
 
 
+@dataclasses.dataclass(frozen=True)
+class StepDay:
+    """The step count of one WHOOP cycle. All ``None`` when there is no cycle."""
+
+    date: datetime.date
+    # The day the cycle belongs to; ``None`` when its sleep does not tell.
+    cycle_date: datetime.date | None = None
+    cycle_id: int | None = None
+    cycle_state: str | None = None
+    step_count: int | None = None
+
+
 def parse_timestamp(value) -> datetime.datetime:
     """Parse a WHOOP ISO-8601 timestamp into an aware datetime."""
     if not isinstance(value, str):
@@ -48,6 +63,16 @@ def _cycle_id(value) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise service.WhoopProviderError("WHOOP record has a malformed cycle id")
     return value
+
+
+def _sleep_window(
+    day: datetime.date, tz: datetime.tzinfo
+) -> tuple[datetime.datetime, datetime.datetime]:
+    """Noon of the day before to noon of ``day``, local."""
+    return (
+        datetime.datetime.combine(day - datetime.timedelta(days=1), NOON, tzinfo=tz),
+        datetime.datetime.combine(day, NOON, tzinfo=tz),
+    )
 
 
 def _main_sleep(records: list[dict]) -> dict | None:
@@ -78,9 +103,7 @@ def _previous_cycle(cycles: list[dict], sleep: dict, sleep_start) -> dict | None
 
 
 def load_day(account, day: datetime.date, tz: datetime.tzinfo) -> WhoopDay:
-    window_start = datetime.datetime.combine(day - datetime.timedelta(days=1), NOON, tzinfo=tz)
-    window_end = datetime.datetime.combine(day, NOON, tzinfo=tz)
-    sleep = _main_sleep(service.fetch_sleeps(account, window_start, window_end))
+    sleep = _main_sleep(service.fetch_sleeps(account, *_sleep_window(day, tz)))
     if sleep is None:
         return WhoopDay(
             date=day, sleep=None, recovery=None, previous_cycle=None, workouts=[], tz=tz
@@ -112,3 +135,67 @@ def load_day(account, day: datetime.date, tz: datetime.tzinfo) -> WhoopDay:
         workouts=workouts,
         tz=tz,
     )
+
+
+def _step_day(day: datetime.date, cycle: dict, cycle_date: datetime.date | None) -> StepDay:
+    """Check the cycle fields the step export returns."""
+    steps = cycle.get("step_count")
+    if steps is not None and (isinstance(steps, bool) or not isinstance(steps, int) or steps < 0):
+        raise service.WhoopProviderError("WHOOP cycle has a malformed step count")
+    end = cycle.get("end")
+    if end is not None:
+        parse_timestamp(end)
+    return StepDay(
+        date=day,
+        cycle_date=cycle_date,
+        cycle_id=_cycle_id(cycle.get("id")),
+        cycle_state="open" if end is None else "closed",
+        step_count=steps,
+    )
+
+
+def _step_sleep(account, day: datetime.date, tz: datetime.tzinfo) -> dict | None:
+    """The day's main sleep among those that start inside its window.
+
+    WHOOP also returns a sleep that was already running at noon. ``load_day``
+    keeps it, but here it would give one cycle's steps to two days.
+    """
+    window_start, window_end = _sleep_window(day, tz)
+    records = service.fetch_sleeps(account, window_start, window_end)
+    _main_sleep(records)  # a malformed record is an error even when it is skipped
+    return _main_sleep(
+        [r for r in records if window_start <= parse_timestamp(r["start"]) < window_end]
+    )
+
+
+def load_step_day(
+    account, day: datetime.date, tz: datetime.tzinfo, today: datetime.date
+) -> StepDay:
+    """Step count for ``day``, which must not be after ``today``.
+
+    A cycle runs from sleep to sleep, so after midnight the open cycle still
+    belongs to yesterday: ``cycle_date`` says so, and stays ``None`` rather
+    than being guessed from the clock.
+    """
+    if day == today:
+        cycle = service.fetch_latest_cycle(account)
+        if cycle is None:
+            return StepDay(date=day)
+        live = _step_day(day, cycle, None)
+        if live.cycle_state != "open":
+            return StepDay(date=day)
+        matches = []
+        for candidate in (day, day - datetime.timedelta(days=1)):
+            sleep = _step_sleep(account, candidate, tz)
+            if sleep is not None and sleep["cycle_id"] == live.cycle_id:
+                matches.append(candidate)
+        return dataclasses.replace(live, cycle_date=matches[0]) if len(matches) == 1 else live
+
+    sleep = _step_sleep(account, day, tz)
+    cycle = None if sleep is None else service.fetch_cycle(account, sleep["cycle_id"])
+    if cycle is None:
+        return StepDay(date=day)
+    result = _step_day(day, cycle, day)
+    if result.cycle_id != sleep["cycle_id"]:
+        raise service.WhoopProviderError("WHOOP returned another cycle than requested")
+    return result

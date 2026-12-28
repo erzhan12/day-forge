@@ -160,10 +160,10 @@ class TestPrivacyDisclosures:
 
     def test_states_what_whoop_data_is_read_and_where_it_goes(self, body):
         assert (
-            "With them Day Forge reads your WHOOP sleep, recovery, cycle strain and workouts"
-            " only when you request a daily summary (for example through your own MCP"
-            " connector to Claude); it returns the summary to you and does not store"
-            " those readings."
+            "With them Day Forge reads your WHOOP sleep, recovery, cycle strain, workouts"
+            " and step count only when you, or an app you gave your export token,"
+            " request a day (for example your own MCP connector to Claude); it returns"
+            " them to whoever asked and does not store those readings."
         ) in body
 
     def test_states_what_habit_reward_receives_and_when(self, body):
@@ -222,6 +222,7 @@ class TestPrivacyDisclosures:
     def test_discloses_what_the_export_token_can_read(self, body):
         text = " ".join(body.split())
         assert "whoever holds it can read your schedule, your planning report" in text
+        assert "your WHOOP summary and step count" in text
         assert "includes the titles and times of blocks you deleted" in text
 
     def test_cache_window_prose_matches_the_settings_it_describes(self, body):

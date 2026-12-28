@@ -29,6 +29,8 @@ SYNTHETIC = json.loads(
     (Path(__file__).resolve().parent / "fixtures" / "whoop" / "synthetic_2026-11-23.json")
     .read_text()
 )
+STEPS = 731946  # distinct from every other number in the fixture and the logs
+CYCLE = {"id": 1002, "start": "2026-11-22T16:49:00.000Z", "end": None, "step_count": STEPS}
 FAR_FUTURE = datetime.datetime(2099, 1, 1, tzinfo=datetime.UTC)
 
 
@@ -89,6 +91,7 @@ def whoop_api():
                 200, json={"records": SYNTHETIC["workouts"], "next_token": None}
             ),
             "token": mock.post(TOKEN_URI).respond(500),
+            "by_id": mock.get(f"{API_BASE}/v2/cycle/1002").respond(200, json=CYCLE),
         }
         yield routes
 
@@ -119,18 +122,40 @@ class TestSuccess:
         assert response.status_code == 200
         assert response.content.decode().startswith("## whoop · 2026-11-23\n")
 
+    def test_default_and_explicit_markdown_are_unchanged(
+        self, client, account, raw_token, whoop_api
+    ):
+        seen = []
+        for params in ({}, {"format": "markdown"}):
+            before = {name: route.call_count for name, route in whoop_api.items()}
+            response = client.get(_url("2026-11-23"), params, **_bearer(raw_token))
+            assert response.status_code == 200
+            assert response.content.decode() == PLAN_EXAMPLE
+            assert response["Content-Type"] == "text/markdown; charset=utf-8"
+            calls = {name: r.call_count - before[name] for name, r in whoop_api.items()}
+            assert calls == {
+                "sleep": 1, "cycle": 1, "recovery": 1, "workout": 1, "token": 0, "by_id": 0,
+            }
+            seen.append({name: str(r.calls.last.request.url)
+                         for name, r in whoop_api.items() if r.called})
+        assert seen[0] == seen[1]
+        assert "limit=2" in seen[0]["cycle"] and "end=" in seen[0]["cycle"]
+
+    @pytest.mark.parametrize("params", [{}, {"format": "json"}], ids=["markdown", "json"])
     def test_stores_caches_and_logs_no_whoop_data(
-        self, client, account, raw_token, whoop_api, caplog
+        self, client, account, raw_token, whoop_api, caplog, params
     ):
         caplog.set_level(logging.DEBUG)
         before = WhoopAccount.objects.get(pk=account.pk)
-        response = client.get(_url("2026-11-23"), **_bearer(raw_token))
+        response = client.get(_url("2026-11-23"), params, **_bearer(raw_token))
         assert response.status_code == 200
         after = WhoopAccount.objects.get(pk=account.pk)
         assert after.updated_at == before.updated_at
         assert cache._cache == {}  # LocMemCache: nothing was cached
-        for value in ("31.1", "16.4", "HIIT", "sleep-main", "access-0", "refresh-0"):
+        for value in ("31.1", "16.4", "HIIT", "sleep-main", "access-0", "refresh-0", str(STEPS)):
             assert value not in caplog.text
+        if params:
+            assert response.json()["step_count"] == STEPS
 
 
 class TestAuthentication:
@@ -234,6 +259,143 @@ class TestErrors:
     def test_non_get_is_405(self, client, account, raw_token, method):
         response = getattr(client, method)(_url("2026-11-23"), **_bearer(raw_token))
         assert response.status_code == 405
+
+
+def _get_steps(client, token, date="2026-11-23", fmt="json"):
+    return client.get(_url(date), {"format": fmt}, **_bearer(token))
+
+
+def _freeze(monkeypatch, *args):
+    frozen = datetime.datetime(*args, tzinfo=datetime.UTC)
+    monkeypatch.setattr(window.timezone, "now", lambda: frozen)
+
+
+class TestSteps:
+    EXPECTED = {
+        "date": "2026-11-23", "cycle_date": "2026-11-23", "cycle_id": 1002,
+        "cycle_state": "open", "step_count": STEPS,
+    }
+
+    def _assert_steps(self, response, whoop_api):
+        assert response.status_code == 200
+        assert response.json() == self.EXPECTED
+        assert response["Content-Type"] == "application/json"
+        assert response["Cache-Control"] == "private, no-store"
+        assert whoop_api["recovery"].called is False
+        assert whoop_api["workout"].called is False
+
+    def test_bearer_reads_an_earlier_day(self, client, account, raw_token, whoop_api):
+        self._assert_steps(_get_steps(client, raw_token), whoop_api)
+        assert whoop_api["cycle"].called is False
+
+    def test_session_also_works(self, auth_client, account, whoop_api):
+        response = auth_client.get(_url("2026-11-23"), {"format": "json"})
+        self._assert_steps(response, whoop_api)
+
+    @pytest.mark.parametrize("date", ["today", "2026-11-23"])
+    def test_today_uses_the_live_cycle_in_the_owners_zone(
+        self, client, account, raw_token, whoop_api, monkeypatch, date
+    ):
+        # 20:30 UTC on 22 Nov is already 23 Nov in Asia/Almaty (UTC+5).
+        _freeze(monkeypatch, 2026, 11, 22, 20, 30)
+        whoop_api["cycle"].respond(200, json={"records": [CYCLE], "next_token": "more"})
+        self._assert_steps(_get_steps(client, raw_token, date), whoop_api)
+        assert dict(whoop_api["cycle"].calls.last.request.url.params) == {"limit": "1"}
+        assert whoop_api["by_id"].called is False
+
+    @pytest.mark.parametrize("cycle,steps", [
+        ({**CYCLE, "step_count": None}, None),
+        ({k: v for k, v in CYCLE.items() if k != "step_count"}, None),
+        ({**CYCLE, "step_count": 0}, 0),
+    ], ids=["null", "omitted", "zero"])
+    def test_missing_steps_are_null_and_zero_is_kept(
+        self, client, account, raw_token, whoop_api, cycle, steps
+    ):
+        whoop_api["by_id"].respond(200, json=cycle)
+        response = _get_steps(client, raw_token)
+        assert response.status_code == 200
+        assert response.json() == {**self.EXPECTED, "step_count": steps}
+
+    def test_no_cycle_is_200_with_null_fields(self, client, account, raw_token, whoop_api):
+        whoop_api["by_id"].respond(404)
+        response = _get_steps(client, raw_token)
+        assert response.status_code == 200
+        assert response.json() == {
+            "date": "2026-11-23", "cycle_date": None, "cycle_id": None,
+            "cycle_state": None, "step_count": None,
+        }
+
+
+class TestStepErrors:
+    @pytest.mark.parametrize("fmt", ["xml", "", "JSON"])
+    def test_unsupported_format_is_400(self, client, account, raw_token, whoop_api, fmt):
+        response = _get_steps(client, raw_token, fmt=fmt)
+        assert response.status_code == 400
+        assert response["Cache-Control"] == "private, no-store"
+        assert not any(route.called for route in whoop_api.values())
+
+    def test_future_date_is_400_in_the_owners_zone(
+        self, client, account, raw_token, whoop_api, monkeypatch
+    ):
+        _freeze(monkeypatch, 2026, 11, 22, 18, 30)  # 23:30 on 22 Nov in Almaty
+        response = _get_steps(client, raw_token)
+        assert response.status_code == 400
+        assert response["Cache-Control"] == "private, no-store"
+        assert not any(route.called for route in whoop_api.values())
+        _freeze(monkeypatch, 2026, 11, 22, 19, 0)  # midnight: 23 Nov has begun
+        assert _get_steps(client, raw_token).status_code == 200
+
+    @pytest.mark.parametrize("date,status", [
+        ("0001-01-01", 400), ("0001-01-02", 400), ("0001-01-03", 200),
+    ])
+    def test_dates_without_a_sleep_window_are_400(
+        self, client, account, raw_token, whoop_api, date, status
+    ):
+        # UTC+14: this window starts furthest back in UTC.
+        UserScheduleSettings.objects.update(time_zone="Pacific/Kiritimati")
+        response = _get_steps(client, raw_token, date)
+        assert response.status_code == status
+        assert response["Cache-Control"] == "private, no-store"
+        assert whoop_api["sleep"].called is (status == 200)
+
+    def test_anonymous_is_401(self, client, account, whoop_api):
+        response = client.get(_url("2026-11-23"), {"format": "json"})
+        assert response.status_code == 401
+        assert response["Cache-Control"] == "private, no-store"
+
+    def test_not_connected_is_404(self, client, raw_token, whoop_api):
+        response = _get_steps(client, raw_token)
+        assert response.status_code == 404
+        assert whoop_api["sleep"].called is False
+
+    def test_rejected_refresh_is_409(self, client, account, raw_token, whoop_api):
+        account.access_token_expiry = None
+        account.save()
+        whoop_api["token"].respond(400, json={"error": "invalid_grant"})
+        assert _get_steps(client, raw_token).status_code == 409
+
+    @pytest.mark.parametrize("provider,status", [(429, 429), (503, 502)])
+    def test_provider_failures_keep_their_status_without_the_body(
+        self, client, account, raw_token, whoop_api, provider, status
+    ):
+        whoop_api["by_id"].respond(provider, text="PROVIDER_BODY")
+        response = _get_steps(client, raw_token)
+        assert response.status_code == status
+        assert response["Cache-Control"] == "private, no-store"
+        assert "PROVIDER_BODY" not in response.content.decode()
+
+    @pytest.mark.parametrize("bad", [
+        {"step_count": -731946}, {"step_count": True}, {"step_count": "731946"}, {"id": 731946},
+    ], ids=str)
+    def test_malformed_cycle_is_502_without_its_values(
+        self, client, account, raw_token, whoop_api, bad, caplog
+    ):
+        caplog.set_level(logging.DEBUG)
+        whoop_api["by_id"].respond(200, json={**CYCLE, **bad})
+        response = _get_steps(client, raw_token)
+        assert response.status_code == 502
+        assert response.json()["errors"]["detail"] == "WHOOP is unavailable. Try again later."
+        assert "731946" not in response.content.decode() + caplog.text
 
 
 def test_ai_packages_never_import_whoop():

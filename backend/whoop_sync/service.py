@@ -387,6 +387,17 @@ def fetch_cycles_ending_by(account, end: datetime.datetime, *, limit: int) -> li
     return _collection(account, "/v2/cycle", params, max_pages=1)
 
 
+def fetch_latest_cycle(account) -> dict | None:
+    """The newest cycle, open or closed, or ``None`` when WHOOP has none (one page)."""
+    records = _collection(account, "/v2/cycle", {"limit": 1}, max_pages=1)
+    return records[0] if records else None
+
+
+def fetch_cycle(account, cycle_id) -> dict | None:
+    """One cycle by ID, or ``None`` when WHOOP does not have it."""
+    return _api_get(account, f"/v2/cycle/{int(cycle_id)}", allow_404=True)
+
+
 def fetch_recovery(account, cycle_id) -> dict | None:
     """Recovery for one cycle, or ``None`` when WHOOP has none for it."""
     return _api_get(account, f"/v2/cycle/{int(cycle_id)}/recovery", allow_404=True)
