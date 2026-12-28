@@ -73,6 +73,52 @@ def test_fetch_filters_todos_and_due_dailies_for_client_today(account):
     assert get.call_args_list[1].kwargs["params"] == {"type": "dailys"}
 
 
+def _due_daily(**fields):
+    return {"id": "d", "text": "Daily", "isDue": True, "completed": False, **fields}
+
+
+def _fetch_today(account, *, todos=(), dailies=()):
+    target = datetime.date(2026, 7, 22)
+    with patch("habitica_sync.service.requests.get") as get:
+        get.side_effect = [_response(data=list(todos)), _response(data=list(dailies))]
+        return service.fetch_tasks_for_date(account, target, local_today=target)
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ({"value": -14.125, "streak": 6}, (-14.125, 6)),
+        ({"value": 0, "streak": 0}, (0.0, 0)),
+        ({}, (None, None)),
+        ({"value": None, "streak": None}, (None, None)),
+    ],
+)
+def test_daily_keeps_value_and_streak(account, raw, expected):
+    [task] = _fetch_today(account, dailies=[_due_daily(**raw)])
+    assert (task.value, task.streak) == expected
+    assert task.value is None or type(task.value) is float
+
+
+@pytest.mark.parametrize(
+    "raw", [True, "3.4", "", [], {}, float("nan"), float("inf"), float("-inf"), 10**400]
+)
+def test_malformed_daily_value_is_null(account, raw):
+    [task] = _fetch_today(account, dailies=[_due_daily(value=raw, streak=3)])
+    assert (task.value, task.streak) == (None, 3)
+
+
+@pytest.mark.parametrize("raw", [True, False, -1, 2.5, "4", [], float("nan")])
+def test_malformed_daily_streak_is_null(account, raw):
+    [task] = _fetch_today(account, dailies=[_due_daily(value=1.5, streak=raw)])
+    assert (task.value, task.streak) == (1.5, None)
+
+
+def test_todo_has_no_value_or_streak(account):
+    todo = {"id": "t", "text": "Todo", "date": None, "completed": False, "value": -5, "streak": 4}
+    [task] = _fetch_today(account, todos=[todo])
+    assert (task.value, task.streak) == (None, None)
+
+
 def test_fetch_preserves_api_array_order_within_type(account):
     """Sidebar order follows Habitica API array order, not due date/title.
 

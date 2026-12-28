@@ -12,6 +12,9 @@ class NormalizedHabiticaTask:
     due_date: str | None
     completed: bool
     position: int = 0
+    # Habitica's own rating and streak, for dailies only.
+    value: float | None = None
+    streak: int | None = None
 
 
 def normalized_task_to_dict(task: NormalizedHabiticaTask) -> dict:
@@ -21,6 +24,8 @@ def normalized_task_to_dict(task: NormalizedHabiticaTask) -> dict:
         "type": task.type,
         "due_date": task.due_date,
         "completed": task.completed,
+        "value": task.value,
+        "streak": task.streak,
     }
 
 

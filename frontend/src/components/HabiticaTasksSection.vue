@@ -1,19 +1,24 @@
 <script setup lang="ts">
+import { computed } from "vue"
 import type { HabiticaTask } from "../types/habitica"
 import type { HabitRewardOfDay } from "../types/habitReward"
+import { habiticaHealth } from "../utils/habiticaHealth"
 import { rewardParts } from "../utils/habitReward"
 import { lockLeavingTaskRow } from "../utils/taskRowLeave"
 import { useAddToDay } from "../composables/useAddToDay"
 import AddToDayButton from "./AddToDayButton.vue"
+import HabiticaHealth from "./HabiticaHealth.vue"
 import { useTaskSync } from "../composables/useTaskSync"
 
-defineProps<{
+const props = defineProps<{
   tasks: HabiticaTask[]
   newDayDue?: boolean
   habitRewards?: HabitRewardOfDay[]
   loading: boolean
   error: string | null
 }>()
+
+const rows = computed(() => props.tasks.map((task) => ({ task, health: habiticaHealth(task) })))
 
 const addToDay = useAddToDay()
 const taskSync = useTaskSync()
@@ -67,9 +72,10 @@ async function onComplete(event: Event, id: string) {
          animation; `.habitica-list:empty` hides it once nothing is left. -->
     <TransitionGroup tag="ul" name="df-task" class="habitica-list" @before-leave="lockLeavingTaskRow">
       <li
-        v-for="task in tasks"
+        v-for="{ task, health } in rows"
         :key="task.id"
         class="habitica-item"
+        :data-tier="health?.tier"
         data-testid="habitica-task"
       >
         <input
@@ -77,10 +83,12 @@ async function onComplete(event: Event, id: string) {
           class="habitica-complete df-checkbox"
           data-testid="habitica-complete"
           :aria-label="`Complete Habitica task: ${task.title}`"
+          :aria-describedby="health ? `habitica-health-${task.id}` : undefined"
           :disabled="taskSync?.isLinked('habitica', task.id) && taskSync.isDisabled.value"
           @change="onComplete($event, task.id)"
         />
         <span :id="`habitica-title-${task.id}`" class="habitica-task-title df-task-title">{{ task.title }}</span>
+        <HabiticaHealth v-if="health" :health="health" :label-id="`habitica-health-${task.id}`" />
         <AddToDayButton
           v-if="addToDay"
           :state="addToDay.stateOf('habitica', task.id)"
@@ -166,7 +174,8 @@ async function onComplete(event: Event, id: string) {
 
 .habitica-list {
   list-style: none;
-  margin: 0;
+  /* The rows reach the panel's edges, where the health rail sits. */
+  margin: 0 -12px;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -178,15 +187,53 @@ async function onComplete(event: Event, id: string) {
 }
 
 .habitica-item {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   /* The "Add to day" button takes a third column only where it is offered. */
   grid-auto-flow: column;
   gap: 8px;
   align-items: center;
-  padding: 4px 0;
+  padding: 4px 12px;
   color: var(--text-primary);
   flex-shrink: 0;
+}
+
+/* Health of a Daily (feature 0146). */
+.habitica-item[data-tier]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background-color: var(--habitica-tier);
+  transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.habitica-item[data-tier="darkred"] { --habitica-tier: var(--hh-darkred); }
+.habitica-item[data-tier="red"] { --habitica-tier: var(--hh-red); }
+.habitica-item[data-tier="orange"] { --habitica-tier: var(--hh-orange); }
+/* Most rows are neutral, so they stay quieter than --hh-yellow. */
+.habitica-item[data-tier="yellow"] { --habitica-tier: var(--hh-neutral-quiet); }
+.habitica-item[data-tier="green"] { --habitica-tier: var(--hh-green); }
+.habitica-item[data-tier="lightblue"] { --habitica-tier: var(--hh-lightblue); }
+.habitica-item[data-tier="brightblue"] { --habitica-tier: var(--hh-brightblue); }
+
+/* The list holds open items only: a row is completed from its tick until it leaves. */
+.habitica-item:has(.habitica-complete:checked)::before {
+  opacity: 0.28;
+}
+
+.habitica-item:has(.habitica-complete:checked) :deep(.habitica-streak) {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .habitica-item[data-tier]::before {
+    transition: none;
+  }
 }
 
 .habitica-item:hover {

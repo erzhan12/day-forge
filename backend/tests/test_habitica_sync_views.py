@@ -149,8 +149,37 @@ def test_tasks_cache_hit_miss_and_refresh(auth_client, account):
             "type": "todo",
             "due_date": "2026-07-22",
             "completed": False,
+            "value": None,
+            "streak": None,
         }
     ]
+
+
+def test_tasks_return_daily_health_also_from_cache(auth_client, account):
+    task = NormalizedHabiticaTask(
+        id="d", title="D", type="daily", due_date=None, completed=False, value=-14.1, streak=6
+    )
+    with patch("habitica_sync.service.fetch_tasks_for_date", return_value=[task]) as fetch:
+        fresh = auth_client.get("/api/habitica/tasks/2026-07-22/")
+        cached = auth_client.get("/api/habitica/tasks/2026-07-22/")
+
+    assert fetch.call_count == 1
+    for response in (fresh, cached):
+        [row] = response.json()["tasks"]
+        assert (row["value"], row["streak"]) == (-14.1, 6)
+
+
+def test_tasks_serve_cached_entry_without_daily_health(auth_client, account):
+    old = {"id": "d", "title": "D", "type": "daily", "due_date": None, "completed": False}
+    with (
+        patch("habitica_sync.views.habitica_cache.get_cached_tasks", return_value=[old]),
+        patch("habitica_sync.service.fetch_tasks_for_date") as fetch,
+    ):
+        response = auth_client.get("/api/habitica/tasks/2026-07-22/")
+
+    assert response.status_code == 200
+    assert response.json()["tasks"] == [old]
+    fetch.assert_not_called()
 
 
 @pytest.mark.parametrize(

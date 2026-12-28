@@ -4,22 +4,29 @@
 // task rail and the block cards clip overflow, so it is teleported to <body>.
 import { onBeforeUnmount, ref, watch } from "vue"
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   anchor: HTMLElement | null
   text: string
-}>()
+  /** The edge of the anchor the label is aligned with. */
+  align?: "start" | "end"
+  /** Selector of controls inside the anchor that have a label of their own. */
+  skip?: string
+}>(), { align: "end", skip: undefined })
 
 const HOVER_DELAY_MS = 300
 const open = ref(false)
 const style = ref<Record<string, string>>({})
 let timer: ReturnType<typeof setTimeout> | undefined
+let overSkipped = false
 
 function place(): void {
   const rect = props.anchor?.getBoundingClientRect()
   if (!rect) return
   const above = rect.top >= 40
   style.value = {
-    right: `${Math.round(document.documentElement.clientWidth - rect.right)}px`,
+    ...(props.align === "start"
+      ? { left: `${Math.max(8, Math.round(rect.left))}px` }
+      : { right: `${Math.round(document.documentElement.clientWidth - rect.right)}px` }),
     ...(above
       ? { bottom: `${Math.round(window.innerHeight - rect.top + 6)}px` }
       : { top: `${Math.round(rect.bottom + 6)}px` }),
@@ -39,19 +46,35 @@ function hide(): void {
   open.value = false
 }
 
+function skipped(event: Event): boolean {
+  return props.skip !== undefined && (event.target as Element).closest(props.skip) !== null
+}
+
 const listeners: [string, (event: Event) => void][] = [
-  ["mouseenter", () => show(HOVER_DELAY_MS)],
-  ["mouseleave", hide],
+  // "mouseover" comes first when the pointer enters the anchor on a skipped control.
+  ["mouseover", (event) => {
+    overSkipped = skipped(event)
+    if (overSkipped) hide()
+  }],
+  ["mouseenter", () => { if (!overSkipped) show(HOVER_DELAY_MS) }],
+  ["mouseleave", () => {
+    overSkipped = false
+    hide()
+  }],
+  // Leaving the anchor together with the control ends with "mouseleave".
+  ["mouseout", (event) => { if (skipped(event)) show(HOVER_DELAY_MS) }],
   ["focus", (event) => {
-    if ((event.target as Element).matches(":focus-visible")) show(0)
+    if (!skipped(event) && (event.target as Element).matches(":focus-visible")) show(0)
   }],
   ["blur", hide],
 ]
 
 watch(() => props.anchor, (next, previous) => {
   for (const [name, listener] of listeners) {
-    previous?.removeEventListener(name, listener)
-    next?.addEventListener(name, listener)
+    // Focus does not bubble, and the anchor may only contain the control.
+    const capture = name === "focus" || name === "blur"
+    previous?.removeEventListener(name, listener, capture)
+    next?.addEventListener(name, listener, capture)
   }
 }, { immediate: true })
 
@@ -100,5 +123,12 @@ onBeforeUnmount(() => {
 .hint-tip-enter-from,
 .hint-tip-leave-to {
   opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint-tip-enter-active,
+  .hint-tip-leave-active {
+    transition: none;
+  }
 }
 </style>

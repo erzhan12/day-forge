@@ -98,6 +98,16 @@
   --plan-afterwards: #7e4f96;
   --plan-ai-draft: #5f6670;
   --plan-unknown: #6e685e;
+
+  /* Health tiers of a Habitica Daily (feature 0146) */
+  --hh-darkred: #8e2f2a;
+  --hh-red: #b4453a;
+  --hh-orange: #a8651a;
+  --hh-yellow: #8a7420;
+  --hh-neutral-quiet: #8c8262;
+  --hh-green: #3f7d52;
+  --hh-lightblue: #2f7a9c;
+  --hh-brightblue: #2b5fb3;
 }
 
 /* -- Classic (explicit, same as :root) ---------------------------------- */
@@ -149,6 +159,16 @@ html[data-theme="classic"] {
   --plan-afterwards: #7e4f96;
   --plan-ai-draft: #5f6670;
   --plan-unknown: #6e685e;
+
+  /* Health tiers of a Habitica Daily (feature 0146) */
+  --hh-darkred: #8e2f2a;
+  --hh-red: #b4453a;
+  --hh-orange: #a8651a;
+  --hh-yellow: #8a7420;
+  --hh-neutral-quiet: #8c8262;
+  --hh-green: #3f7d52;
+  --hh-lightblue: #2f7a9c;
+  --hh-brightblue: #2b5fb3;
 }
 
 /* -- Strategic ---------------------------------------------------------- *
@@ -220,6 +240,16 @@ html[data-theme="strategic"] {
   --plan-afterwards: #c9a0dc;
   --plan-ai-draft: #a3a8b0;
   --plan-unknown: #9a948a;
+
+  /* Health tiers of a Habitica Daily (feature 0146) */
+  --hh-darkred: #c9706a;
+  --hh-red: #dc8a7c;
+  --hh-orange: #d6a066;
+  --hh-yellow: #c9b878;
+  --hh-neutral-quiet: #a8a08a;
+  --hh-green: #86b58f;
+  --hh-lightblue: #7fb3cc;
+  --hh-brightblue: #6f9fe0;
 }
 
 /* -- Light Premium ----------------------------------------------------- *
@@ -275,6 +305,16 @@ html[data-theme="light_premium"] {
   --plan-afterwards: #7e4f96;
   --plan-ai-draft: #5f6670;
   --plan-unknown: #6e685e;
+
+  /* Health tiers of a Habitica Daily (feature 0146) */
+  --hh-darkred: #8e2f2a;
+  --hh-red: #b4453a;
+  --hh-orange: #a8651a;
+  --hh-yellow: #8a7420;
+  --hh-neutral-quiet: #8c8262;
+  --hh-green: #3f7d52;
+  --hh-lightblue: #2f7a9c;
+  --hh-brightblue: #2b5fb3;
 }
 
 /* -- Dark 4a ----------------------------------------------------------- */
@@ -349,6 +389,16 @@ html[data-theme="dark_4a"] {
   --plan-afterwards: #c9a0dc;
   --plan-ai-draft: #a3a8b0;
   --plan-unknown: #9a948a;
+
+  /* Health tiers of a Habitica Daily (feature 0146) */
+  --hh-darkred: #c9706a;
+  --hh-red: #dc8a7c;
+  --hh-orange: #d6a066;
+  --hh-yellow: #c9b878;
+  --hh-neutral-quiet: #a8a08a;
+  --hh-green: #86b58f;
+  --hh-lightblue: #7fb3cc;
+  --hh-brightblue: #6f9fe0;
 }
 
 /* -- Base ---------------------------------------------------------------- */

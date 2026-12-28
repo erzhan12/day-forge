@@ -1194,7 +1194,9 @@ Success:
       "title": "Morning routine",
       "type": "daily",
       "due_date": null,
-      "completed": false
+      "completed": false,
+      "value": -14.1,
+      "streak": 6
     }
   ],
   "new_day_due": false,
@@ -1206,6 +1208,11 @@ Success:
   ]
 }
 ```
+
+`value` is Habitica's rating of a daily, a finite number, and `streak` its
+non-negative streak (feature 0146). Either is `null` when Habitica sends none or
+a malformed one, and both are always `null` for a todo. An entry cached before the
+fields existed lacks them until it expires.
 
 `new_day_due` is `true` only for today, when the last habit-reward check (at
 most 20 minutes old) saw that Habitica has not started its new day yet. It needs

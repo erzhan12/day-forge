@@ -4,6 +4,9 @@ export interface HabiticaTask {
   type: "todo" | "daily"
   due_date: string | null
   completed: boolean
+  /** Dailies only; also missing in a list cached before feature 0146. */
+  value?: number | null
+  streak?: number | null
 }
 
 export interface HabiticaAccountStatus {

@@ -154,7 +154,7 @@ Tests: backend/tests/test_habitica_sync_service.py::test_fetch_filters_todos_and
 Tests: backend/tests/test_habitica_sync_service.py::test_future_exact_date_skips_dailies_and_undated_overdue
 
 ### Requirement: Task ordering and shape
-The system SHALL list dailies before todos and keep Habitica's API array order within each type, and SHALL serialise each task as `id`, `title`, `type`, `due_date` and `completed`.
+The system SHALL list dailies before todos and keep Habitica's API array order within each type, and SHALL serialise each task as `id`, `title`, `type`, `due_date`, `completed`, `value` and `streak`.
 Enforced: backend/habitica_sync/service.py::fetch_tasks_for_date, backend/habitica_sync/schemas.py::normalized_task_to_dict
 
 #### Scenario: Order follows the API
@@ -342,3 +342,31 @@ Tests: backend/tests/test_habitica_sync_views.py::test_empty_task_id_does_not_ma
 - **THEN** the upstream URL percent-encodes the unexpected character and keeps the `/score/up` suffix, or the call raises `ValueError` and makes no HTTP request
 
 Tests: backend/tests/test_habitica_sync_service.py::test_complete_task_percent_encodes_unexpected_character, backend/tests/test_habitica_sync_service.py::test_complete_task_rejects_dot_segments
+
+### Requirement: Daily health fields
+A daily SHALL carry Habitica's `value` as a finite number and its `streak` as a non-negative integer. A missing or malformed one SHALL be null and MUST NOT drop the task. Both SHALL be null for a todo.
+Enforced: backend/habitica_sync/service.py::_normalize_daily, backend/habitica_sync/service.py::_normalize_todo
+
+#### Scenario: Valid daily
+- **WHEN** Habitica returns a due daily with a value and a streak
+- **THEN** the response has both, also when it comes from the cache
+
+Tests: backend/tests/test_habitica_sync_service.py::test_daily_keeps_value_and_streak, backend/tests/test_habitica_sync_views.py::test_tasks_return_daily_health_also_from_cache
+
+#### Scenario: Malformed fields
+- **WHEN** the value is a boolean, text or not finite, or the streak is a boolean, negative or not an integer
+- **THEN** that field is null and the daily is still listed
+
+Tests: backend/tests/test_habitica_sync_service.py::test_malformed_daily_value_is_null, backend/tests/test_habitica_sync_service.py::test_malformed_daily_streak_is_null
+
+#### Scenario: Todo
+- **WHEN** Habitica returns a todo with a value
+- **THEN** its `value` and `streak` are null
+
+Tests: backend/tests/test_habitica_sync_service.py::test_todo_has_no_value_or_streak
+
+#### Scenario: Entry cached before the fields existed
+- **WHEN** the cached list has no `value` and `streak`
+- **THEN** it is served as it is
+
+Tests: backend/tests/test_habitica_sync_views.py::test_tasks_serve_cached_entry_without_daily_health
