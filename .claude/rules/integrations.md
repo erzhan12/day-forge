@@ -38,12 +38,16 @@ paths:
   - "frontend/src/components/ExternalRail4a.vue"
   - "frontend/src/components/RailSection.vue"
   - "frontend/src/components/HabiticaTasksSection.vue"
+  - "frontend/src/components/HabiticaHealth.vue"
+  - "frontend/src/components/HintTip.vue"
+  - "frontend/src/utils/habiticaHealth.ts"
   - "frontend/src/components/TodoistTasksPanel.vue"
   - "frontend/src/components/TravelRulesList.vue"
   - "frontend/src/components/AddToScheduleDialog.vue"
   - "frontend/src/components/settings/SettingsIntegrationsPanel.vue"
   - "frontend/tests/External*.ts"
   - "frontend/tests/Habitica*.ts"
+  - "frontend/tests/habiticaHealth.test.ts"
   - "frontend/tests/Todoist*.ts"
   - "frontend/tests/TravelRulesList.test.ts"
   - "frontend/tests/AddToScheduleDialog.test.ts"
@@ -66,3 +70,4 @@ paths:
 - Habitica history facts behind it: a missed Daily gets an entry with `completed: false` at the day turnover, so only `completed: true` counts. "-" on a Habit raises `scoredDown` and moves the entry's time, but never lowers `scoredUp`. The "yesterday" prompt ticks Dailies just before the turnover, so a tick followed by a turnover on the same day belongs to the day before, unless Day Forge made it. Code that ticks a Daily in Habitica must therefore call `record_daily_click` before the request, because the answer can be lost. Turnover times are in `history.exp` of `GET /user`; Habitica runs the turnover only on `POST /cron`, which Day Forge never sends because it applies damage.
 - Calendar provider requests span the saved-zone local day converted to UTC, including daylight-saving transitions. Timed events carry UTC instants; all-day events carry inclusive start and exclusive end dates. Import computes local block times for the viewed day before POST. Travel rules match keyword rules first, then calendar-only rules, in ascending order within each class. Rule and travel-rule swaps use their atomic swap endpoints rather than two PATCH requests. See [R08](../../docs/REFACTORING_R08.md).
 - External calendar `ee-item--past` uses the saved-zone civil date from `useNowMinutes.todayDate` (`nowDate` is null off-today and cannot classify a yesterday view after midnight). Schedule passes `todayDate` into every `ExternalEventsPanel`. A panel must not cache a one-shot `todayString()` for its lifetime; if `todayDate` is omitted, re-sample `todayString(timeZone)` when `nowMinutes` ticks. See feature 0112 and issue #229.
+- Health of a Habitica Daily (feature 0146): `value` and `streak` come with the task list and are null for To-dos; a list cached before them has neither key. The rail is a `::before` at the row's left edge, so the row must reach the edge of the box that clips it: the classic list has -12 px side margins, and rows in the Dark 4a rail end at the section's edge (`ExternalRail4a.vue`). `HintTip` on a whole row needs `skip` for controls that have a tooltip of their own.

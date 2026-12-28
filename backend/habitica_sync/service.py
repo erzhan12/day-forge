@@ -1,6 +1,7 @@
 """Habitica REST client wrapper for the habitica_sync app."""
 
 import logging
+import math
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -111,6 +112,21 @@ def _normalize_due_date(raw: str | None) -> str | None:
     return date.fromisoformat(raw).isoformat()
 
 
+def _finite_float(raw) -> float | None:
+    # ``type`` and not ``isinstance``: a bool is an int.
+    if type(raw) not in (int, float):
+        return None
+    try:
+        number = float(raw)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _non_negative_int(raw) -> int | None:
+    return raw if type(raw) is int and raw >= 0 else None
+
+
 def _normalize_todo(task, *, position: int = 0) -> NormalizedHabiticaTask:
     return NormalizedHabiticaTask(
         id=str(task["id"]),
@@ -130,6 +146,8 @@ def _normalize_daily(task, *, position: int = 0) -> NormalizedHabiticaTask:
         due_date=None,
         completed=bool(task.get("completed")),
         position=position,
+        value=_finite_float(task.get("value")),
+        streak=_non_negative_int(task.get("streak")),
     )
 
 
