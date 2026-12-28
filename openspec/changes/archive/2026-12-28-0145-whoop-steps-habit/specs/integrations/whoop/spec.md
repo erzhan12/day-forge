@@ -15,7 +15,7 @@ Tests: backend/tests/test_whoop_export_api.py::TestSuccess::test_stores_caches_a
 ## ADDED Requirements
 
 ### Requirement: Settled steps
-A use of steps that cannot be undone SHALL count a running cycle only on its own day, and an earlier day only when its cycle ended before noon of the next day. When the day is not certain it SHALL count no day.
+A use of steps that Day Forge cannot undo SHALL count a running cycle only on its own day, and an earlier day only when its cycle ended before noon of the next day. When the day is not certain it SHALL count no day.
 Enforced: backend/whoop_sync/day.py::load_settled_steps
 
 #### Scenario: Missed night

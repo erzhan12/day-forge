@@ -232,8 +232,9 @@ async function onConfirmSteps() {
 
       <div v-else-if="pending" class="reward-confirm" role="group" aria-label="Confirm the pair" data-testid="habit-reward-confirm">
         <p class="reward-status">
-          Pair “{{ pending.item.title }}” with habit ID {{ pending.habitId }}? Check the ID: a completion sent to
-          habit-reward cannot be undone, even if you untick the item later. Marks made before now are not sent.
+          Pair “{{ pending.item.title }}” with habit ID {{ pending.habitId }}? Check the ID: Day Forge
+          cannot undo a completion, even if you untick the item later;
+          you can undo it only in habit-reward. Marks made before now are not sent.
         </p>
         <div class="reward-row">
           <button
@@ -322,8 +323,8 @@ async function onConfirmSteps() {
 
         <div v-if="pendingSteps" class="reward-confirm" role="group" aria-label="Confirm the step goal" data-testid="habit-reward-steps-confirm">
           <p class="reward-status">
-            Complete habit ID {{ pendingSteps.habitId }} at {{ pendingSteps.goal }} steps? Check the ID: a completion
-            sent to habit-reward cannot be undone. Today counts at once if the goal is already reached. If you remove
+            Complete habit ID {{ pendingSteps.habitId }} at {{ pendingSteps.goal }} steps? Check the ID: Day Forge
+            cannot undo a completion; you can undo it only in habit-reward. Today counts at once if the goal is already reached. If you remove
             the goal and add it again, a day you reverted in habit-reward can be completed again.
           </p>
           <div class="reward-row">

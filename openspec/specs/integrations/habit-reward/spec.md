@@ -179,7 +179,7 @@ Tests: backend/tests/test_habit_reward_views.py::TestItems::test_lists_own_daili
 
 #### Scenario: Create
 - **WHEN** the user pairs an item in Settings
-- **THEN** the page first says that a completion cannot be undone and saves only after the confirmation
+- **THEN** the page first says that Day Forge cannot undo a completion and saves only after the confirmation
 
 Tests: backend/tests/test_habit_reward_views.py::TestLinks::test_pairs_an_item_from_now_on, frontend/tests/HabitRewardPanel.test.ts::HabitRewardPanel::creates a pair only after its confirmation
 
@@ -374,7 +374,7 @@ Tests: backend/tests/test_habit_reward_steps.py::TestSending::test_a_reached_goa
 Tests: backend/tests/test_habit_reward_steps.py::TestSettings::test_missed_days_are_dropped_except_with_a_new_key
 
 ### Requirement: Step goal settings
-Settings SHALL save a new step goal only after saying that a completion cannot be undone. The goal SHALL be changeable in place; another habit ID SHALL need the goal removed first. The goal and its resume SHALL need WHOOP, not Habitica.
+Settings SHALL save a new step goal only after saying that Day Forge cannot undo a completion. The goal SHALL be changeable in place; another habit ID SHALL need the goal removed first. The goal and its resume SHALL need WHOOP, not Habitica.
 Enforced: backend/habit_reward_sync/views.py::steps, backend/habit_reward_sync/views.py::resume_link, frontend/src/components/settings/HabitRewardPanel.vue::onSaveSteps
 
 #### Scenario: Add

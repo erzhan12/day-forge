@@ -592,8 +592,8 @@ First start:
 1. Check that the droplet has at least 150 MB available: `free -m`.
 2. Add the `HABIT_REWARD_ENCRYPTION_KEY` secret and run the **Deploy** workflow.
 3. In Settings → Integrations → habit-reward, save the API key from the
-   habit-reward Telegram bot and pair one test habit. A completion there cannot
-   be undone, so tick the item once and check the result before adding the rest.
+   habit-reward Telegram bot and pair one test habit. Day Forge cannot undo a
+   completion (you can, in habit-reward), so tick the item once and check the result before adding the rest.
 
 ```bash
 # Status and recent runs (problems per account are on the Settings page)

@@ -158,7 +158,7 @@ Tests: backend/tests/test_whoop_export_api.py::TestSteps::test_missing_steps_are
 Tests: backend/tests/test_whoop_export_api.py::TestStepErrors::test_malformed_cycle_is_502_without_its_values
 
 ### Requirement: Settled steps
-A use of steps that cannot be undone SHALL count a running cycle only on its own day, and an earlier day only when its cycle ended before noon of the next day. When the day is not certain it SHALL count no day.
+A use of steps that Day Forge cannot undo SHALL count a running cycle only on its own day, and an earlier day only when its cycle ended before noon of the next day. When the day is not certain it SHALL count no day.
 Enforced: backend/whoop_sync/day.py::load_settled_steps
 
 #### Scenario: Missed night
