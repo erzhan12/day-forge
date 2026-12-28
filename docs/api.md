@@ -845,7 +845,7 @@ Every response — success or error — sends `Cache-Control: private, no-store`
 
 ### `GET` / `POST` / `DELETE /api/user/export-token/`
 
-Session-only management of the same credential — which authorizes exactly `GET /api/export/daily/{date}/`, `GET /api/export/planning/{date}/` and `GET /api/export/whoop/{date}/` (`export_auth.BEARER_ROUTE_NAMES`), so it can also read WHOOP health summaries and the titles of deleted blocks. Any `Authorization` header here is rejected with `401`, even with a valid session, so a leaked token alone can never inspect, mint, or revoke itself. One active token per user; the raw value is persisted nowhere — only its SHA-256 digest.
+Session-only management of the same credential — which authorizes exactly `GET /api/export/daily/{date}/`, `GET /api/export/planning/{date}/` and `GET /api/export/whoop/{date}/` (`export_auth.BEARER_ROUTE_NAMES`), so it can also read WHOOP health summaries, step counts and the titles of deleted blocks. Any `Authorization` header here is rejected with `401`, even with a valid session, so a leaked token alone can never inspect, mint, or revoke itself. One active token per user; the raw value is persisted nowhere — only its SHA-256 digest.
 
 - `GET` → `{"has_token": bool, "created_at": "<iso>"|null}`. Never the raw token or its digest.
 - `POST` → `201 {"token": "<raw, shown once>", "has_token": true, "created_at": "<iso>"}` on success. `409 {"errors": {...}, "code": "token_exists"}` if one already exists — revoke it first.
@@ -908,7 +908,7 @@ Every response sends `Cache-Control: private, no-store`.
 
 ## WHOOP morning summary — feature 0107
 
-A read-only Markdown summary of one day's WHOOP recovery, sleep, previous-day strain and workouts, for the planning coach through the MCP `get_whoop_day` tool ([mcp.md](mcp.md)). WHOOP data is fetched on each request and is never stored, cached or logged; only the OAuth tokens are stored, Fernet-encrypted under `WHOOP_OAUTH_TOKEN_KEY`. WHOOP is optional: with no `WHOOP_OAUTH_*` setting it is disabled.
+A read-only Markdown summary of one day's WHOOP recovery, sleep, previous-day strain and workouts, for the planning coach through the MCP `get_whoop_day` tool ([mcp.md](mcp.md)), and the day's step count as JSON (feature 0144). WHOOP data is fetched on each request and is never stored, cached or logged; only the OAuth tokens are stored, Fernet-encrypted under `WHOOP_OAUTH_TOKEN_KEY`. WHOOP is optional: with no `WHOOP_OAUTH_*` setting it is disabled.
 
 ### `GET /api/whoop/connect/`
 
@@ -920,7 +920,7 @@ Session only. The stored `state` is popped before it is compared (single use) wi
 
 ### `GET /api/export/whoop/{date}/`
 
-Authentication and `{date}` parsing are identical to `GET /api/export/daily/{date}/` (Bearer export token first, then session; `today` in the owner's saved zone without writes). Markdown only:
+Authentication and `{date}` parsing are identical to `GET /api/export/daily/{date}/` (Bearer export token first, then session; `today` in the owner's saved zone without writes). `format` is `markdown` (default) or `json`; any other value is `400`. Markdown:
 
 ```
 ## whoop · 2026-11-23
@@ -931,11 +931,26 @@ strain (prev day): 16.4 · workouts: HIIT 15.2, walk 4.6
 
 The day's sleep is the longest non-nap sleep between the previous day's 12:00 and the day's 12:00 in the owner's zone; recovery belongs to that sleep's cycle; strain and workouts come from the cycle that ended when the sleep began. Missing or unscored records render as `none recorded`, `pending` or `unscorable`. Bed and wake times use the record's own UTC offset.
 
+`?format=json` returns the step count instead (feature 0144):
+
+```json
+{"date": "2026-12-28", "cycle_date": "2026-12-27", "cycle_id": 123, "cycle_state": "open", "step_count": 3180}
+```
+
+WHOOP counts steps per cycle, from one sleep to the next, not from midnight.
+
+- `date`: the requested day. A day after the owner's local today is `400`.
+- `cycle_date`: the day the cycle belongs to. Credit the steps to this day, not to `date`: after midnight, `today` still returns yesterday's running cycle. It is `null` when the cycle matches the main sleep of neither today nor yesterday, or of both.
+- `cycle_state`: `"open"` while the cycle runs and its count can still grow, otherwise `"closed"`.
+- `step_count`: `null` when WHOOP has no step data; `0` is a real value.
+
+For today only the newest cycle counts, and only while it is open. For an earlier day it is the cycle of that day's main sleep. Without a cycle all four cycle fields are `null`, still with `200`. A sleep counts for the noon-to-noon window it starts in, so after a sleep that runs past noon JSON and Markdown can use different sleeps for the next day.
+
 Every response sends `Cache-Control: private, no-store`; errors use `{"errors": {"detail": "..."}}` and never include a WHOOP response body.
 
 | Status | Cause |
 |---|---|
-| 400 | Invalid date. |
+| 400 | Invalid date or `format`; with `format=json` also a future date. |
 | 401 | Missing/malformed/invalid/revoked Bearer, or no session. |
 | 404 | WHOOP is not configured, or the owner has not connected WHOOP. |
 | 405 | Method other than GET. |

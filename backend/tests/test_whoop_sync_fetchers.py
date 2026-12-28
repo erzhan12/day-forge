@@ -106,6 +106,51 @@ class TestRecovery:
         assert service.fetch_recovery(account, 93845) is None
 
 
+class TestStepCycles:
+    @respx.mock
+    def test_latest_cycle_is_one_unbounded_request(self, account):
+        route = respx.get(f"{API_BASE}/v2/cycle").respond(
+            200, json={"records": [{"id": 9, "step_count": 12}], "next_token": "more"}
+        )
+        assert service.fetch_latest_cycle(account) == {"id": 9, "step_count": 12}
+        assert dict(route.calls.last.request.url.params) == {"limit": "1"}
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_no_cycles_is_none(self, account):
+        respx.get(f"{API_BASE}/v2/cycle").respond(200, json={"records": [], "next_token": None})
+        assert service.fetch_latest_cycle(account) is None
+
+    @respx.mock
+    def test_cycle_by_id(self, account):
+        route = respx.get(f"{API_BASE}/v2/cycle/93845").respond(200, json={"id": 93845})
+        assert service.fetch_cycle(account, 93845) == {"id": 93845}
+        assert dict(route.calls.last.request.url.params) == {}
+
+    @respx.mock
+    def test_missing_cycle_is_none(self, account):
+        respx.get(f"{API_BASE}/v2/cycle/93845").respond(404)
+        assert service.fetch_cycle(account, 93845) is None
+
+    @pytest.mark.parametrize("path,fetch", [
+        ("/v2/cycle", lambda account: service.fetch_latest_cycle(account)),
+        ("/v2/cycle/1", lambda account: service.fetch_cycle(account, 1)),
+    ], ids=["latest", "by-id"])
+    @pytest.mark.parametrize("status,error", [
+        (401, service.WhoopAuthError),
+        (429, service.WhoopRateLimitError),
+        (500, service.WhoopProviderError),
+        (503, service.WhoopProviderError),
+    ])
+    @respx.mock
+    def test_error_statuses(self, account, path, fetch, status, error):
+        respx.post(TOKEN_URI).respond(200, json=token_body(access="access-1"))
+        respx.get(f"{API_BASE}{path}").respond(status, text="PROVIDER_BODY")
+        with pytest.raises(error) as excinfo:
+            fetch(account)
+        assert "PROVIDER_BODY" not in str(excinfo.value)
+
+
 class TestErrors:
     @respx.mock
     def test_401_refreshes_once_and_retries(self, account):

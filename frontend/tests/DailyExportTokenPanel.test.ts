@@ -39,6 +39,7 @@ describe("DailyExportTokenPanel", () => {
     expect(text).toContain("GET /api/export/daily/<date>/")
     expect(text).toContain("GET /api/export/whoop/<date>/")
     expect(text).toContain("health data")
+    expect(text).toContain("your step count")
   })
 
   it("shows a loading state before the status request resolves", async () => {

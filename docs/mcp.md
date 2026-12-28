@@ -62,7 +62,7 @@ Add a custom MCP connector with the same URL and the same `Authorization: Bearer
 
 ## Privacy
 
-Schedule text flows **client → MCP proxy → export API** only. Day Forge never sends the report to an LLM provider; the client's own model sees it because the client asked. The same holds for WHOOP summaries (feature 0107): Day Forge reads them from WHOOP on request, returns them to the connector and stores none of them. The planning report includes the titles of blocks that were deleted (feature 0140). Revoke the export token in Settings to cut off every connector at once, including WHOOP reads.
+Schedule text flows **client → MCP proxy → export API** only. Day Forge never sends the report to an LLM provider; the client's own model sees it because the client asked. The same holds for WHOOP summaries (feature 0107) and for the step count the same token reads outside MCP (feature 0144): Day Forge reads them from WHOOP on request, returns them to the caller and stores none of them. The planning report includes the titles of blocks that were deleted (feature 0140). Revoke the export token in Settings to cut off every connector at once, including WHOOP reads.
 
 ## Local development
 

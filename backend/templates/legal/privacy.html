@@ -52,7 +52,7 @@
     <li><strong>Habitica</strong> — your Habitica user ID and API token.</li>
     <li><strong>habit-reward</strong> — your habit-reward API key. Day Forge also stores which Habitica items you paired with which habit IDs, the dates it sent, and the habit name, streak and reward result from the answer.</li>
     <li><strong>Google Calendar</strong> — your Google account identifier and email address, plus OAuth refresh and access tokens.</li>
-    <li><strong>WHOOP</strong> — OAuth refresh and access tokens. With them Day Forge reads your WHOOP sleep, recovery, cycle strain and workouts only when you request a daily summary (for example through your own MCP connector to Claude); it returns the summary to you and does not store those readings.</li>
+    <li><strong>WHOOP</strong> — OAuth refresh and access tokens. With them Day Forge reads your WHOOP sleep, recovery, cycle strain, workouts and step count only when you, or an app you gave your export token, request a day (for example your own MCP connector to Claude); it returns them to whoever asked and does not store those readings.</li>
 </ul>
 
 <h2>2. Google Calendar and Google user data</h2>
@@ -142,7 +142,7 @@
 <p>
     If you create an export token in Settings, whoever holds it can read your
     schedule, your planning report and, if WHOOP is connected, your WHOOP
-    summary. The planning report comes from the change history, so it includes
+    summary and step count. The planning report comes from the change history, so it includes
     the titles and times of blocks you deleted. An assistant you connect through
     MCP, such as Claude, uses this token and receives what it asks for. Revoking
     the token in Settings stops this access.
