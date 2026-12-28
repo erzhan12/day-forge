@@ -153,6 +153,8 @@ npm --prefix frontend audit --omit=dev --audit-level=high
 
 End-to-end Playwright scripts are documented in [frontend/scripts/playwright/README.md](frontend/scripts/playwright/README.md). Some scripts call the real LLM or external providers and create data. Read the script guide before running `make e2e`.
 
+An iPhone widget with the day's WHOOP steps, for the Scriptable app, is in [scripts/scriptable](scripts/scriptable/README.md).
+
 ## Architecture
 
 ```
