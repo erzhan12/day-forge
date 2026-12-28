@@ -44,12 +44,24 @@ import os
 import re
 import weakref
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from openai import AsyncOpenAI
 from schedules.window import DEFAULT_WINDOW
 from templates_mgr.preference_defaults import DEFAULT_BLOCK_GAP_MINUTES
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
+else:
+    # Placeholder that imports the OpenAI SDK on first call. The SDK costs
+    # ~400 ms and is only needed once an AI request builds a client, not while
+    # the URLConf loads. Keeping the module attribute lets tests keep using
+    # ``monkeypatch.setattr("ai.service.AsyncOpenAI", ...)``.
+    def AsyncOpenAI(*args, **kwargs):
+        from openai import AsyncOpenAI as real_async_openai
+
+        return real_async_openai(*args, **kwargs)
 
 from ai.category_resolution import UnresolvedCategory, normalize_action_categories
 from ai.implicit_add import apply_implicit_add, has_explicit_add_command
