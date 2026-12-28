@@ -174,7 +174,7 @@ CHAT_JSON_SCHEMA: dict[str, Any] = _closed_object(
         },
         "pending_actions": {
             "type": "array",
-            "description": "Unresolved work when asking; otherwise empty.",
+            "description": "Unresolved work, also beside ready actions; otherwise empty.",
             "items": _PENDING_ACTION_SCHEMA,
         },
     }

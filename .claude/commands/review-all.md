@@ -1,6 +1,6 @@
 Review the entire project codebase. Use `git ls-files '*.py' '*.ts' '*.vue' ':!:*/migrations/*'` to get all tracked backend and frontend source files, skipping generated Django migrations.
 
-For each category below, run a parallel subagent that reads the relevant files and reports findings as a bullet list. Only report actual issues, not generic advice.
+Split the files by module (for example `backend/ai`, `backend/schedules`, `frontend/src`) and run one subagent per large module in parallel. Each one checks its files against every category below and reports findings as a bullet list. Only report actual issues, not generic advice.
 
 ## 1. Code Quality
 - Violations of DRY, single responsibility, or existing patterns in this codebase
@@ -27,7 +27,7 @@ For each category below, run a parallel subagent that reads the relevant files a
 
 ## 5. Documentation
 - Public API changes without docstring updates
-- Environment variables or config not documented in `rules/project.md`
+- Environment variables or config not documented in `.claude/rules/project.md`
 - Breaking changes that need migration notes
 
 After all subagents complete, compile a single summary:

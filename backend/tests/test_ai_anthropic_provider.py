@@ -233,6 +233,40 @@ class TestAnthropicCompleteJson:
         with pytest.raises(AIProviderError):
             async_to_sync(_call)()
 
+    @pytest.mark.parametrize(
+        "stop_reason",
+        [
+            "refusal",
+            "max_tokens",
+            "model_context_window_exceeded",
+            "schema_enforcement_failed",
+        ],
+    )
+    def test_unusable_stop_reason_raises_without_logging_text(self, stop_reason, caplog):
+        """The text parses, but the reply was declined, cut off or off-schema."""
+        message = _assistant_message('{"explanation": "secret"}').model_copy(
+            update={"stop_reason": stop_reason}
+        )
+        sdk = MagicMock()
+        sdk.messages = MagicMock()
+        sdk.messages.create = AsyncMock(return_value=message)
+        client = AnthropicCompletionClient(client=sdk)
+
+        async def _call():
+            await client.complete_json(
+                JsonCompletionRequest(
+                    model="m",
+                    messages=[{"role": "user", "content": "x"}],
+                    timeout=5.0,
+                )
+            )
+
+        with pytest.raises(AIProviderError):
+            async_to_sync(_call)()
+        assert sdk.messages.create.await_count == 1
+        assert stop_reason in caplog.text
+        assert "secret" not in caplog.text
+
     def test_timeout_maps_to_ai_timeout(self):
         sdk = MagicMock()
         sdk.messages = MagicMock()
@@ -362,3 +396,12 @@ class TestStructuredOutputTypeError:
             call()
         assert sdk.messages.create.await_count == 1
         assert not anthropic_module.format_disabled_for("m")
+
+    def test_refusal_after_the_retry_without_format_raises(self):
+        refusal = _assistant_message().model_copy(update={"stop_reason": "refusal"})
+        sdk, call = self._run(
+            [TypeError("output_config: unexpected key 'format'"), refusal], effort="low"
+        )
+        with pytest.raises(AIProviderError):
+            call()
+        assert sdk.messages.create.await_count == 2

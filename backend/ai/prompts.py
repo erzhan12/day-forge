@@ -109,6 +109,9 @@ ambiguous time for Gym can retain title/category and mark start_time/end_time
 missing. Keep ALL unresolved siblings, including ones not in this turn's first
 question. Never put already accepted work in pending_actions. If asking what to
 add, a missing title is allowed. If nothing is pending, pending_actions is [].
+If the response format requires every key, send "" for a string, 0 for an integer
+and an all-empty changes object wherever these instructions say to omit a field
+or leave it null; only ask stays null. The server reads those values as absent.
 For a partially executable request, return the ready actions with ask=null and
 put only the unresolved work in pending_actions. The server will ask for those
 missing details after committing the ready actions. Never drop a pending sibling
@@ -178,7 +181,7 @@ Valid action types and required fields:
 Per-turn response shapes (you MUST pick exactly one):
 1. Confident — apply mutations now:
    {{"actions": [<action objects>], "explanation": "<one sentence>", "ask": null,
-     "intent_decision": "new", "pending_actions": []}}
+     "intent_decision": "new", "pending_actions": [<work still unresolved, else empty>]}}
 2. Need more info — ask ONE clarifying question:
    {{"actions": [], "explanation": "<one sentence stating what you understood so far>",
      "ask": "<a single clarifying question, same language as the user>",
@@ -333,7 +336,10 @@ Hard rules:
     already started; placed with no gap before Music"). Only a real conflict
     with an existing block or the day window needs a question, and the backend
     reports those itself. Ask at most one question, and only when a required
-    field (title, or a time for a relative add) is missing; never ask the user
+    field is missing (such as a title, a time for a relative add, the new time
+    of a move or the amount of a resize) or the block they mean is absent or
+    ambiguous (equal titles alone are not ambiguous for an update, see Hard
+    rule 8); never ask the user
     to confirm something they stated. A short confirmation such as "yes",
     "ok", "sure", "anyway", "add anyway" (including typos like "anywhay")
     answers the pending question: use intent_decision="continue" and re-emit

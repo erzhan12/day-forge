@@ -15,8 +15,8 @@ Detailed decisions and old incidents are in
 
 ## Workflow
 1. Plan first — describe approach and wait for approval
-2. If >3 files affected, break into smaller tasks
-3. Track work in `tasks/todo.md` as checkable items
+2. Split work into parts that can be reviewed and merged on their own; the number of files does not decide it
+3. Track work in the GitHub issue and, for an OpenSpec change, in its `tasks.md`; `tasks/todo.md` keeps only open decisions that span features
 4. After writing code, list what could break and suggest tests
 5. Bug fixes start with a reproducing test
 
@@ -28,7 +28,7 @@ Detailed decisions and old incidents are in
 - Before a command that cannot be undone, or that changes production or another shared system (including a force-push or deleting a remote branch), explain it in plain language and ask, unless the user already approved that action on that target.
 
 ## Self-Improvement Loop
-- When I correct you, update `tasks/lessons.md` with pattern and prevention rule
+- When I correct you, add the pattern and its prevention rule to `tasks/lessons.md` in one to three lines
 - Review `tasks/lessons.md` at the start of every session
 
 ## Development workflows

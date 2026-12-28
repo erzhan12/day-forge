@@ -31,6 +31,16 @@ logger = logging.getLogger(__name__)
 # Anthropic requires max_tokens; when the resolver leaves it unset, use this cap.
 _CODE_DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
+# These replies are declined, off-schema or cut off, even when the text parses.
+_UNUSABLE_STOP_REASONS = frozenset(
+    {
+        "refusal",
+        "schema_enforcement_failed",
+        "max_tokens",
+        "model_context_window_exceeded",
+    }
+)
+
 # Model id (or ``*`` for an SDK-level TypeError) -> monotonic expiry.
 _format_disabled_until: dict[str, float] = {}
 _format_disabled_lock = threading.Lock()
@@ -268,6 +278,13 @@ class AnthropicCompletionClient:
             except Exception as retry_exc:
                 raise _map_failure(retry_exc, model=model) from _cause(retry_exc)
 
+        if response.stop_reason in _UNUSABLE_STOP_REASONS:
+            logger.warning(
+                "Anthropic completion unusable: stop_reason=%s model=%s",
+                response.stop_reason,
+                model,
+            )
+            raise AIProviderError("AI service error")
         text = extract_assistant_text(response)
         if not text.strip():
             logger.warning("Anthropic completion empty text: model=%s", model)

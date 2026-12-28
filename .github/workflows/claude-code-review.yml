@@ -44,15 +44,15 @@ jobs:
             ground your review in real code paths and risk areas:
 
             - **Backend** — Django 5, Python 3.14 (managed with `uv`). Async AI views live
-              in `backend/ai/` (`views.py`, `service.py`, `prompts.py`). Production system
-              checks `ai.E001` / `ai.E002` (`backend/ai/checks.py`) and
-              `calendar_sync.E001` / `calendar_sync.W001` (`backend/calendar_sync/checks.py`)
-              gate startup — never weaken them. Settings + middleware in
-              `backend/day_forge/settings.py`. SQLite in dev, Redis cache in prod (holds the
+              in `backend/ai/` (`views.py`, `service.py`, `prompts.py`). The system
+              checks in every `backend/*/checks.py` (AI, schedules and each integration)
+              guard startup and configuration — never weaken them. Settings + middleware in
+              `backend/day_forge/settings.py`. SQLite everywhere, Redis cache in prod (holds the
               `ai_*_rl` rate-limit counters — only sync `incr` is atomic). CalDAV passwords
               are Fernet-encrypted at rest. Lint with `ruff`, test with `pytest`.
             - **Frontend** — Vue 3 + Inertia.js + TypeScript (Vite). Schedule/drag logic in
-              `frontend/src/composables/useSchedule.ts` and `useDrag.ts` — these carry the
+              `frontend/src/composables/useSchedulePageController.ts`, `useScheduleRevision.ts`
+              and `useDrag.ts` — these carry the
               drag/drop concurrency + mutation-abort guards, so scrutinize any change there
               for races and stale-state writes. Type safety is gated by `vue-tsc --noEmit`.
             - **Deploy** — production stack lives under `deployment/` (uvicorn ASGI + Caddy)
@@ -60,7 +60,8 @@ jobs:
               `.github/workflows/deploy.yml`; TLS relies on `SECURE_PROXY_SSL_HEADER` behind
               Caddy. Treat any change under `deployment/` or to `deploy.yml` as
               production-affecting and call it out explicitly.
-            - **Conventions** — honor `CLAUDE.md`, `RULES.md`, and the
+            - **Conventions** — honor `CLAUDE.md`, the `.claude/rules/` file for the changed
+              area (`RULES.md` is the index), and the
               `docs/features/*_PLAN.md` feature-plan pattern.
 
             Review the PR diff for problems worth fixing: bugs and unhandled failure
@@ -108,7 +109,7 @@ jobs:
             3. **[P1] [PERFORMANCE]** File `backend/day_forge/settings.py`, line 15: <specific instruction>
             4. **[P2] [QUALITY]** File `frontend/src/composables/useSchedule.ts`, line 33: <specific instruction>
             5. **[P2] [TESTING]** File `backend/tests/test_ai_views.py`: <specific instruction>
-            6. **[P3] [DOCS]** File `RULES.md`: <specific instruction>
+            6. **[P3] [DOCS]** File `.claude/rules/ai-safety.md`: <specific instruction>
 
             After making all changes, run the existing tests to make sure nothing is broken.
 
@@ -143,4 +144,4 @@ jobs:
           claude_args: |
             --model sonnet
             --effort high
-            --allowed-tools "Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr review:*)"
+            --allowed-tools "Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
