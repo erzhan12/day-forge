@@ -21,11 +21,11 @@ Detailed decisions and old incidents are in
 5. Bug fixes start with a reproducing test
 
 ## Safety Rules
-- Never overwrite existing files without confirmation; create `.bak` backup if risky
-- No `rm`, `del`, `rmdir`, or `rm -rf` without explicit approval
+- Ask before discarding or overwriting uncommitted work, ignored files (`.env`, `db/`) or files outside the repository, naming the files: git cannot restore them. This includes `git reset --hard`, `git clean`, `git restore`, `git checkout -- <path>` and `git stash drop`. Editing files for an approved plan needs no further confirmation.
+- Ask before `rm -rf` and before deleting, by any command, anything git cannot restore (databases, `.env`, untracked files), naming the exact target.
 - Package installs: explain what, why, and impact before proceeding
 - Database migrations: always confirm before running; never drop tables without approval
-- When in doubt, explain the command in plain language and ask before running
+- Before a command that cannot be undone, or that changes production or another shared system (including a force-push or deleting a remote branch), explain it in plain language and ask, unless the user already approved that action on that target.
 
 ## Self-Improvement Loop
 - When I correct you, update `tasks/lessons.md` with pattern and prevention rule
