@@ -11,6 +11,8 @@ For date D in the user's zone:
 
 The step count (feature 0144, ``load_step_day``) belongs to a whole cycle, so
 it takes the day from the cycle's main sleep and needs none of steps 2-4.
+``load_settled_steps`` (feature 0145) is stricter, for a use that cannot be
+taken back.
 
 Records stay in memory; nothing is stored, cached or logged.
 """
@@ -191,11 +193,36 @@ def load_step_day(
                 matches.append(candidate)
         return dataclasses.replace(live, cycle_date=matches[0]) if len(matches) == 1 else live
 
+    return _earlier_day(account, day, tz)[0]
+
+
+def _earlier_day(
+    account, day: datetime.date, tz: datetime.tzinfo
+) -> tuple[StepDay, datetime.datetime | None]:
+    """The steps of the cycle that ``day``'s main sleep opened, and its end."""
     sleep = _step_sleep(account, day, tz)
     cycle = None if sleep is None else service.fetch_cycle(account, sleep["cycle_id"])
     if cycle is None:
-        return StepDay(date=day)
+        return StepDay(date=day), None
     result = _step_day(day, cycle, day)
     if result.cycle_id != sleep["cycle_id"]:
         raise service.WhoopProviderError("WHOOP returned another cycle than requested")
-    return result
+    return result, None if cycle.get("end") is None else parse_timestamp(cycle["end"])
+
+
+def load_settled_steps(
+    account, day: datetime.date, tz: datetime.tzinfo, today: datetime.date
+) -> int | None:
+    """Steps that certainly belong to ``day``, or ``None``.
+
+    When WHOOP misses a night the cycle can run on and hold the steps of two
+    days. So a running cycle counts only on its own day, and an earlier day only
+    if its cycle ended before noon of the next one, when the next night can
+    still have begun.
+    """
+    if day == today:
+        live = load_step_day(account, day, tz, today)
+        return live.step_count if live.cycle_date == day else None
+    result, end = _earlier_day(account, day, tz)
+    noon = datetime.datetime.combine(day + datetime.timedelta(days=1), NOON, tzinfo=tz)
+    return result.step_count if end is not None and end < noon else None

@@ -578,17 +578,22 @@ whose newest commit exists only in the `-wal` file.
 The `habit_reward` service (`day_forge_habit_reward`) runs from the web image
 and starts with every deploy. Every 5 minutes it runs
 `manage.py sync_habit_reward` as a short process (about 85 MB while it runs),
-which sends completions of paired Habitica items to habit-reward. Without
+which sends completions of paired Habitica items, and days on which a WHOOP step
+goal was reached (feature 0145), to habit-reward. Without
 `HABIT_REWARD_ENCRYPTION_KEY` it only idles. The container turns `unhealthy`
 when no run has succeeded for 15 minutes; Docker does not restart it.
+
+Rollback to an image older than feature 0145: remove the step goal in Settings
+first, or its entry in the pair list afterwards. The older image asks Habitica
+for items of the unknown type `steps`, and no Habitica pair is sent until then.
 
 First start:
 
 1. Check that the droplet has at least 150 MB available: `free -m`.
 2. Add the `HABIT_REWARD_ENCRYPTION_KEY` secret and run the **Deploy** workflow.
 3. In Settings → Integrations → habit-reward, save the API key from the
-   habit-reward Telegram bot and pair one test habit. A completion there cannot
-   be undone, so tick the item once and check the result before adding the rest.
+   habit-reward Telegram bot and pair one test habit. Day Forge cannot undo a
+   completion (you can, in habit-reward), so tick the item once and check the result before adding the rest.
 
 ```bash
 # Status and recent runs (problems per account are on the Settings page)

@@ -172,6 +172,7 @@ urlpatterns = [
     path("api/habit-reward/account/", habit_reward_views.account, name="habit_reward_account"),
     path("api/habit-reward/items/", habit_reward_views.items, name="habit_reward_items"),
     path("api/habit-reward/links/", habit_reward_views.links, name="habit_reward_links"),
+    path("api/habit-reward/steps/", habit_reward_views.steps, name="habit_reward_steps"),
     path(
         "api/habit-reward/links/<int:pk>/", habit_reward_views.link_detail, name="habit_reward_link"
     ),

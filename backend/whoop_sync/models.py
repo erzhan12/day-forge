@@ -8,7 +8,8 @@ class WhoopAccount(models.Model):
     """One connected WHOOP grant per user (feature 0107).
 
     Only the Fernet-encrypted tokens and their metadata are stored; WHOOP
-    health data is never written here or anywhere else. Plaintext tokens are
+    health data is never written here or anywhere else, except the dates on which a
+    step goal was reached (``habit_reward_sync``, feature 0145). Plaintext tokens are
     handled only by ``whoop_sync.service``. Deleting the row (admin) is the
     MVP disconnect; it does not revoke the grant at WHOOP.
     """

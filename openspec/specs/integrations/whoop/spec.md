@@ -3,8 +3,9 @@
 ## Purpose
 Read-only WHOOP connection for one Day Forge user: the OAuth connect and callback flow, encrypted token
 storage with a single-flight refresh (WHOOP rotates refresh tokens on every use), a Markdown summary
-of one day's recovery, sleep, previous-day strain and workouts, and the day's step count as JSON. WHOOP data is fetched on request and never
-stored, cached, logged or sent to AI providers.
+of one day's recovery, sleep, previous-day strain and workouts, and the day's step count as JSON. WHOOP data is fetched on request, and
+in the background only for a step goal the user set. It is never stored, cached, logged or sent to AI
+providers; only the dates on which the step goal was reached are kept.
 
 ## Requirements
 
@@ -97,7 +98,7 @@ Tests: backend/tests/test_whoop_export_api.py::TestSuccess::test_default_and_exp
 Tests: backend/tests/test_whoop_export_api.py::TestStepErrors::test_unsupported_format_is_400, backend/tests/test_whoop_export_api.py::TestStepErrors::test_future_date_is_400_in_the_owners_zone
 
 ### Requirement: WHOOP data is not retained
-WHOOP health data SHALL NOT be stored, cached, logged or sent to the AI chat or draft providers. Only the encrypted tokens and their metadata are stored.
+WHOOP health data SHALL NOT be stored, cached, logged or sent to the AI chat or draft providers. Only the encrypted tokens and their metadata are stored, and, when the user set a step goal for habit-reward, the dates on which it was reached.
 Enforced: backend/whoop_sync/models.py::WhoopAccount, backend/whoop_sync/views.py::whoop_export
 
 #### Scenario: Export request
@@ -155,3 +156,19 @@ Tests: backend/tests/test_whoop_export_api.py::TestSteps::test_missing_steps_are
 - **THEN** the response is 502 without the WHOOP values
 
 Tests: backend/tests/test_whoop_export_api.py::TestStepErrors::test_malformed_cycle_is_502_without_its_values
+
+### Requirement: Settled steps
+A use of steps that Day Forge cannot undo SHALL count a running cycle only on its own day, and an earlier day only when its cycle ended before noon of the next day. When the day is not certain it SHALL count no day.
+Enforced: backend/whoop_sync/day.py::load_settled_steps
+
+#### Scenario: Missed night
+- **WHEN** WHOOP recorded no sleep and one cycle holds the steps of two days
+- **THEN** neither day counts
+
+Tests: backend/tests/test_habit_reward_steps.py::TestDay::test_a_missed_night_completes_neither_day, backend/tests/test_habit_reward_steps.py::TestDay::test_a_cycle_closed_after_noon_does_not_count
+
+#### Scenario: Unknown day
+- **WHEN** no main sleep belongs to the running cycle
+- **THEN** its steps count for no day
+
+Tests: backend/tests/test_habit_reward_steps.py::TestDay::test_unknown_day_is_not_guessed

@@ -7,7 +7,7 @@ vi.mock("../src/composables/useHttp", () => ({
 }))
 
 import HabitRewardPanel from "../src/components/settings/HabitRewardPanel.vue"
-import type { HabitRewardLink, HabitRewardStatus } from "../src/types/habitReward"
+import type { HabitRewardLink, HabitRewardStatus, HabitRewardSteps } from "../src/types/habitReward"
 
 const BASE = "/api/habit-reward"
 const ITEMS = [
@@ -22,8 +22,12 @@ function link(overrides: Partial<HabitRewardLink> = {}): HabitRewardLink {
 function status(overrides: Partial<HabitRewardStatus> = {}): HabitRewardStatus {
   return {
     enabled: true, connected: true, paused: false, problem: null, habitica_zone_differs: false,
-    reward_time_zone: null, last_checked_at: null, links: [], ...overrides,
+    reward_time_zone: null, last_checked_at: null, links: [], whoop: null, steps: null, ...overrides,
   }
+}
+
+function stepGoal(overrides: Partial<HabitRewardSteps> = {}): HabitRewardSteps {
+  return { id: 9, goal: 3000, habit_id: 22, pause_reason: null, problem: null, last: null, ...overrides }
 }
 
 const ok = (data: unknown) => ({ ok: true, status: 200, data })
@@ -68,7 +72,7 @@ describe("HabitRewardPanel", () => {
     await wrapper.get("form").trigger("submit")
     expect(calls().every(([, method]) => method === "GET")).toBe(true)
     expect(wrapper.get(at("confirm")).text()).toContain("Read")
-    expect(wrapper.get(at("confirm")).text()).toContain("cannot be undone")
+    expect(wrapper.get(at("confirm")).text()).toContain("cannot undo a completion")
     await wrapper.get(at("confirm-pair")).trigger("click")
     await flushPromises()
     expect(calls().at(-1)).toEqual([`${BASE}/links/`, "POST", { task_id: "d1", habit_id: 7 }])
@@ -138,5 +142,83 @@ describe("HabitRewardPanel", () => {
     expect(wrapper.findAll("option").map((option) => option.text())).toContain("Water")
     await wrapper.setProps({ habiticaUserId: null })
     expect(wrapper.find("select").exists()).toBe(false)
+  })
+})
+
+describe("HabitRewardPanel WHOOP steps", () => {
+  it("is hidden while the server has no WHOOP", async () => {
+    expect((await render(status())).find(at("steps")).exists()).toBe(false)
+  })
+
+  it("adds a goal only after its confirmation, also without Habitica", async () => {
+    const wrapper = await render(status({ whoop: "connected" }), ok(status({ whoop: "connected", steps: stepGoal() })), null)
+    expect((wrapper.get(at("steps-goal")).element as HTMLInputElement).value).toBe("3000")
+    expect(wrapper.get(at("steps-save")).attributes("disabled")).toBeDefined()
+    await wrapper.get(at("steps-habit-id")).setValue("22")
+    await wrapper.get(`${at("steps")} form`).trigger("submit")
+    expect(calls().every(([, method]) => method === "GET")).toBe(true)
+    expect(wrapper.get(at("steps-confirm")).text()).toContain("cannot undo a completion")
+    await wrapper.get(at("steps-confirm-save")).trigger("click")
+    await flushPromises()
+    expect(calls().at(-1)).toEqual([`${BASE}/steps/`, "POST", { goal: 3000, habit_id: 22 }])
+    expect(wrapper.get(at("steps")).text()).toContain("habit ID 22. Nothing sent yet.")
+  })
+
+  it.each(["", "0", "2.5", "100001"])("does not accept %j as a goal", async (value) => {
+    const wrapper = await render(status({ whoop: "connected" }))
+    await wrapper.get(at("steps-habit-id")).setValue("22")
+    await wrapper.get(at("steps-goal")).setValue(value)
+    expect(wrapper.get(at("steps-save")).attributes("disabled")).toBeDefined()
+  })
+
+  it("changes the goal of a saved pair without its habit ID", async () => {
+    const wrapper = await render(
+      status({ whoop: "connected", steps: stepGoal({ goal: 4000 }) }),
+      ok(status({ whoop: "connected", steps: stepGoal({ goal: 5000 }) })),
+    )
+    expect((wrapper.get(at("steps-goal")).element as HTMLInputElement).value).toBe("4000")
+    expect(wrapper.find(at("steps-habit-id")).exists()).toBe(false)
+    await wrapper.get(at("steps-goal")).setValue("5000")
+    await wrapper.get(`${at("steps")} form`).trigger("submit")
+    await flushPromises()
+    expect(calls().at(-1)).toEqual([`${BASE}/steps/`, "POST", { goal: 5000, habit_id: 22 }])
+    expect(wrapper.get(at("steps")).text()).toContain("5000 steps")
+  })
+
+  it("shows a pause with Resume and the way to connect WHOOP again", async () => {
+    const last = { date: "2026-12-28", state: "done" as const, problem: null, habit_name: "Walk", streak: 2, reward: null }
+    const wrapper = await render(
+      status({ whoop: "connected", steps: stepGoal({ pause_reason: "whoop_auth", last }) }),
+      ok(status({ whoop: "connected", steps: stepGoal({ last }) })),
+    )
+    expect(wrapper.get(at("steps")).text()).toContain("2026-12-28: done as “Walk”, streak 2.")
+    expect(wrapper.get(at("whoop-connect")).attributes("href")).toBe("/api/whoop/connect/")
+    await wrapper.get(at("steps-resume")).trigger("click")
+    await flushPromises()
+    expect(calls().at(-1)?.slice(0, 2)).toEqual([`${BASE}/links/9/resume/`, "POST"])
+    expect(wrapper.find(at("whoop-connect")).exists()).toBe(false)
+  })
+
+  it("shows a failed read and removes the goal", async () => {
+    const wrapper = await render(
+      status({ whoop: "connected", steps: stepGoal({ problem: "unavailable" }) }), ok(status({ whoop: "connected" })),
+    )
+    expect(wrapper.get(at("steps-problem")).text()).toContain("next check tries again")
+    await wrapper.get(at("steps-remove")).trigger("click")
+    await flushPromises()
+    expect(calls().at(-1)?.slice(0, 2)).toEqual([`${BASE}/links/9/`, "DELETE"])
+    expect(wrapper.find(at("steps-remove")).exists()).toBe(false)
+  })
+
+  it("says why a day was dropped", async () => {
+    const last = { date: "2026-12-27", state: "cancelled" as const, problem: null, habit_name: null, streak: null, reward: null }
+    const wrapper = await render(status({ whoop: "connected", steps: stepGoal({ last }) }))
+    expect(wrapper.get(at("steps")).text()).toContain("2026-12-27: not sent, the goal was paused or disconnected.")
+  })
+
+  it("asks to connect WHOOP before a goal can be added", async () => {
+    const wrapper = await render(status({ whoop: "disconnected" }))
+    expect(wrapper.get(at("whoop-connect")).text()).toBe("Connect WHOOP")
+    expect(wrapper.find(at("steps-goal")).exists()).toBe(false)
   })
 })

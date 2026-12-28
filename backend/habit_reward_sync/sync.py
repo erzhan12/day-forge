@@ -3,16 +3,22 @@
 A completion in habit-reward cannot be taken back with an API key, so every
 doubt is resolved towards not sending: a mark must be ``SETTLE`` old and must
 still stand in the history read by the same run. No transaction is open while
-either service answers.
+a service answers.
+
+WHOOP steps (feature 0145) are a second source. A day whose steps reach the goal
+gets a delivery; the step count itself is never stored, logged or sent.
 """
 
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, tzinfo
 
 from common.db import write_transaction
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.db import OperationalError
+from django.db.models import Q
 from django.utils import timezone
 from habitica_sync import service as habitica
 from habitica_sync.models import HabiticaAccount
@@ -22,6 +28,9 @@ from schedules.window import (
     user_local_date_readonly,
     user_time_zone_readonly,
 )
+from whoop_sync import service as whoop
+from whoop_sync.day import load_settled_steps
+from whoop_sync.models import WhoopAccount
 
 from habit_reward_sync import client
 from habit_reward_sync.marks import HabiticaDay, daily_mark_date, daily_marks, habit_marks
@@ -40,6 +49,8 @@ CLOCK_SKEW = timedelta(seconds=5)
 
 State = HabitRewardDelivery.State
 TaskType = HabitRewardLink.TaskType
+# WHOOP cannot be read. A goal reached before that is still sent.
+WHOOP_PAUSES = ("whoop_missing", "whoop_auth")
 
 
 class _LeaseLost(Exception):
@@ -114,7 +125,7 @@ def new_day_due(user) -> bool:
     account = HabitRewardAccount.objects.filter(
         user=user, last_checked_at__gte=now - FRESH_FOR, problem="", habitica_day__isnull=False
     ).first()
-    if account is None or not _active_links(user).exists():
+    if account is None or not _habitica_links(user).exists():
         return False
     day = HabiticaDay(user_time_zone_readonly(user), account.habitica_day_start or 0, ())
     return day.date_of(now) > account.habitica_day
@@ -153,6 +164,9 @@ def _lease_duration() -> timedelta:
     return timedelta(
         seconds=2 * 3 * settings.HABITICA_REQUEST_TIMEOUT
         + 2 * MAX_SENDS_PER_RUN * settings.HABIT_REWARD_REQUEST_TIMEOUT
+        # The steps need 5 WHOOP reads and at most one token refresh. The rest
+        # is for more pages and a repeated read.
+        + 2 * 10 * settings.WHOOP_REQUEST_TIMEOUT
         + 60
     )
 
@@ -186,6 +200,16 @@ def _require_lease(account: HabitRewardAccount) -> None:
 
 def _active_links(user):
     return HabitRewardLink.objects.filter(user=user, pause_reason="")
+
+
+def _sendable_links(user):
+    return HabitRewardLink.objects.filter(
+        Q(pause_reason="") | Q(task_type=TaskType.STEPS, pause_reason__in=WHOOP_PAUSES), user=user
+    )
+
+
+def _habitica_links(user):
+    return _active_links(user).exclude(task_type=TaskType.STEPS)
 
 
 def _reconcile_link(
@@ -228,7 +252,7 @@ def _reconcile(
             habitica_day=max(map(day.date_of, history.turnovers), default=None),
             habitica_day_start=history.day_start,
         )
-        for link in _active_links(account.user):
+        for link in _habitica_links(account.user):
             task_type, entries = history.tasks.get(link.task_id, (None, []))
             if (
                 link.habitica_user_id != habitica_account.api_user_id
@@ -240,17 +264,101 @@ def _reconcile(
             _reconcile_link(link, entries, day, read_at)
 
 
-def _due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime):
+# ── WHOOP steps ─────────────────────────────────────────────────────────────
+
+
+def cancel_missed_steps(user, now: datetime) -> None:
+    """Drop days before a steps pair's new start. Today's delivery stays, because
+    a day with a delivery is not looked at again."""
+    today = now.astimezone(user_time_zone_readonly(user)).date()
+    HabitRewardDelivery.objects.filter(
+        link__user=user,
+        link__task_type=TaskType.STEPS,
+        state=State.WAITING,
+        target_date__lt=today,
+    ).update(state=State.CANCELLED, problem="")
+
+
+def reopen_waiting_steps(link: HabitRewardLink, now: datetime) -> None:
+    """Forget days that wait to be sent, so that a higher goal decides about them."""
+    yesterday = now.astimezone(user_time_zone_readonly(link.user)).date() - timedelta(days=1)
+    link.deliveries.filter(state=State.WAITING, target_date__gte=yesterday).delete()
+
+
+def _record_goal(
+    account: HabitRewardAccount, link: HabitRewardLink, day: date, read_at: datetime
+) -> None:
+    """Remember that the goal was reached, unless the user changed the pair meanwhile."""
+    with write_transaction():
+        _require_lease(account)
+        same = _active_links(account.user).filter(
+            pk=link.pk, step_goal=link.step_goal, active_since=link.active_since
+        )
+        if same.exists():
+            HabitRewardDelivery.objects.get_or_create(
+                link=link,
+                target_date=day,
+                defaults={"first_marked_at": read_at, "last_marked_at": read_at},
+            )
+
+
+def _check_steps(account: HabitRewardAccount, link: HabitRewardLink, zone: tzinfo) -> None:
+    """Look at today and yesterday until each has a delivery.
+
+    Every failure stays with the pair: the account's ``problem`` speaks for
+    habit-reward and Habitica.
+    """
+    read_at = timezone.now()
+    today = read_at.astimezone(zone).date()
+    first = link.active_since.astimezone(zone).date()
+    known = set(link.deliveries.values_list("target_date", flat=True))
+    days = [d for d in (today, today - timedelta(days=1)) if d >= first and d not in known]
+    whoop_account = WhoopAccount.objects.filter(user=account.user).first()
+    pause = problem = ""
+    if whoop_account is None:
+        pause, days = "whoop_missing", []
+    for day in days:
+        try:
+            steps = load_settled_steps(whoop_account, day, zone, today)
+            if steps is not None and steps >= link.step_goal:
+                _record_goal(account, link, day, read_at)
+        except _LeaseLost:
+            raise
+        except (whoop.WhoopAuthError, ImproperlyConfigured):
+            # Not repeated every 5 minutes: only connecting WHOOP again helps.
+            pause, problem = "whoop_auth", ""
+            break
+        except (whoop.WhoopError, OperationalError):
+            problem = "unavailable"
+        except Exception as e:
+            # The class name only: the text could hold a step count.
+            logger.error("WHOOP steps of pair %s failed: %s", link.pk, type(e).__name__)
+            problem = "internal"
+    # A pair resumed meanwhile keeps its fresh state.
+    _require_lease(account)
+    HabitRewardLink.objects.filter(
+        pk=link.pk, pause_reason="", active_since=link.active_since
+    ).update(problem=problem, pause_reason=pause)
+
+
+# ── Sending ─────────────────────────────────────────────────────────────────
+
+
+def _due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime, task_types: set[str]):
     """Waiting deliveries that may be sent now, oldest date first."""
     waiting = HabitRewardDelivery.objects.filter(
-        link__in=_active_links(account.user), state=State.WAITING
+        link__in=_sendable_links(account.user),
+        link__task_type__in=task_types,
+        state=State.WAITING,
     )
     reward_zone = resolve_time_zone(account.reward_time_zone) if account.reward_time_zone else zone
     today = timezone.now().astimezone(reward_zone).date()
     oldest = today - timedelta(days=MAX_AGE_DAYS)
     waiting.filter(target_date__lt=oldest).update(state=State.CANCELLED, problem="expired")
+    # Nobody takes back a reached step goal, so it does not have to settle.
+    settled = Q(last_marked_at__lte=read_at - SETTLE) | Q(link__task_type=TaskType.STEPS)
     return waiting.filter(
-        target_date__gte=oldest, target_date__lte=today, last_marked_at__lte=read_at - SETTLE
+        settled, target_date__gte=oldest, target_date__lte=today
     ).select_related("link").order_by("target_date", "pk")[:MAX_SENDS_PER_RUN]
 
 
@@ -260,17 +368,23 @@ def _save_result(account: HabitRewardAccount, delivery: HabitRewardDelivery, **f
         HabitRewardDelivery.objects.filter(pk=delivery.pk).update(**fields)
 
 
-def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> str:
+def _send_due(
+    account: HabitRewardAccount, zone: tzinfo, read_at: datetime, task_types: set[str]
+) -> str:
     """Send what is due; return the account's problem, or empty."""
-    due = list(_due(account, zone, read_at))
+    due = list(_due(account, zone, read_at, task_types))
     if not due:
         return ""
     api_key = account.get_api_key()
     for delivery in due:
         # The user may have changed something since Habitica was read. A pair that
-        # was resumed or reconnected meanwhile is reconciled by the next run.
+        # was resumed, reconnected or got another goal is left to the next run.
         _require_lease(account)
-        link = _active_links(account.user).filter(pk=delivery.link_id, active_since__lte=read_at)
+        link = _sendable_links(account.user).filter(
+            pk=delivery.link_id,
+            active_since__lte=read_at,
+            step_goal=delivery.link.step_goal,
+        )
         if not link.exists():
             continue
         try:
@@ -306,20 +420,26 @@ def _send_due(account: HabitRewardAccount, zone: tzinfo, read_at: datetime) -> s
     return ""
 
 
-def _run(account: HabitRewardAccount) -> str:
-    task_types = set(_active_links(account.user).values_list("task_type", flat=True))
-    if not task_types:
-        # Habitica is not read, so its day is no longer known.
-        _update_account(account, habitica_day=None)
-        return ""
-    # Without a saved zone the date of a mark would be a guess.
-    if not UserScheduleSettings.objects.filter(user=account.user).exists():
-        return "no_time_zone"
-    zone = user_time_zone_readonly(account.user)
+def _guarded(account: HabitRewardAccount, step: Callable[..., str], *args) -> str:
+    """Run one step and turn an unexpected failure into a problem."""
+    try:
+        return step(account, *args)
+    except _LeaseLost:
+        raise
+    except ImproperlyConfigured:
+        return "configuration"
+    except Exception as e:
+        # The class name only: the text could hold a secret or an item title.
+        logger.error("habit-reward sync of account %s failed: %s", account.pk, type(e).__name__)
+        return "internal"
+
+
+def _read_habitica(
+    account: HabitRewardAccount, task_types: set[str], zone: tzinfo, read_at: datetime
+) -> str:
     habitica_account = HabiticaAccount.objects.filter(user=account.user).first()
     if habitica_account is None:
         return "habitica_disconnected"
-    read_at = timezone.now()
     try:
         history = habitica.fetch_activity_history(habitica_account, task_types)
     except habitica.HabiticaAuthError:
@@ -327,7 +447,34 @@ def _run(account: HabitRewardAccount) -> str:
     except habitica.HabiticaError:
         return "habitica_unavailable"
     _reconcile(account, habitica_account, history, zone, read_at)
-    return _send_due(account, zone, read_at)
+    return ""
+
+
+def _run(account: HabitRewardAccount) -> str:
+    links = list(_sendable_links(account.user))
+    steps_link = next((link for link in links if link.task_type == TaskType.STEPS), None)
+    habitica_types = {link.task_type for link in links} - {TaskType.STEPS}
+    if not habitica_types:
+        # Habitica is not read, so its day is no longer known.
+        _update_account(account, habitica_day=None)
+    if not links:
+        return ""
+    # Without a saved zone the date of a mark would be a guess.
+    if not UserScheduleSettings.objects.filter(user=account.user).exists():
+        return "no_time_zone"
+    zone = user_time_zone_readonly(account.user)
+    # A goal that was reached stays reached, so it may be sent without a new
+    # read. Marks in Habitica may not.
+    sendable = {TaskType.STEPS}
+    if steps_link is not None and not steps_link.pause_reason:
+        _check_steps(account, steps_link, zone)
+    problem = ""
+    read_at = timezone.now()
+    if habitica_types:
+        problem = _guarded(account, _read_habitica, habitica_types, zone, read_at)
+        if not problem:
+            sendable |= habitica_types
+    return _send_due(account, zone, read_at, sendable) or problem
 
 
 def sync_account(account_id: int) -> str | None:
@@ -336,16 +483,7 @@ def sync_account(account_id: int) -> str | None:
     if account is None:
         return None
     try:
-        try:
-            problem = _run(account)
-        except _LeaseLost:
-            raise
-        except ImproperlyConfigured:
-            problem = "configuration"
-        except Exception as e:
-            # The class name only: the text could hold a secret or an item title.
-            logger.error("habit-reward sync of account %s failed: %s", account.pk, type(e).__name__)
-            problem = "internal"
+        problem = _guarded(account, _run)
         _update_account(
             account,
             problem=problem,

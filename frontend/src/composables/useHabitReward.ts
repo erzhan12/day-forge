@@ -61,6 +61,8 @@ export function useHabitReward() {
     disconnect: () => write("/account/", "DELETE"),
     addLink: (taskId: string, habitId: number) =>
       write("/links/", "POST", { task_id: taskId, habit_id: habitId }),
+    saveSteps: (goal: number, habitId: number) =>
+      write("/steps/", "POST", { goal, habit_id: habitId }),
     resumeLink: (id: number) => write(`/links/${id}/resume/`, "POST"),
     removeLink: (id: number) => write(`/links/${id}/`, "DELETE"),
   }

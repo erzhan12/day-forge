@@ -50,9 +50,9 @@
     <li><strong>Apple Calendar / CalDAV</strong> — the server URL, your username, and an app-specific password.</li>
     <li><strong>Todoist</strong> — your personal API token.</li>
     <li><strong>Habitica</strong> — your Habitica user ID and API token.</li>
-    <li><strong>habit-reward</strong> — your habit-reward API key. Day Forge also stores which Habitica items you paired with which habit IDs, the dates it sent, and the habit name, streak and reward result from the answer.</li>
+    <li><strong>habit-reward</strong> — your habit-reward API key. Day Forge also stores which Habitica items you paired with which habit IDs, your daily step goal and its habit ID if you set one, the dates it sent, and the habit name, streak and reward result from the answer.</li>
     <li><strong>Google Calendar</strong> — your Google account identifier and email address, plus OAuth refresh and access tokens.</li>
-    <li><strong>WHOOP</strong> — OAuth refresh and access tokens. With them Day Forge reads your WHOOP sleep, recovery, cycle strain, workouts and step count only when you, or an app you gave your export token, request a day (for example your own MCP connector to Claude); it returns them to whoever asked and does not store those readings.</li>
+    <li><strong>WHOOP</strong> — OAuth refresh and access tokens. With them Day Forge reads your WHOOP sleep, recovery, cycle strain, workouts and step count when you, or an app you gave your export token, request a day (for example your own MCP connector to Claude); it returns them to whoever asked and does not store those readings. Only if you set a step goal for habit-reward does the server also read your sleep times and step count by itself; it then stores the dates on which you reached the goal, not the number of steps.</li>
 </ul>
 
 <h2>2. Google Calendar and Google user data</h2>
@@ -134,7 +134,9 @@
     If you pair Habitica items with habit-reward, the server also reads those
     items' completion history from Habitica every few minutes, even when Day
     Forge is closed, and sends habit-reward the habit ID and the date of each
-    completion. Disconnecting habit-reward in Settings stops this. Each of those providers has its own privacy
+    completion. If you set a WHOOP step goal, it reads WHOOP in the same way and
+    sends habit-reward the habit ID and the date once you reach the goal, never
+    the number of steps. Disconnecting habit-reward in Settings stops both. Each of those providers has its own privacy
     policy governing what it does with the request.
 </p>
 
