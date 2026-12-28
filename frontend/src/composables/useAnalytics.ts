@@ -3,6 +3,14 @@ import { type ApiResult, requestJson } from "./useHttp"
 import { extractErrorMessage } from "../utils/errorMessage"
 import { useScheduleRevision, runScheduleMutation, type ScheduleRevisionState } from "./useScheduleRevision"
 
+// Shared by all instances: a page that is gone may still be saving its last edit.
+const savesInFlight = new Set<Promise<void>>()
+
+/** Resolves when every note save that has started is finished. */
+export async function notesSaved(): Promise<void> {
+  await Promise.all(savesInFlight)
+}
+
 export function useAnalytics(explicitRevision?: ScheduleRevisionState) {
   const revision = useScheduleRevision(explicitRevision)
   const isMarkingReviewed = ref(false)
@@ -84,6 +92,8 @@ export function useAnalytics(explicitRevision?: ScheduleRevisionState) {
     const operation = previous ? previous.then(send, send) : send()
     const tail = operation.then(() => undefined, () => undefined)
     notesQueues.set(key, tail)
+    savesInFlight.add(tail)
+    void tail.then(() => savesInFlight.delete(tail))
     void tail.then(() => { if (notesQueues.get(key) === tail) notesQueues.delete(key) })
     return operation
   }

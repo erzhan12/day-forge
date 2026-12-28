@@ -13,58 +13,17 @@ const ratio = computed(() =>
 </script>
 
 <template>
-  <section class="completion-bar" aria-label="Completion summary">
-    <template v-if="isRestDay">
-      <p class="rest-day">Rest day — nothing planned.</p>
-    </template>
+  <section class="card s6 completion-bar" aria-label="Completion summary">
+    <div class="card-head"><h2>Completion</h2></div>
+    <p v-if="isRestDay" class="empty rest-day">Rest day — nothing planned.</p>
     <template v-else>
-      <header class="header">
+      <div class="header">
         <span class="ratio">{{ completed }}/{{ planned }}</span>
         <span class="percent">{{ ratio }}%</span>
-      </header>
-      <div class="track" :aria-valuenow="ratio" aria-valuemin="0" aria-valuemax="100" role="progressbar">
+      </div>
+      <div class="track" role="progressbar" aria-label="Completed blocks" :aria-valuenow="ratio" aria-valuemin="0" aria-valuemax="100">
         <div class="fill" :style="{ width: `${ratio}%` }" />
       </div>
     </template>
   </section>
 </template>
-
-<style scoped>
-.completion-bar {
-  background: var(--bg-panel);
-  border-radius: 8px;
-  padding: 16px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-.rest-day {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-muted);
-}
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
-}
-.ratio {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.percent {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.track {
-  height: 10px;
-  background: var(--bg-schedule-gap);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.fill {
-  height: 100%;
-  background: #10b981;
-  transition: width 200ms ease;
-}
-</style>

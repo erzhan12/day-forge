@@ -12,31 +12,5 @@ const tooltip = computed(
 </script>
 
 <template>
-  <span class="streak-pill" :title="tooltip">
-    <span v-if="streak > 0" class="emoji" aria-hidden="true">🔥</span>
-    <span class="text">{{ streak }}-day streak</span>
-  </span>
+  <span class="status-badge streak-pill" :title="tooltip">{{ streak }}-day streak</span>
 </template>
-
-<style scoped>
-.streak-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--warning-surface);
-  color: var(--warning-text);
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--warning-border);
-}
-.emoji {
-  font-size: 13px;
-}
-
-/* Dark 4a text floor (feature 0106): nothing below 13 px. */
-html[data-theme="dark_4a"] .streak-pill {
-  font-size: 13px;
-}
-</style>

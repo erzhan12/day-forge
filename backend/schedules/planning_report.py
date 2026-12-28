@@ -161,7 +161,8 @@ def _local(at: datetime.datetime, time_zone: str) -> str:
 
 def _change(event: TimeBlockEvent, kind: str, before: dict, after: dict | None) -> dict:
     change = {
-        "revision": event.revision,
+        # The changes of one action share the day's revision.
+        "operation": event.revision,
         "kind": kind,
         "at": _local(event.at, event.time_zone),
         "source": event.source,
@@ -245,13 +246,11 @@ def _block_payload(date, block: _Block, group: str) -> dict:
         "source": created.source if created else None,
         "created_at": _local(created.at, created.time_zone) if created else None,
         "planned_start": _hhmm(created.after["start_time"]) if created else None,
+        "planned_end": _hhmm(created.after["end_time"]) if created else None,
         "lead_minutes": (
             _lead(date, created) // datetime.timedelta(minutes=1) if created else None
         ),
-        "changes": [
-            {key: value for key, value in change.items() if key != "revision"}
-            for change in block.changes
-        ],
+        "changes": block.changes,
     }
 
 
@@ -277,7 +276,7 @@ def _day_report(
         for kind in {change["kind"] for change in block.changes}:
             changed[kind]["blocks"] += 1
         for change in block.changes:
-            changed[change["kind"]]["operations"].add(change["revision"])
+            changed[change["kind"]]["operations"].add(change["operation"])
         payload.append(_block_payload(date, block, group))
     day = {
         "date": date.isoformat(),
@@ -313,6 +312,13 @@ def _total(days: list[dict]) -> dict:
     }
 
 
+def _history_start(user) -> str | None:
+    """The local date of the first recorded event: older blocks are ``unknown``."""
+    events = TimeBlockEvent.objects.filter(schedule__user=user).order_by("id")
+    first = events.values_list("at", "time_zone").first()
+    return _local(*first)[:10] if first else None
+
+
 def build_report(user, first: datetime.date, last: datetime.date) -> dict:
     """The report for ``first``..``last``; the blocks are listed for one day only.
 
@@ -332,6 +338,7 @@ def build_report(user, first: datetime.date, last: datetime.date) -> dict:
         events = defaultdict(list)
         for event in TimeBlockEvent.objects.filter(schedule__in=schedules.values()).order_by("id"):
             events[event.schedule_id].append(event)
+        history_start = _history_start(user)
 
     lead_minutes, morning = rules.planning_lead_minutes, rules.planning_morning_time
     days = []
@@ -353,6 +360,7 @@ def build_report(user, first: datetime.date, last: datetime.date) -> dict:
             "planning_lead_minutes": lead_minutes,
             "planning_morning_time": morning.strftime("%H:%M"),
         },
+        "history_start": history_start,
         "total": _total(days),
         "days": days,
     }

@@ -82,6 +82,13 @@ export function formatCivilDate(date: string, locale = "en-US"): string {
   })
 }
 
+/** `December 27, 2026`, by the same UTC civil-date rule as formatCivilDate. */
+export function formatLongMonthDate(date: string): string {
+  return utcCivilDate(date).toLocaleDateString("en-US", {
+    timeZone: "UTC", year: "numeric", month: "long", day: "numeric",
+  })
+}
+
 // "Sunday". Formatted in UTC from the noon-UTC civil date, like
 // formatCivilDate, so the weekday never shifts with the browser zone.
 export function weekdayName(date: string): string {

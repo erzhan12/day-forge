@@ -3,19 +3,17 @@ import { mount } from "@vue/test-utils"
 import StreakCounter from "../src/components/StreakCounter.vue"
 
 describe("StreakCounter", () => {
-  it("hides emoji when streak is 0", () => {
+  it("shows a zero streak", () => {
     const wrapper = mount(StreakCounter, {
       props: { streak: 0, threshold: 0.8 },
     })
-    expect(wrapper.find(".emoji").exists()).toBe(false)
     expect(wrapper.text()).toContain("0-day streak")
   })
 
-  it("renders emoji when streak is positive", () => {
+  it("shows a positive streak", () => {
     const wrapper = mount(StreakCounter, {
       props: { streak: 12, threshold: 0.8 },
     })
-    expect(wrapper.find(".emoji").exists()).toBe(true)
     expect(wrapper.text()).toContain("12-day streak")
   })
 

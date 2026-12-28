@@ -4,7 +4,7 @@
 //   A. Today, before block end_time → block NOT in Skipped (still future-window).
 //   B. Today, after block end_time + setInterval tick → block IS in Skipped.
 //   C. Past day → every uncompleted block in Skipped, regardless of clock.
-//   D. Past day with no uncompleted → entire <section> hidden (no header).
+//   D. Past day with no uncompleted → no rows, "No skipped blocks.".
 //
 // Wall-clock dependency is faked via Playwright's `page.clock` API, so
 // the test is deterministic regardless of when it runs.
@@ -95,10 +95,6 @@ try {
     return out
   }
 
-  async function isSkippedSectionVisible() {
-    return (await page.locator(".skipped-tasks").count()) > 0
-  }
-
   // Install fake clock BEFORE any navigation so Date.now() / new Date() in
   // SkippedTasks.vue (both the "today vs past" classifier and the
   // HH:MM filter) are pinned. Start at 11:30 local — past the 09:00 block
@@ -152,13 +148,14 @@ try {
     fail(`C: expected ['Email'] on past mixed day, got ${JSON.stringify(titles)}`)
   }
 
-  // ── Inv D: past clean day — entire section hidden ──
+  // ── Inv D: past clean day — the section has no rows ──
   console.log(`-> Goto /analytics/${PAST_CLEAN}/ (past, fully completed)...`)
   await page.goto(`${BASE}/analytics/${PAST_CLEAN}/`, { waitUntil: "networkidle" })
-  if (await isSkippedSectionVisible()) {
-    fail("D: .skipped-tasks must be entirely hidden on a fully-completed past day")
+  const cleanText = await page.locator(".skipped-tasks").textContent()
+  if ((await getSkippedTitles()).length || !cleanText?.includes("No skipped blocks.")) {
+    fail("D: a fully-completed past day must say that no blocks were skipped")
   }
-  console.log("   Skipped section: HIDDEN")
+  console.log("   Skipped section: no rows")
 
   console.log("\nPASS - all 4 today-aware-filter invariants hold.")
   process.exitCode = 0

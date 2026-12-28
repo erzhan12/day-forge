@@ -50,7 +50,12 @@
     "--calendar-hue-5": "#7f77dd",
     "--calendar-hue-6": "#d85a30",
     "--font-family-body": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
-    "--font-family-display": "var(--font-family-body)"
+    "--font-family-display": "var(--font-family-body)",
+    "--plan-ahead": "#7a5a12",
+    "--plan-on-the-go": "#3d6a96",
+    "--plan-afterwards": "#7e4f96",
+    "--plan-ai-draft": "#5f6670",
+    "--plan-unknown": "#6e685e"
   },
   "classic": {
     "--bg-page": "#f5f5f5",
@@ -85,7 +90,12 @@
     "--shadow-card": "0 4px 6px rgba(0, 0, 0, 0.07)",
     "--shadow-panel": "0 2px 4px rgba(0, 0, 0, 0.06)",
     "--font-family-body": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
-    "--font-family-display": "var(--font-family-body)"
+    "--font-family-display": "var(--font-family-body)",
+    "--plan-ahead": "#7a5a12",
+    "--plan-on-the-go": "#3d6a96",
+    "--plan-afterwards": "#7e4f96",
+    "--plan-ai-draft": "#5f6670",
+    "--plan-unknown": "#6e685e"
   },
   "strategic": {
     "--bg-page": "#0b1220",
@@ -132,7 +142,12 @@
     "--calendar-hue-5": "#a49ef0",
     "--calendar-hue-6": "#f08a63",
     "--font-family-body": "\"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
-    "--font-family-display": "Georgia, \"Iowan Old Style\", \"Apple Garamond\", \"Times New Roman\", serif"
+    "--font-family-display": "Georgia, \"Iowan Old Style\", \"Apple Garamond\", \"Times New Roman\", serif",
+    "--plan-ahead": "#e3c27e",
+    "--plan-on-the-go": "#8fb3d9",
+    "--plan-afterwards": "#c9a0dc",
+    "--plan-ai-draft": "#a3a8b0",
+    "--plan-unknown": "#9a948a"
   },
   "light_premium": {
     "--bg-page": "#f6f1ea",
@@ -167,6 +182,11 @@
     "--shadow-card": "0 8px 20px -10px rgba(75, 60, 40, 0.18)",
     "--shadow-panel": "0 4px 10px -6px rgba(75, 60, 40, 0.15)",
     "--font-family-body": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
-    "--font-family-display": "Georgia, \"Iowan Old Style\", \"Apple Garamond\", \"Times New Roman\", serif"
+    "--font-family-display": "Georgia, \"Iowan Old Style\", \"Apple Garamond\", \"Times New Roman\", serif",
+    "--plan-ahead": "#7a5a12",
+    "--plan-on-the-go": "#3d6a96",
+    "--plan-afterwards": "#7e4f96",
+    "--plan-ai-draft": "#5f6670",
+    "--plan-unknown": "#6e685e"
   }
 }

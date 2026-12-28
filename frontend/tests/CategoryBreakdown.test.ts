@@ -38,8 +38,8 @@ describe("CategoryBreakdown", () => {
         completed: { work: 60, personal: 0, health: 0, other: 0 },
       },
     })
-    expect(wrapper.text()).toContain("1h")
-    expect(wrapper.text()).toContain("1h 30m")
+    expect(wrapper.text()).toContain("1 h")
+    expect(wrapper.text()).toContain("1 h 30 min")
   })
 
   it("treats a rest day (all zeros) without dividing by zero", () => {
@@ -50,8 +50,8 @@ describe("CategoryBreakdown", () => {
         completed: { work: 0, personal: 0, health: 0, other: 0 },
       },
     })
-    // Should render without throwing; 0 minutes shows "0m planned".
-    expect(wrapper.text()).toContain("0m planned")
+    // Should render without throwing; 0 minutes shows "0 min planned".
+    expect(wrapper.text()).toContain("0 min planned")
   })
 
   // Feature 0053: planned bars normalise against the configurable day-window

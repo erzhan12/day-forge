@@ -10,6 +10,12 @@ vi.mock("@inertiajs/vue3", () => ({
   usePage: () => ({ props: {} }),
 }))
 
+// The report has its own tests: AnalyticsPlanning.test.ts.
+vi.mock("../src/composables/usePlanningReport", async () => {
+  const { ref } = await import("vue")
+  return { usePlanningReport: () => ({ status: ref("loading"), report: ref(null), retry: vi.fn() }) }
+})
+
 import Analytics from "../src/pages/Analytics.vue"
 import { router } from "@inertiajs/vue3"
 import type { DailyReview, Schedule, StreakInfo, TimeBlock } from "../src/types"
@@ -379,6 +385,22 @@ describe("Analytics.vue", () => {
     expect((wrapper.find(".notes-input").element as HTMLTextAreaElement).value).toBe("Edited")
     expect(wrapper.find(".error").text()).toBe("Could not save this note")
     vi.useRealTimers()
+  })
+
+  it("offers no review and no notes on a day without a schedule", async () => {
+    const wrapper = mountAnalytics()
+    await wrapper.setProps({ date: "2026-04-02", schedule: null, review: null, blocks: [] })
+    expect(wrapper.find(".status-active").exists()).toBe(false)
+    expect(wrapper.find(".mark-reviewed-btn").exists()).toBe(false)
+    expect(wrapper.find(".summary-label").exists()).toBe(false)
+    expect(wrapper.find(".notes-input").exists()).toBe(false)
+    expect(wrapper.get(".notes-card").text()).toContain("This day has no schedule")
+    expect(wrapper.text()).toContain("Rest day")
+    expect(wrapper.find(".daily-export-btn").exists()).toBe(true)
+
+    await wrapper.setProps({ date: "2026-04-01", schedule: makeSchedule("active"), review: makeReview({ notes: "Back" }) })
+    expect(wrapper.find(".status-active").text()).toBe("Active")
+    expect((wrapper.get(".notes-input").element as HTMLTextAreaElement).value).toBe("Back")
   })
 
   it("does not flush on unmount if notes were not edited", async () => {

@@ -86,14 +86,15 @@ describe("SkippedTasks", () => {
     expect(rows[0].text()).toContain("b1")
   })
 
-  it("today: when no blocks are skipped, the section is hidden", () => {
+  it("today: when no blocks are skipped, the section says so", () => {
     const wrapper = mount(SkippedTasks, {
       props: {
         date: TODAY,
         blocks: [block(1, "14:00", "15:00", false)],
       },
     })
-    expect(wrapper.find(".skipped-tasks").exists()).toBe(false)
+    expect(wrapper.find(".skipped-row").exists()).toBe(false)
+    expect(wrapper.text()).toContain("No skipped blocks.")
   })
 
   it("today: list updates as time advances past a block's end", async () => {

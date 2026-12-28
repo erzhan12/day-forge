@@ -95,9 +95,13 @@ def reviewed_schedule(user, past_date):
 
 @pytest.mark.django_db
 class TestAnalyticsView:
-    def test_404_on_missing_schedule(self, auth_inertia_client, past_date):
+    def test_missing_schedule_renders_an_empty_day(self, auth_inertia_client, past_date):
         resp = auth_inertia_client.get(ANALYTICS_URL.format(date=past_date))
-        assert resp.status_code == 404
+        assert resp.status_code == 200
+        props = resp.json()["props"]
+        assert (props["schedule"], props["review"], props["blocks"]) == (None, None, [])
+        assert props["categories"]
+        assert not Schedule.objects.exists()
 
     def test_400_on_future_date(self, auth_inertia_client):
         future = (timezone.localdate() + datetime.timedelta(days=30)).isoformat()
