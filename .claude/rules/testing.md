@@ -9,6 +9,10 @@ paths:
 
 # Testing and browser smoke
 
+## Backend contracts
+
+- A new `/api/` write endpoint needs a valid sample body in `backend/tests/test_api_json_types.py` (or an entry in its `NO_BODY`). The test first requires the sample to succeed, then replaces every part with wrong JSON and refuses any 5xx. Check `isinstance(value, str)` before `value in {...}`: a list or object there raises `TypeError`.
+
 ## Browser smoke
 
 Read [frontend/scripts/playwright/README.md](../../frontend/scripts/playwright/README.md) for prerequisites, provider calls and cleanup options. The application requires both development servers and a test account.

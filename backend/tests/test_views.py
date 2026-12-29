@@ -135,7 +135,9 @@ class TestLoginInputValidation:
         assert "_auth_user_id" not in client.session
         authenticate.assert_not_called()
 
-    @pytest.mark.parametrize("body", ["{", b"\xff"])
+    @pytest.mark.parametrize(
+        "body", ["{", b"\xff", rb'{"username": "\ud800"}', b'{"username": ' + b"1" * 5000 + b"}"]
+    )
     def test_invalid_json_retains_login_error(self, client, monkeypatch, body):
         authenticate = Mock(return_value=None)
         monkeypatch.setattr("schedules.views.authenticate", authenticate)
