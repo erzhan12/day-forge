@@ -12,6 +12,8 @@ paths:
 ## Backend contracts
 
 - A new `/api/` write endpoint needs a valid sample body in `backend/tests/test_api_json_types.py` (or an entry in its `NO_BODY`). The test first requires the sample to succeed, then replaces every part with wrong JSON and refuses any 5xx. Check `isinstance(value, str)` before `value in {...}`: a list or object there raises `TypeError`.
+- A new admin model or inline needs a sample in `backend/tests/test_admin_pages.py`, which opens its list, add and change pages. Permission methods of a class used as an inline take `(self, request, obj=None)`.
+- Never take "today" or "now" from the server zone: use `schedules.window.user_local_date` / `user_local_now` or pass a zone to `timezone.localtime(value, zone)`. Ruff (`DTZ`, `TID251`) and `backend/tests/test_user_clock.py` refuse the common direct forms in application code; a UTC "now" stored in a variable first (`now = timezone.now(); now.date()`) is not caught.
 
 ## Browser smoke
 

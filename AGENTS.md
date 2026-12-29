@@ -15,7 +15,7 @@ From the repository root:
 - Create an admin user: `make superuser`.
 - Seed templates for an existing user: `make seed SEED_USER=username`. `SEED_USER` is required; the target fails before Django starts when it is empty.
 - Start development servers in separate terminals: `make run` (Django on port 8006) and `make frontend-dev` (Vite on port 5173).
-- Run local application checks: `make check`. This runs backend lint and tests, `npm run type-check`, frontend tests, and `make spec-check` (OpenSpec strict validation plus anchor check; needs the `openspec` 2.0.0 CLI).
+- Run local application checks: `make check`. This runs backend lint, the missing-migration check and tests, `npm run type-check`, frontend tests, and `make spec-check` (OpenSpec strict validation plus anchor check; needs the `openspec` 2.0.0 CLI).
 - Build production frontend assets: `make frontend-build`.
 
 The reusable PR/deploy workflow in `.github/workflows/ci.yml` also runs `npm audit --omit=dev --audit-level=high`, a production build, and a deployment SSH pinning check. See `README.md` for local equivalents. Playwright smoke scripts may contact external services; read `frontend/scripts/playwright/README.md` before running them. They share test-user rate limits and run serially.

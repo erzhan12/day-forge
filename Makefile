@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help install dev run run-manual frontend-dev frontend-install frontend-build \
-        lint lint-fix format typecheck test test-backend test-frontend check spec-check \
+        lint lint-fix format typecheck test test-backend test-frontend check migrations-check spec-check \
         e2e e2e-chat e2e-draft \
         migrate makemigrations seed superuser shell \
         docker docker-build docker-down clean
@@ -58,6 +58,9 @@ frontend-build: ## Build frontend for production
 lint: ## Run ruff on backend
 	uv run ruff check backend/
 
+migrations-check: ## Fail when a model change has no migration (creates no files)
+	uv run python backend/manage.py makemigrations --check --dry-run
+
 lint-fix: ## Run ruff with --fix on backend
 	uv run ruff check backend/ --fix
 
@@ -75,7 +78,7 @@ test-backend: ## Run pytest
 test-frontend: ## Run frontend tests
 	cd frontend && npm test
 
-check: lint test-backend typecheck test-frontend spec-check ## Backend lint/tests, frontend type-check/tests, spec checks
+check: lint migrations-check test-backend typecheck test-frontend spec-check ## Backend lint/migrations/tests, frontend type-check/tests, spec checks
 
 # OpenSpec CLI pinned to the version the repo was initialised with (feature 0098).
 # Install: npm install -g @fission-ai/openspec@2.0.0 (or `openspec install 2.0.0`).
