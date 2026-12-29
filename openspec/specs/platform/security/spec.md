@@ -54,7 +54,7 @@ The system MUST re-render the Login page with `non_field: "Invalid request body.
 Enforced: backend/schedules/views.py::login_view, backend/common/http.py::parse_json_object
 
 #### Scenario: Non-object or malformed JSON
-- **WHEN** the JSON body is a list, number, string, boolean, null or undecodable bytes
+- **WHEN** the JSON body is a list, number, string, boolean, null, undecodable bytes, or holds a value the shared parser refuses
 - **THEN** the Login page renders with `Invalid request body.`, no session is created and authentication is not attempted
 
 Tests: backend/tests/test_views.py::TestLoginInputValidation::test_non_object_json_rejected_before_authentication, backend/tests/test_views.py::TestLoginInputValidation::test_invalid_json_retains_login_error
@@ -200,14 +200,26 @@ Enforced: backend/day_forge/settings.py::SECURE_SSL_REDIRECT, backend/day_forge/
 Tests: backend/tests/test_settings_validation.py::test_secure_proxy_ssl_header_set_in_production
 
 ### Requirement: Shared JSON object parser
-The shared parser SHALL return either an object or an error response: a body over 100,000 bytes gets 413 `errors.body` before decoding, an undecodable body gets 400 `Invalid JSON.`, and a non-object root gets 400 `Request body must be a JSON object.` under the caller's error field.
+The shared parser SHALL return either an object or an error response: a body over 100,000 bytes gets 413 `errors.body` before decoding, an undecodable body, an integer outside 64 bits, a lone surrogate or nesting too deep to decode gets 400 `Invalid JSON.`, and a non-object root gets 400 `Request body must be a JSON object.` under the caller's error field.
 Enforced: backend/common/http.py::parse_json_object, backend/common/http.py::reject_oversized_body
 
 #### Scenario: Malformed or non-object body
-- **WHEN** the body is empty, whitespace, truncated, invalid UTF-8, or a JSON array, null, boolean, number or string
+- **WHEN** the body is empty, whitespace, truncated, invalid UTF-8, a JSON array, null, boolean, number or string, or an object with a lone surrogate in a key or value, an integer outside 64 bits or nesting too deep to decode
 - **THEN** the result is a 400 with `{"errors": {"body": ...}}` naming invalid JSON or a non-object
 
-Tests: backend/tests/test_http_json.py::test_parser_rejects_malformed_or_non_object_body
+Tests: backend/tests/test_http_json.py::test_parser_rejects_malformed_or_non_object_body, backend/tests/test_http_json.py::test_parser_rejects_nesting_too_deep_to_decode
+
+#### Scenario: Emoji and 64-bit limits
+- **WHEN** an object holds a paired surrogate escape and the smallest and largest 64-bit integers
+- **THEN** it is accepted, with the pair decoded to one character
+
+Tests: backend/tests/test_http_json.py::test_parser_keeps_emoji_and_64_bit_integers
+
+#### Scenario: Wrong value in any endpoint
+- **WHEN** any part of a valid body of an `/api/` write endpoint is replaced by a wrong JSON value and the external provider accepts the request
+- **THEN** the response is never a 5xx
+
+Tests: backend/tests/test_api_json_types.py::test_wrong_json_never_gives_500, backend/tests/test_api_json_types.py::test_every_write_endpoint_is_listed
 
 #### Scenario: Size limit
 - **WHEN** a valid object is exactly 100,000 bytes, or invalid bytes exceed the limit with `error_field="detail"`

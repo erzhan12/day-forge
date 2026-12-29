@@ -184,7 +184,7 @@ def _parse_template_payload(
         return {}, _err("name", f"Name too long (max {MAX_TEMPLATE_NAME_LEN} characters).")
 
     type_ = data.get("type")
-    if type_ not in {Template.Type.WEEKDAY, Template.Type.WEEKEND}:
+    if not isinstance(type_, str) or type_ not in {Template.Type.WEEKDAY, Template.Type.WEEKEND}:
         return {}, _err("type", "Type must be 'weekday' or 'weekend'.")
 
     blocks = data.get("blocks", [])

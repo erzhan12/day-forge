@@ -9,6 +9,26 @@ from django.http import HttpRequest, JsonResponse
 MAX_REQUEST_BODY_BYTES = 100_000
 
 
+def _parse_int64(digits: str) -> int:
+    """Refuse integers that no database column can hold."""
+    value = int(digits)  # Itself a ValueError past 4300 digits.
+    if not -(2**63) <= value < 2**63:
+        raise ValueError("Integer out of range.")
+    return value
+
+
+def _load_json(body: bytes) -> Any:
+    """Decode a body into values that can be stored and encoded again.
+
+    Raises ValueError or RecursionError (nesting too deep). Encoding the result
+    finds lone surrogates in keys and strings; paired ones are ordinary
+    characters by then.
+    """
+    data = json.loads(body, parse_int=_parse_int64)
+    json.dumps(data, ensure_ascii=False).encode()
+    return data
+
+
 def reject_oversized_body(
     request: HttpRequest,
     *,
@@ -37,6 +57,8 @@ def parse_json_object(
 ) -> tuple[dict[str, Any] | None, JsonResponse | None]:
     """Return an object or an error response, with exactly one set to None.
 
+    Malformed JSON, integers outside 64 bits, lone surrogates and nesting past
+    the interpreter's limit all count as invalid JSON.
     Empty bodies are accepted only by review and integration endpoints.
     max_bytes=None lets callers keep a separate size gate before date or
     status checks, or retain login's existing Django body limit. A response
@@ -53,8 +75,8 @@ def parse_json_object(
     if allow_empty and body == b"":
         return {}, None
     try:
-        data = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = _load_json(body)
+    except (ValueError, RecursionError):
         return None, response_factory(
             {"errors": {error_field: "Invalid JSON."}}, status=400
         )

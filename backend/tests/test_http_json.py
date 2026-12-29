@@ -2,6 +2,7 @@
 
 import datetime
 import json
+from unittest.mock import Mock
 
 import pytest
 from analytics.models import DailyReview
@@ -18,6 +19,12 @@ from schedules.models import Schedule
         (b" ", "Invalid JSON."),
         (b"{", "Invalid JSON."),
         (b"\xff", "Invalid JSON."),
+        (rb'{"a": "\ud800"}', "Invalid JSON."),
+        (rb'{"\udc00": 1}', "Invalid JSON."),
+        (b'{"a": "\xed\xa0\x80"}', "Invalid JSON."),
+        (b'{"a": %d}' % 2**63, "Invalid JSON."),
+        (b'{"a": %d}' % (-(2**63) - 1), "Invalid JSON."),
+        (b'{"a": ' + b"1" * 5000 + b"}", "Invalid JSON."),
         (b"[]", "Request body must be a JSON object."),
         (b"null", "Request body must be a JSON object."),
         (b"true", "Request body must be a JSON object."),
@@ -31,6 +38,25 @@ def test_parser_rejects_malformed_or_non_object_body(body, message):
     assert data is None
     assert error.status_code == 400
     assert json.loads(error.content) == {"errors": {"body": message}}
+
+
+def test_parser_rejects_nesting_too_deep_to_decode(monkeypatch):
+    # The real limit depends on the C stack of the machine.
+    monkeypatch.setattr("common.http.json.loads", Mock(side_effect=RecursionError))
+    request = RequestFactory().post("/", b"{}", content_type="application/json")
+    data, error = parse_json_object(request)
+    assert data is None
+    assert error.status_code == 400
+    assert error.content == b'{"errors": {"body": "Invalid JSON."}}'
+
+
+def test_parser_keeps_emoji_and_64_bit_integers():
+    body = rb'{"a": "\ud83d\ude00", "b": [%d, %d]}' % (2**63 - 1, -(2**63))
+    request = RequestFactory().post("/", body, content_type="application/json")
+    assert parse_json_object(request) == (
+        {"a": "\U0001f600", "b": [2**63 - 1, -(2**63)]},
+        None,
+    )
 
 
 def test_parser_accepts_empty_body_only_when_enabled():
