@@ -1,14 +1,14 @@
 name: Dependency audit
 
 # Known vulnerabilities in the locked Python packages that run in production
-# (feature 0147). New advisories appear without any change here, hence the daily
+# (feature 0147). New advisories appear without any change here, hence the weekly
 # run. Red means "upgrade the package": it blocks no pull request and no deploy.
 # The frontend has its own check, `npm audit`, in ci.yml. Not covered: advisories of
 # urllib3-future, which replaces urllib3 at run time (.claude/rules/repo-deploy.md).
 
 on:
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '17 2 * * 1' # Mondays, 02:17 UTC
   pull_request:
     paths:
       - uv.lock
