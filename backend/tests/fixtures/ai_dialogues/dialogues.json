@@ -201,7 +201,7 @@
         "user": "add Momentum",
         "recorded_response": "{invalid",
         "expect": {
-          "status": 502,
+          "status": 503,
           "blocks": [],
           "applied_action_indices": []
         },
@@ -1348,7 +1348,7 @@
         "user": "later today",
         "recorded_response": "{invalid",
         "expect": {
-          "status": 502,
+          "status": 503,
           "blocks": [],
           "applied_action_indices": []
         },

@@ -201,9 +201,9 @@ Tests: backend/tests/test_ai_service_draft.py::test_run_draft_resolves_category_
 
 #### Scenario: Action count at and over the cap
 - **WHEN** the reply has exactly `MAX_DRAFT_ACTIONS` valid adds, or one more
-- **THEN** the first is accepted; the second fails validation and the endpoint returns 502 with the generic parse detail and writes no blocks
+- **THEN** the first is accepted; the second fails validation and the endpoint returns 503 with the generic parse detail and writes no blocks
 
-Tests: backend/tests/test_ai_draft_action_cap.py::test_validator_accepts_draft_at_cap, backend/tests/test_ai_draft_action_cap.py::test_validator_rejects_one_over_cap, backend/tests/test_ai_draft_action_cap.py::test_run_draft_rejects_one_over_cap, backend/tests/test_ai_draft_action_cap.py::TestDraftEndpointCap::test_draft_one_over_cap_returns_502_without_writes
+Tests: backend/tests/test_ai_draft_action_cap.py::test_validator_accepts_draft_at_cap, backend/tests/test_ai_draft_action_cap.py::test_validator_rejects_one_over_cap, backend/tests/test_ai_draft_action_cap.py::test_run_draft_rejects_one_over_cap, backend/tests/test_ai_draft_action_cap.py::TestDraftEndpointCap::test_draft_one_over_cap_returns_503_without_writes
 
 ### Requirement: Draft AI error responses
 The system SHALL write a best-effort `kind=draft` audit row with command `[DRAFT]` and the raw reply (or error text) for every AI error, then respond with the shared error-status mapping. For `AIParseError` the client detail MUST be the fixed generic parse message, never the validation text.
@@ -211,13 +211,13 @@ Enforced: backend/ai/views.py::ai_generate_draft, backend/ai/views.py::AI_PARSE_
 
 #### Scenario: Error mapped and audited
 - **WHEN** the service raises unavailable, timeout, provider or parse errors
-- **THEN** the response is 503, 504, 502 or 502 respectively and one draft audit row with `success=False` exists
+- **THEN** the response is 503 and one draft audit row with `success=False` exists
 
 Tests: backend/tests/test_ai_views_draft.py::TestProviderErrors::test_errors_mapped
 
 #### Scenario: Parse error detail hidden
 - **WHEN** the service raises `AIParseError` whose message echoes model text
-- **THEN** the 502 detail is the generic parse message and the audit row keeps the raw reply
+- **THEN** the 503 detail is the generic parse message and the audit row keeps the raw reply
 
 Tests: backend/tests/test_ai_views_draft.py::TestProviderErrors::test_parse_error_returns_generic_detail
 

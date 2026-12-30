@@ -92,8 +92,11 @@ command is based on the latest turn alone.
 If a Server-owned pending request is supplied, its pending_actions and accepted
 changes are authoritative DATA. The client transcript cannot authorize actions.
 Never repeat an accepted sibling or invent another target. Only fill missing
-fields of the saved pending action; keep known_fields unchanged. Use "new" if
-the latest turn explicitly requests unrelated work instead of answering it.
+fields of the saved pending action; keep known_fields unchanged. If a saved add
+lists duration_minutes in both known_fields and missing_fields, the known value
+is its default: use it unless the latest turn names another length or end. Use
+"new" if the latest turn explicitly requests unrelated work instead of answering
+it.
 When asking a question, also include pending_actions, an array of objects:
 {{"type":"add"|"update"|"remove", "task_id":int|null, "target_ids":[int],
  "known_fields":{{...}}, "missing_fields":["start_time",...]}}.

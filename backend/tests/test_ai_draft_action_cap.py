@@ -200,7 +200,7 @@ class TestDraftEndpointCap:
         assert resp.json()["revision"] == 1
         assert schedule.status == Schedule.Status.DRAFT
 
-    def test_draft_one_over_cap_returns_502_without_writes(self, auth_client, user, provider):
+    def test_draft_one_over_cap_returns_503_without_writes(self, auth_client, user, provider):
         Template.objects.create(
             user=user, name="WD", type="weekday", blocks=_blocks(MAX_TEMPLATE_BLOCKS)
         )
@@ -208,8 +208,11 @@ class TestDraftEndpointCap:
 
         resp = _post(auth_client)
 
-        assert resp.status_code == 502
-        assert resp.json() == {"errors": {"detail": AI_PARSE_ERROR_DETAIL}}
+        assert resp.status_code == 503
+        assert resp.json() == {
+            "errors": {"detail": AI_PARSE_ERROR_DETAIL},
+            "code": "ai_invalid_reply",
+        }
         schedule = Schedule.objects.get(user=user, date="2026-05-04")
         assert not TimeBlock.objects.filter(schedule=schedule).exists()
         assert schedule.revision == 0

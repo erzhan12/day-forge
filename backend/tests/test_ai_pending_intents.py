@@ -815,7 +815,7 @@ def test_quoted_title_can_continue_after_rejected_provider_reply(
                {"role": "assistant", "content": "What time?", "is_ask": True}]
     rejected, _ = send(auth_client, user, ref=ref,
                        messages=[*history, {"role": "user", "content": "08:00"}])
-    assert rejected.status_code == (502 if malformed else 200)
+    assert rejected.status_code == (503 if malformed else 200)
     assert rejected.json()["request_completed"]
     assert PendingIntent.objects.get().items == [scope]
     assert PendingIntent.objects.get().version == ref["version"] + (0 if malformed else 1)

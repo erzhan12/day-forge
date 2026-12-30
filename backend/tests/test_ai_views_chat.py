@@ -1121,6 +1121,19 @@ class TestRateLimit:
         assert cache.get(f"ai_draft_rl:{user.id}") in (None, 0)
 
 
+AI_ERROR_CODES = {
+    AITimeoutError: "ai_timeout",
+    AIProviderError: "ai_provider_error",
+    AIParseError: "ai_invalid_reply",
+}
+
+
+def test_no_ai_error_uses_a_status_cloudflare_replaces():
+    from ai.views import _AI_ERROR_STATUS
+
+    assert not {502, 504} & set(_AI_ERROR_STATUS.values())
+
+
 class TestAuditEnvelope:
     @pytest.mark.django_db
     def test_success_envelope_has_transcript_hash(
@@ -1158,10 +1171,10 @@ class TestAuditEnvelope:
         "exc, expected_status",
         [
             (AIUnavailableError("no key"), 503),
-            (AITimeoutError("provider slow"), 504),
-            (AIProviderError("auth failed"), 502),
+            (AITimeoutError("provider slow"), 503),
+            (AIProviderError("auth failed"), 503),
             (AIInvalidInputError("bad input"), 400),
-            (AIParseError("bad json", raw_response_text="not-json"), 502),
+            (AIParseError("bad json", raw_response_text="not-json"), 503),
         ],
     )
     def test_failure_envelope_carries_error_class(
@@ -1182,6 +1195,8 @@ class TestAuditEnvelope:
         row = rows[0]
         assert row.success is False
         assert row.actions_json == []
+        code = AI_ERROR_CODES.get(type(exc))
+        assert resp.json().get("code") == code
         payload = json.loads(row.ai_response)
         expected_hash = hashlib.sha256(
             json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -1651,7 +1666,7 @@ class TestSharedApplyCoverage:
             AIParseError("too much", raw_response_text="A" * 50_000),
         )
         resp = _post(auth_client, {"messages": [_user_turn("do it")]})
-        assert resp.status_code == 502
+        assert resp.status_code == 503
         interaction = AIInteraction.objects.get(schedule=today_schedule)
         assert len(interaction.ai_response) == 10_000
         assert '"raw": "AAAA' in interaction.ai_response

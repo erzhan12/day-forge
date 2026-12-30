@@ -424,14 +424,13 @@ GYM_EDIT = "gym-edit"
 
 @pytest.mark.parametrize("first,answer", [
     ([add("Vocal")], [add("Singing", start="09:45", end="10:15")]),
-    ([add("Vocal")], [add("Vocal", "personal", start="09:45", end="10:15")]),
     ([add("Vocal", duration_minutes=30)], [add("Vocal", start="09:45", end="10:30")]),
     ([add("Vocal")], [add("Vocal", start="09:45", end="10:15"),
                       add("Extra", start="10:15", end="10:45")]),
     ([add("Vocal")], [add("Vocal", start="09:45", end="10:15"),
                       add("Vocal", start="10:15", end="10:45")]),
     ([add("Vocal")], [GYM_EDIT, add("Vocal", start="09:45", end="10:15")]),
-], ids=["other-title", "other-category", "other-duration", "extra-add", "duplicate",
+], ids=["other-title", "other-duration", "extra-add", "duplicate",
         "existing-edit"])
 def test_relative_guard_scope_rejects_expansion(chat, gym, monkeypatch, first, answer):
     start_guard(chat, monkeypatch, first)
@@ -457,6 +456,16 @@ def test_relative_guard_scope_rejects_expansion(chat, gym, monkeypatch, first, a
     )
     row = intent()
     assert row.version == before.version and row.items == before.items
+
+
+def test_relative_guard_answer_keeps_the_saved_category(chat, gym, monkeypatch):
+    start_guard(chat, monkeypatch, [add("Vocal")])
+    saved = intent().items[0]["known_fields"]["category"]
+    assert saved != "personal"
+    provider(monkeypatch, reply([add("Vocal", "personal", start="09:45", end="10:15")]))
+    response, _ = chat.send("Gym")
+    assert response.status_code == 200, response.content
+    assert TimeBlock.objects.get(title="Vocal").category == saved
 
 
 def probe_spy(monkeypatch):

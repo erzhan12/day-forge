@@ -899,6 +899,24 @@ class TestChatUntimedAdd:
         assert result.parsed_actions == [action]
         assert result.ask is None
 
+    def test_a_duration_equal_to_the_interval_is_dropped(self, patch_client, fake_schedule, now):
+        action = {"type": "add", "title": "Walk", "category": "work",
+                  "start_time": "15:00", "end_time": "15:15", "duration_minutes": 15}
+        patch_client(_make_response(_ok_response(actions=[action])))
+        result = run_chat([{"role": "user", "content": "walk"}], fake_schedule, [], [], now)
+        del action["duration_minutes"]
+        assert result.parsed_actions == [action]
+
+    @pytest.mark.parametrize("duration", [30, True, "15"])
+    def test_a_duration_that_disagrees_with_the_interval_is_rejected(
+        self, patch_client, fake_schedule, now, duration
+    ):
+        action = {"type": "add", "title": "Walk", "category": "work",
+                  "start_time": "15:00", "end_time": "15:15", "duration_minutes": duration}
+        patch_client(_make_response(_ok_response(actions=[action])))
+        with pytest.raises(AIParseError):
+            run_chat([{"role": "user", "content": "walk"}], fake_schedule, [], [], now)
+
     def test_accepts_untimed_add_with_duration_minutes(self, patch_client, fake_schedule, now):
         action = {"type": "add", "title": "LeverX", "category": "work", "duration_minutes": 30}
         patch_client(_ok_response(actions=[action]))

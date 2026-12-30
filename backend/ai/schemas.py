@@ -78,6 +78,26 @@ def _validate_title(value, errors: list[str], *, prefix: str = "") -> None:
         errors.append(f"{prefix}title contains invalid control characters")
 
 
+def drop_redundant_duration(action) -> None:
+    """Remove an add's duration that repeats its own start and end (#474).
+
+    A duration that disagrees with the interval stays for
+    ``validate_action_shape`` to reject: the server cannot tell which is meant.
+    """
+    if not isinstance(action, dict) or action.get("type") != "add":
+        return
+    start, end = action.get("start_time"), action.get("end_time")
+    duration = action.get("duration_minutes")
+    if not (_is_hhmm(start) and _is_hhmm(end) and is_plain_int(duration)):
+        return
+    if duration == _minutes(end) - _minutes(start):
+        del action["duration_minutes"]
+
+
+def _minutes(hhmm: str) -> int:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
 def validate_action_shape(
     action, allowed_categories, *, allow_untimed_add: bool = False
 ) -> list[str]:

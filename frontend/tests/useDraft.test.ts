@@ -259,6 +259,18 @@ describe("useDraft fallback-literal guard", () => {
     routerReload.mockImplementation((options) => { options.onSuccess?.(); options.onFinish?.() })
   })
 
+  it("shows the server's text for a failed AI call", async () => {
+    requestJsonMock.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      code: "ai_timeout",
+      errors: { detail: "The provider timed out." },
+    })
+    const { generateDraft, lastDraftError } = useDraft()
+    await generateDraft("2026-05-07")
+    expect(lastDraftError.value).toBe("The provider timed out.")
+  })
+
   it("generateDraft surfaces the exact fallback literal on an empty errors map", async () => {
     requestJsonMock.mockResolvedValueOnce({
       ok: false,

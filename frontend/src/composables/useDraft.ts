@@ -1,5 +1,6 @@
 import { ref, type Ref } from "vue"
 import { type ApiResult, requestJson } from "./useHttp"
+import { isAiFailureCode } from "../utils/aiFailure"
 import { extractErrorMessage } from "../utils/errorMessage"
 import { useScheduleRevision, runScheduleMutation, isScheduleRevisionConflict, SCHEDULE_CHANGED_MESSAGE, type ScheduleRevisionState } from "./useScheduleRevision"
 import { registerMutationUndo } from "./useMutationUndo"
@@ -126,7 +127,7 @@ export function useDraft(explicitRevision?: ScheduleRevisionState) {
     }
 
     lastDraftError.value =
-      statusToMessage(result.status) ??
+      (isAiFailureCode(result.code) ? null : statusToMessage(result.status)) ??
       extractErrorMessage(result.errors, "Draft generation failed")
     return { ok: false, status: result.status, errors: result.errors }
   }
