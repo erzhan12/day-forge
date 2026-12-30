@@ -12,6 +12,7 @@ on:
       - '.github/workflows/claude-code-review.yml'
       - '.github/workflows/ci.yml'
       - '.github/workflows/secret-scan.yml'
+      - '.github/workflows/dependency-audit.yml'
       - '.github/dependabot.yml'
   workflow_dispatch:
     inputs:

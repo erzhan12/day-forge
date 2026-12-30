@@ -1,0 +1,41 @@
+name: Dependency audit
+
+# Known vulnerabilities in the locked Python packages that run in production
+# (feature 0147). New advisories appear without any change here, hence the weekly
+# run. Red means "upgrade the package": it blocks no pull request and no deploy.
+# The frontend has its own check, `npm audit`, in ci.yml. Not covered: advisories of
+# urllib3-future, which replaces urllib3 at run time (.claude/rules/repo-deploy.md).
+
+on:
+  schedule:
+    - cron: '17 2 * * 1' # Mondays, 02:17 UTC
+  pull_request:
+    paths:
+      - uv.lock
+      - .github/workflows/dependency-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Export the packages of the web and MCP images
+        run: >
+          uv export --frozen --no-dev --group mcp --no-emit-project
+          --output-file "$RUNNER_TEMP/requirements.txt" --quiet
+
+      - name: Audit them
+        # To accept an advisory for a while, add `--ignore-vuln ID` and a comment
+        # with the reason and the date to look at it again.
+        run: >
+          uvx --python 3.14 pip-audit@2.10.1
+          --requirement "$RUNNER_TEMP/requirements.txt" --disable-pip --require-hashes
