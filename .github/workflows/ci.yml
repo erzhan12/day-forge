@@ -51,6 +51,9 @@ jobs:
       - name: Run backend lint
         run: uv run ruff check backend/ mcp_server/
 
+      - name: Check that every model change has a migration
+        run: uv run python backend/manage.py makemigrations --check --dry-run
+
       - name: Run backend tests
         # AI rate-limit tests assume LocMemCache (conftest pins it); leave
         # LLM_API_KEY unset so ai.E001 does not require Redis in CI.

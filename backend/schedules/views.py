@@ -62,7 +62,7 @@ def root_redirect(request):
     if request.user.is_authenticated:
         today = user_local_date(request.user).isoformat()
     else:
-        today = datetime.date.today().isoformat()
+        today = datetime.date.today().isoformat()  # noqa: DTZ011 (no user, no zone)
     return redirect("schedule", date=today)
 
 

@@ -26,6 +26,7 @@ paths:
 These are non-obvious conventions that can't be inferred from code alone.
 
 ## Environment Variables
+- A deploy replaces the server's `.env`. A new variable read in `backend/` must be written there by `.github/workflows/deploy.yml` (step `env:` and `require()`/`optional()`), be set in the production compose file, or join `DEFAULT_IS_ENOUGH` in `backend/tests/test_deploy_settings.py`, which fails otherwise.
 - `DJANGO_SECRET_KEY` — Django secret key (required in production, has insecure fallback for dev)
 - `DEBUG` — `"1"` enables debug mode (default), `"0"` for production
 - `ALLOWED_HOSTS` — Comma-separated hostnames (only used when `DEBUG=0`)

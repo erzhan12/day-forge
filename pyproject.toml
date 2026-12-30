@@ -46,7 +46,20 @@ target-version = "py314"
 extend-exclude = ["*/migrations/*"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+# DTZ: "today" and "now" belong to the user's time zone, never the server's
+# (feature 0147; tests/test_user_clock.py covers the forms ruff has no rule for).
+select = [
+    "E", "F", "I", "UP",
+    "DTZ002", "DTZ003", "DTZ004", "DTZ005", "DTZ006", "DTZ011", "DTZ012",
+    "TID251",
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"django.utils.timezone.localdate".msg = "Server-zone date; use schedules.window.user_local_date."
+
+[tool.ruff.lint.per-file-ignores]
+"backend/tests/**" = ["DTZ", "TID251"]
+"backend/scripts/*_server.py" = ["DTZ011"] # browser fixtures for the local machine
 
 [tool.ruff.lint.isort]
 known-first-party = ["scripts", "mcp_server"] # scripts: seed helpers; mcp_server: top-level MCP package
