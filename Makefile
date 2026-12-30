@@ -55,8 +55,8 @@ frontend-build: ## Build frontend for production
 
 # ─── Quality ──────────────────────────────────────────────────────────────
 
-lint: ## Run ruff on backend
-	uv run ruff check backend/
+lint: ## Run ruff on backend and mcp_server
+	uv run ruff check backend/ mcp_server/
 
 migrations-check: ## Fail when a model change has no migration (creates no files)
 	uv run python backend/manage.py makemigrations --check --dry-run

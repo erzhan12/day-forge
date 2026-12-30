@@ -24,7 +24,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8.0",
+    "pytest>=8.0,<9.2", # 9.2.0 breaks tests that change settings
     "pytest-django>=4.8",
     "pyyaml>=6.0",
     "respx>=0.21",
@@ -36,7 +36,7 @@ mcp = [
     "uvicorn[standard]>=0.29",
 ]
 mcp-dev = [
-    "pytest>=8.0",
+    "pytest>=8.0,<9.2", # 9.2.0 breaks tests that change settings
     "respx>=0.21",
 ]
 

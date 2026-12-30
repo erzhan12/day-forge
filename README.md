@@ -121,7 +121,7 @@ cd frontend && npm run dev          # Vite dev server (HMR)
 cd frontend && npm run build        # Production build
 
 # Lint / type-check
-uv run ruff check backend/
+uv run ruff check backend/ mcp_server/
 uv run ruff check backend/ --fix
 cd frontend && npm run type-check
 ```
@@ -139,7 +139,7 @@ cd frontend && npm test
 
 Backend fixtures use a fast password hasher configured only in `backend/tests/conftest.py`. API tests use `force_login`; login and password-seeding tests request `production_password_hashers` to exercise real password verification. A separate test loads production settings in a fresh Python process to check that the fast hasher cannot leak into the application configuration.
 
-Pull requests run `.github/workflows/ci.yml`. Deployment calls the same workflow before building or publishing an image. It checks backend lint and tests, frontend types and tests, the production build, production dependency vulnerabilities, and deployment SSH host-key pinning. PR checks have read-only repository access and do not require deployment secrets. Configure required checks in GitHub separately after the workflow has run.
+Pull requests run `.github/workflows/ci.yml`. Deployment calls the same workflow before building or publishing an image. It checks backend lint and tests, frontend types and tests, the production build, production npm vulnerabilities, and deployment SSH host-key pinning. PR checks have read-only repository access and do not require deployment secrets. Configure required checks in GitHub separately after the workflow has run.
 
 To run the application checks locally from the repository root:
 
@@ -149,7 +149,7 @@ make frontend-build
 npm --prefix frontend audit --omit=dev --audit-level=high
 ```
 
-`make check` runs backend lint, a check that every model change has a migration, backend tests, frontend type checking and tests, and `make spec-check`, which validates `openspec/` strictly and checks every spec anchor against the code. It needs the OpenSpec CLI: `npm install -g @fission-ai/openspec@2.0.0`. The separate build and audit commands above cover the remaining application checks from CI. The workflow also checks SSH host-key pinning in `.github/workflows/deploy.yml`.
+`make check` runs backend lint, a check that every model change has a migration, backend tests, frontend type checking and tests, and `make spec-check`, which validates `openspec/` strictly and checks every spec anchor against the code. It needs the OpenSpec CLI: `npm install -g @fission-ai/openspec@2.0.0`. The separate build and audit commands above cover the remaining application checks from CI. A separate daily workflow, `.github/workflows/dependency-audit.yml`, checks the production Python packages for known vulnerabilities. The CI workflow also checks SSH host-key pinning in `.github/workflows/deploy.yml`.
 
 End-to-end Playwright scripts are documented in [frontend/scripts/playwright/README.md](frontend/scripts/playwright/README.md). Some scripts call the real LLM or external providers and create data. Read the script guide before running `make e2e`.
 
