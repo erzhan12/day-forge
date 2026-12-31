@@ -1178,6 +1178,21 @@ async def ai_chat(request, date):
             result.source_task = SourceTask.from_stored(intent_context.row.source_task)
             guard_messages = without_source_text(messages, intent_context.row.source_message)
         if intent_context.reference.action == "continue" and result.ask is None:
+            resize = pending_intents.keep_current_boundary(
+                intent_context, result.parsed_actions
+            )
+            if resize is not None:
+                # The model's text may describe a move that keeps the length.
+                title = next(
+                    (_safe_block_title(b) for b in current_blocks if b.id == resize["task_id"]),
+                    "Block",
+                )
+                changed, kept_end = (
+                    ("start", "end") if "start_time" in resize else ("end", "start")
+                )
+                result.parsed_actions = [resize]
+                result.explanation = f"{title}: {changed} changed, {kept_end} kept."
+                result.server_explained = True
             kept = pending_intents.keep_saved_category(intent_context, result.parsed_actions)
             if kept is not None:
                 # The model's text may name the category that was not used.

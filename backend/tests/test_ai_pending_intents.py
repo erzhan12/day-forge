@@ -1426,3 +1426,151 @@ def test_continuation_keeps_a_locked_duration(auth_client, user, monkeypatch):
     response, _ = send(auth_client, user, "19:40", ref)
     assert response.status_code == 409 and response.json()["code"] == "pending_intent_scope"
     assert PendingIntent.objects.get().items[0]["known_fields"]["duration_minutes"] == 40
+
+
+def boundary_question(auth_client, user, monkeypatch, known, missing):
+    """The model asks for the other end of "Busy" 13:30-21:05 (#480)."""
+    schedule = Schedule.objects.create(user=user, date=DAY)
+    block = TimeBlock.objects.create(schedule=schedule, title="Busy", category="work",
+                                     start_time="13:30", end_time="21:05", sort_order=0)
+    TimeBlock.objects.create(schedule=schedule, title="Wrap-up", category="work",
+                             start_time="21:05", end_time="21:30", sort_order=1)
+    pending = item(type="update", task_id=block.pk, target_ids=[block.pk],
+                   known_fields=known, missing_fields=missing)
+    provider(monkeypatch, AIChatResult("{}", [], "", "When should Busy end?",
+                                       intent_decision="new", pending_actions=[pending]))
+    response, _ = send(auth_client, user, "set the start of Busy to 15:35")
+    assert response.status_code == 200, response.content
+    return block, response.json()["pending_intent"]
+
+
+def boundary_action(kind, block, **times):
+    if kind == "update":
+        return {"type": kind, "task_id": block.pk, "changes": times}
+    return {"type": kind, "task_id": block.pk, **times}
+
+
+def answer_boundary(auth_client, user, monkeypatch, ref, action):
+    provider(monkeypatch, AIChatResult("{}", [action], "Changed.", None,
+                                       intent_decision="continue"))
+    response, _ = send(auth_client, user, "change only the start of Busy", ref)
+    return response
+
+
+@pytest.mark.parametrize("kind", ["move", "resize", "update"])
+def test_start_only_answer_keeps_the_current_end(auth_client, user, monkeypatch, kind):
+    block, ref = boundary_question(
+        auth_client, user, monkeypatch, {"start_time": "15:35"}, ["end_time"]
+    )
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action(kind, block, start_time="15:35")
+    )
+    assert response.status_code == 200, response.content
+    assert response.json()["applied"] is True and response.json()["pending_intent"] is None
+    assert response.json()["explanation"] == "Busy: start changed, end kept."
+    block.refresh_from_db()
+    assert (block.start_time, block.end_time) == (datetime.time(15, 35), datetime.time(21, 5))
+
+
+def test_kept_boundary_text_hides_an_imported_title(auth_client, user, monkeypatch):
+    block, ref = boundary_question(
+        auth_client, user, monkeypatch, {"start_time": "15:35"}, ["end_time"]
+    )
+    TimeBlock.objects.filter(pk=block.pk).update(origin="calendar")
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action("resize", block, start_time="15:35")
+    )
+    assert "Busy" not in response.json().get("explanation", ""), response.content
+
+
+def test_start_only_answer_also_settles_an_open_duration(auth_client, user, monkeypatch):
+    block, ref = boundary_question(
+        auth_client, user, monkeypatch, {"start_time": "15:35"}, ["duration_minutes", "end_time"]
+    )
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action("resize", block, start_time="15:35")
+    )
+    assert response.json()["applied"] is True, response.content
+    assert response.json()["pending_intent"] is None
+    block.refresh_from_db()
+    assert block.end_time == datetime.time(21, 5)
+
+
+@pytest.mark.parametrize("kind", ["move", "resize", "update"])
+def test_end_only_answer_keeps_the_current_start(auth_client, user, monkeypatch, kind):
+    block, ref = boundary_question(
+        auth_client, user, monkeypatch, {"end_time": "20:00"}, ["start_time"]
+    )
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action(kind, block, end_time="20:00")
+    )
+    assert response.status_code == 200, response.content
+    block.refresh_from_db()
+    assert (block.start_time, block.end_time) == (datetime.time(13, 30), datetime.time(20, 0))
+
+
+@pytest.mark.parametrize("known,change", [
+    ({"start_time": "15:35"}, {"start_time": "16:00"}),
+    ({}, {"start_time": "15:35"}),
+    ({"start_time": "15:35"}, {"start_time": "15:35", "title": "Free"}),
+    ({"start_time": "15:35", "duration_minutes": 60}, {"start_time": "15:35"}),
+    ({"start_time": "15:35", "title": "Free"}, {"start_time": "15:35"}),
+], ids=["other-start", "unsaved-start", "extra-field", "locked-duration", "saved-title"])
+def test_kept_boundary_does_not_widen_the_scope(auth_client, user, monkeypatch, known, change):
+    block, ref = boundary_question(auth_client, user, monkeypatch, known, ["end_time"])
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action("update", block, **change)
+    )
+    block.refresh_from_db()
+    assert response.status_code == 409, response.content
+    assert response.json()["code"] == "pending_intent_scope"
+    assert (block.title, block.start_time) == ("Busy", datetime.time(13, 30))
+
+
+def test_kept_boundary_ignores_another_block(auth_client, user, monkeypatch):
+    _, ref = boundary_question(
+        auth_client, user, monkeypatch, {"start_time": "15:35"}, ["end_time"]
+    )
+    other = TimeBlock.objects.get(title="Wrap-up")
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action("resize", other, start_time="15:35")
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "pending_intent_scope"
+    other.refresh_from_db()
+    assert other.start_time == datetime.time(21, 5)
+
+
+@pytest.mark.parametrize("start", ["13:30", "21:20"], ids=["no-change", "after-the-end"])
+def test_kept_boundary_that_cannot_apply_says_so(auth_client, user, monkeypatch, start):
+    block, ref = boundary_question(
+        auth_client, user, monkeypatch, {"start_time": start}, ["end_time"]
+    )
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action("update", block, start_time=start)
+    )
+    data = response.json()
+    assert response.status_code == 200 and data["applied"] is False, data
+    assert "changed," not in data["explanation"]
+    block.refresh_from_db()
+    assert (block.start_time, block.end_time) == (datetime.time(13, 30), datetime.time(21, 5))
+
+
+@pytest.mark.parametrize("end", ["21:03", "23:50"], ids=["off-grid", "outside-window"])
+@pytest.mark.parametrize("kind", ["move", "resize", "update"])
+def test_the_kept_end_is_not_checked_as_a_new_one(auth_client, user, monkeypatch, kind, end):
+    schedule = Schedule.objects.create(user=user, date=DAY)
+    block = TimeBlock.objects.create(schedule=schedule, title="Busy", category="work",
+                                     start_time="13:30", end_time=end, sort_order=0)
+    pending = item(type="update", task_id=block.pk, target_ids=[block.pk],
+                   known_fields={"start_time": "15:35"}, missing_fields=["end_time"])
+    provider(monkeypatch, AIChatResult("{}", [], "", "When should Busy end?",
+                                       intent_decision="new", pending_actions=[pending]))
+    ref = send(auth_client, user, "set the start of Busy to 15:35")[0].json()["pending_intent"]
+    response = answer_boundary(
+        auth_client, user, monkeypatch, ref, boundary_action(kind, block, start_time="15:35")
+    )
+    data = response.json()
+    block.refresh_from_db()
+    assert (str(block.start_time), str(block.end_time)) == ("15:35:00", f"{end}:00"), data
+    assert data["pending_intent"] is None

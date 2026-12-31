@@ -329,6 +329,9 @@ def answered_fields(action, item):
         fields.add("duration_minutes")
     if candidate["task_id"] in item["target_ids"]:
         fields.add("task_id")
+    if _keeps_other_boundary(action, item):
+        # Leaving the other end where it is answers the question about it.
+        fields |= {"start_time", "end_time", DURATION}
     return fields
 
 
@@ -352,6 +355,43 @@ def keep_saved_category(context, actions):
     if len(saved) != 1 or action.get("category") in saved:
         return None
     return {**action, "category": saved.pop()}
+
+
+def keep_current_boundary(context, actions):
+    """An answer that changes one end of a block and leaves the other alone.
+
+    "Change only the start" answers "when should it end?": the action repeats the
+    saved start and names no end (#480). The same holds for a missing start.
+    Returns the action as a ``resize`` with that one time, which keeps the other
+    end untouched and unvalidated, or ``None``; the scope check still judges it.
+    """
+    if len(actions) != 1:
+        return None
+    candidate = canonical_action(actions[0])
+    if candidate["type"] != "update":
+        return None
+    resize = {"type": "resize", "task_id": candidate["task_id"], **candidate["fields"]}
+    if any(
+        item["type"] == "update"
+        and item["task_id"] == candidate["task_id"]
+        and _keeps_other_boundary(resize, item)
+        for item in context.row.items
+    ):
+        return resize
+    return None
+
+
+def _keeps_other_boundary(action, item):
+    """A one-ended resize that repeats the only saved value of the item."""
+    boundaries = {"start_time", "end_time"}
+    fields = canonical_action(action)["fields"]
+    return (
+        action["type"] == "resize"
+        and len(fields) == 1
+        and set(fields) < boundaries
+        and fields == item["known_fields"]
+        and set(item["missing_fields"]) - {DURATION} == boundaries - set(fields)
+    )
 
 
 def constrain_actions(context, actions):
