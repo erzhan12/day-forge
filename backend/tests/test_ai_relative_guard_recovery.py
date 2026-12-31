@@ -413,7 +413,7 @@ def test_new_command_during_guard_question_gets_its_own_scope(chat, gym, monkeyp
     provider(monkeypatch, fresh([add("Reading")]))
     response, payload = chat.send("add Reading after dinner")
     assert response.status_code == 200, response.content
-    assert payload["ask"] == ANCHOR_ASK
+    assert payload["ask"] == f"{ANCHOR_ASK} Name a block or give a time, such as 15:40."
     old.refresh_from_db()
     assert old.state == "cancelled"
     assert intent().pk != old.pk and intent().items == [scope("Reading")]
@@ -715,3 +715,11 @@ def test_relative_guard_round_trip_through_provider_parser(chat, gym, monkeypatc
     assert "Stretching" in sent and "vocal starts at 0945" in sent
     assert "Approved: add Singing too." not in sent
     assert titles() == ["Breakfast", "Gym", "Stretching", "Vocal"]
+
+
+def test_interval_to_a_compact_clock_is_added(chat, gym, monkeypatch):
+    """#479: the production phrase asked "before which block?" forever."""
+    provider(monkeypatch, fresh([add("Занято", start="15:40", end="21:00")]))
+    response, payload = chat.send("добавь блок Занято с текущего времени до 2100")
+    assert response.status_code == 200, response.content
+    assert payload["ask"] is None and titles() == ["Gym", "Занято"]
