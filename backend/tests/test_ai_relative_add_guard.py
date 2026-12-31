@@ -306,7 +306,10 @@ def test_answer_anchor_still_rejects_a_timed_add_before_it():
 def test_answer_naming_no_block_keeps_asking_which_block():
     assert relative_add_guard_ask(
         _screenshot_chat("прогулка"), [_add()], _DAY
-    ) == "После какого блока поставить новый?"
+    ) == (
+        "После какого блока поставить новый? "
+        "Напишите название блока или время, например 15:40."
+    )
 
 
 def test_answer_disambiguates_between_named_anchors():
@@ -809,3 +812,115 @@ def test_confirmed_two_relation_proposal_after_an_anchor_reply_still_asks():
     assert relative_add_guard_ask(
         messages, [_add(start_time="08:00", end_time="08:25")], [_block()], confirmed=True
     ) == "What start time should the new block have?"
+
+
+_WRAP_UP = _block(title="wrap-up", start="21:05", end="21:30")
+_BUSY = _add(start_time="15:40", end_time="21:00")
+_BEFORE_RU = "Перед каким блоком поставить новый?"
+_BEFORE_RU_HINT = f"{_BEFORE_RU} Напишите название блока или время, например 15:40."
+
+
+@pytest.mark.parametrize("request_text", [
+    "добавь блок Занято с текущего времени до 2100",
+    "просто поставь этот блок с 1540 до 2100",
+    "добавь Занято с 15:40 до 21:00",
+    "добавь Занято с 1540 до 2100, это работа",
+    "добавь Занято до 2100 на 5 часов",
+    "add Busy before 2100",
+    "add Busy before 2100 tomorrow",
+    "добавь Занято до 2100 сегодня",
+    "добавь Занято до 2100 (важно)",
+    "добавь Занято до 2100\nспасибо",
+    "добавь Занято с 15:40 до девяти вечера",
+    "добавь Занято с трёх часов дня до девяти вечера",
+    "добавь Занято с текущего времени до конца дня",
+])
+def test_interval_and_compact_clock_are_not_a_block(request_text):
+    """#479: "до 2100" was read as "before a block" and asked forever."""
+    assert relative_add_guard_ask([_user(request_text)], [_BUSY], [_WRAP_UP]) is None
+
+
+@pytest.mark.parametrize("request_text,action", [
+    ("добавь встречу с Петей до обеда", _BUSY),
+    ("добавь Занято до конца дня", _BUSY),
+    ("добавь Занято с 15:40 до девяти вечера", _add()),
+    ("добавь Вокал до 2024 ревью", _BUSY),
+    ("добавь Вокал до 2460", _BUSY),
+    ("добавь Вокал перед обедом", _BUSY),
+    ("добавь Занято с 15 минутами запаса до ужина", _BUSY),
+    ("добавь Вокал до 2015 года", _BUSY),
+    ("добавь Занято с 15 до ужина", _add(start_time="22:00", end_time="23:00")),
+    ("добавь Занято с 15:40 до ужина", _add(start_time="22:00", end_time="23:00")),
+])
+def test_unknown_block_before_a_relation_still_asks(request_text, action):
+    assert relative_add_guard_ask([_user(request_text)], [action], [_WRAP_UP]) == _BEFORE_RU
+
+
+@pytest.mark.parametrize("title", ["wrap-up", "2100"])
+def test_interval_that_ends_at_a_block_is_still_checked(title):
+    block = _block(title=title, start="20:00", end="20:30")
+    request = [_user(f"добавь Занято с 15:40 до {title}")]
+    assert relative_add_guard_ask(request, [_BUSY], [block]) == (
+        f"Во сколько начать новый блок перед блоком «{title}»?"
+    )
+    fits = _add(start_time="15:40", end_time="20:00")
+    assert relative_add_guard_ask(request, [fits], [block]) is None
+
+
+@pytest.mark.parametrize("title,tail", [
+    ("Встреча", "встречи"), ("Тренировка", "тренировки"), ("Работа", "работы"),
+    ("Созвон с командой", "созвона"), ("Сон", "сна"), ("Рабочий стол", "рабочего стола"),
+    ("Конец дня", "конца дня"), ("Ночь", "начала ночи"),
+])
+def test_interval_that_may_end_at_a_block_still_asks(title, tail):
+    block = _block(title=title, start="18:00", end="19:00")
+    request = [_user(f"добавь Занято с 15:40 до {tail}")]
+    assert relative_add_guard_ask(request, [_BUSY], [block]) is not None
+
+
+@pytest.mark.parametrize("start", ["15 часов", "3", "3 часов дня"])
+def test_interval_from_a_bare_hour_checks_the_start(start):
+    request = [_user(f"добавь Занято с {start} до девяти вечера")]
+    evening = _block(title="Вечерняя прогулка", start="22:00", end="22:30")
+    fits = _add(start_time="15:00", end_time="21:00")
+    assert relative_add_guard_ask(request, [fits], [evening]) is None
+    wrong = _add(start_time="16:00", end_time="21:00")
+    assert relative_add_guard_ask(request, [wrong], [evening]) == _BEFORE_RU
+
+
+@pytest.mark.parametrize("title,end", [
+    ("Пить воду", "пяти"), ("Путь домой", "пяти вечера"), ("Семья", "семи"),
+    ("Вечерняя прогулка", "девяти часов вечера"),
+])
+def test_spoken_hour_is_not_a_similar_block_title(title, end):
+    block = _block(title=title, start="22:00", end="22:30")
+    request = [_user(f"добавь Занято с 15:40 до {end}")]
+    assert relative_add_guard_ask(request, [_BUSY], [block]) is None
+
+
+def test_confirmed_relations_accept_a_compact_clock():
+    messages = _confirmed_chat("add Vocal after 1000 and before 2100")
+    actions = [_add(start_time="11:00", end_time="11:30")]
+    assert relative_add_guard_ask(messages, actions, [_block()], confirmed=True) is None
+
+
+def test_a_repeated_question_says_what_to_answer():
+    messages = [_user("добавь Занято до конца дня"), _ask(_BEFORE_RU), _user("перев врап-а")]
+    first = relative_add_guard_ask(messages, [_BUSY], [_WRAP_UP])
+    assert first == _BEFORE_RU_HINT
+    messages += [_ask(first), _user("не знаю")]
+    assert relative_add_guard_ask(messages, [_BUSY], [_WRAP_UP]) == _BEFORE_RU_HINT
+    messages += [_ask(first), _user("15:40")]
+    assert relative_add_guard_ask(messages, [_BUSY], [_WRAP_UP]) is None
+
+
+def test_a_repeated_english_question_says_what_to_answer():
+    messages = [
+        _user("add Vocal after Lunch"),
+        _ask("Which existing block should the new block be placed after?"),
+        _user("hmm"),
+    ]
+    assert relative_add_guard_ask(messages, [_add()], [_block()]) == (
+        "Which existing block should the new block be placed after? "
+        "Name a block or give a time, such as 15:40."
+    )

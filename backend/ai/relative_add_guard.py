@@ -35,6 +35,28 @@ _CLOCK_REF_RE = re.compile(
     r"^\s*(?:at\s+)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)\b",
     re.IGNORECASE,
 )
+# "до 2100". Four digits may also open a name ("after 2024 review"), so they are
+# a time only at the end of a phrase or before a word that starts a new one.
+_COMPACT_CLOCK_REF_RE = re.compile(
+    r"^\s*(?:at\s+)?(?:[01]\d|2[0-3])[0-5]\d"
+    r"(?=[ \t]*(?:$|[\n(.,;!?)])|\s+(?:and|for|with|today|tomorrow|tonight"
+    r"|и|на|с|со|в|для|чтобы|сегодня|завтра)\b)",
+    re.IGNORECASE,
+)
+_HOUR_WORDS = (
+    r"часа|двух|тр[её]х|четыр[её]х|пяти|шести|семи|восьми|девяти|десяти"
+    r"|одиннадцати|двенадцати|полудня|полуночи"
+)
+# A start right before "до" makes it the end of an interval: "с 15:40 до …",
+# "с текущего времени до …". "встреча с Петей до обеда" is still a relation.
+_INTERVAL_START_RE = re.compile(
+    r"\bс(?:о)?\s+(?:(?P<clock>\d{1,2}[:.-]\d{2}|(?:[01]\d|2[0-3])[0-5]\d)"
+    r"|(?P<hour>\d{1,2})(?!\s*мин)"
+    r"|(?:текущего|этого|данного|настоящего)\s+(?:времени|момента)|сейчас"
+    rf"|{_HOUR_WORDS}|утра)"
+    r"(?:\s+(?:час\w*|минут\w*|утра|дня|вечера|ночи)){0,2}\s*$",
+    re.IGNORECASE,
+)
 
 # Clarification answers, kept apart from the relation-tail check above.
 # A colon clock may lead a longer reply ("14:00 for 30 minutes"); a compact
@@ -50,6 +72,11 @@ _START_CLAUSE_RE = re.compile(
     rf"\b(?:starts?|begins?|начина\w*)\s+(?:(?:at|в|с)\s+)?"
     rf"(?:{_CLOCK_COLON}|{_CLOCK_COMPACT})(?![\d:])",
     re.IGNORECASE,
+)
+_VOWEL_RE = re.compile(r"[аеёиоуыэюяьъaeiouy]")
+# "девяти часов вечера" is a time, not the block "Вечерняя прогулка".
+_SPOKEN_TIME_RE = re.compile(
+    rf"^\s*(?:{_HOUR_WORDS})\b(?:\s+(?:часов|часа|утра|дня|вечера|ночи)\b)*", re.IGNORECASE
 )
 _SEGMENT_SPLIT_RE = re.compile(r"[,;!?]|\.(?=\s|$)")
 
@@ -80,6 +107,53 @@ def _clock_answer_completes(messages: list[dict], request_index: int, actions) -
         and _is_clock_answer(messages[-1]["content"])
         and _all_adds_timed(actions)
     )
+
+
+def _names_clock(tail: str) -> bool:
+    """The words after a relation give a time, not a block."""
+    return bool(_CLOCK_REF_RE.match(tail) or _COMPACT_CLOCK_REF_RE.match(tail))
+
+
+def _shares_stem(left: str, right: str) -> bool:
+    """Probably one word in two case forms: "встречи" and "Встреча", "сна" and "Сон"."""
+    shorter = min(len(left), len(right))
+    common = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), shorter)
+    if common >= max(3, shorter - 1) or common >= max(4, shorter - 2):
+        return True
+    skeletons = {_VOWEL_RE.sub("", word) for word in (left, right)}
+    return shorter <= 5 and len(skeletons) == 1 and len(skeletons.pop()) >= 2
+
+
+def _may_name_block(tail: str, blocks: Sequence) -> bool:
+    named = re.findall(r"\w+", _SPOKEN_TIME_RE.sub("", tail).casefold())
+    titles = {word for block in blocks for word in re.findall(r"\w+", block.title.casefold())}
+    return any(_shares_stem(word, title) for word in named for title in titles)
+
+
+def _ends_interval(
+    request: str, relation: re.Match[str], actions: list[dict], blocks: Sequence
+) -> bool:
+    """ "до" closes "с <start> до <end>", and every add can be trusted with it.
+
+    Asks as before when the end may name a block in another case form, or when
+    no add starts at the time the user gave.
+    """
+    start = _INTERVAL_START_RE.search(request[: relation.start()])
+    if relation.group(1).casefold() != "до" or start is None or not _all_adds_timed(actions):
+        return False
+    if _may_name_block(request[relation.end() :], blocks):
+        return False
+    starts = {action["start_time"][:5] for action in actions if action.get("type") == "add"}
+    if start["clock"]:
+        digits = re.sub(r"\D", "", start["clock"]).zfill(4)
+        return f"{digits[:2]}:{digits[2:]}" in starts
+    if start["hour"]:
+        # "с 3" may mean 03:00 or 15:00.
+        return any(
+            value[3:] == "00" and int(value[:2]) % 12 == int(start["hour"]) % 12
+            for value in starts
+        )
+    return True
 
 
 def _questions(russian: bool, direction: str) -> dict[str, str]:
@@ -271,7 +345,7 @@ def _confirmed_relations_ask(
     for index, relation in enumerate(relations):
         end = relations[index + 1].start() if index + 1 < len(relations) else len(request)
         tail = request[relation.end() : end]
-        if _CLOCK_REF_RE.match(tail):
+        if _names_clock(tail):
             continue
         anchors = [block for block in blocks if _title_in_tail(block.title, tail)]
         questions = _questions(russian, _direction(relation))
@@ -284,6 +358,18 @@ def _confirmed_relations_ask(
         elif named_in_reply:
             return _questions(russian, "after")["time"]
     return None
+
+
+def _anchor_ask(question: str, messages: list[dict], russian: bool) -> str:
+    """The "which block?" question, with a hint when it would repeat itself."""
+    hint = (
+        "Напишите название блока или время, например 15:40."
+        if russian else "Name a block or give a time, such as 15:40."
+    )
+    hinted = f"{question} {hint}"
+    previous = messages[-2] if len(messages) > 1 else {}
+    repeated = previous.get("is_ask") is True and previous.get("content") in {question, hinted}
+    return hinted if repeated else question
 
 
 def relative_add_guard_ask(
@@ -359,7 +445,7 @@ def relative_add_guard_ask(
     direction = _direction(relation)
     tail = request[relation.end() :]
     anchors = [block for block in blocks if _title_in_tail(block.title, tail)]
-    if len(anchors) != 1 and not _CLOCK_REF_RE.match(tail):
+    if len(anchors) != 1 and not _names_clock(tail):
         # The user may have answered "which block?" by naming it. Without
         # this the same question repeats forever. The newest reply that names
         # any block decides: one block resolves the anchor, several stay
@@ -377,15 +463,21 @@ def relative_add_guard_ask(
                 break
     questions = _questions(russian, direction)
     if len(anchors) != 1:
-        if _CLOCK_REF_RE.match(tail):
+        if _names_clock(tail):
             return None
         if not anchors and (
-            confirmed_timed or _clock_answer_completes(messages, request_index, actions)
+            confirmed_timed
+            or _clock_answer_completes(messages, request_index, actions)
+            or _ends_interval(request, relation, actions, blocks)
         ):
             # A concrete follow-up resolves an unbound reference, including
             # procedural "before adding it". So does a confirmed timed
-            # proposal. Existing anchors still constrain it.
+            # proposal, or an interval ("с 15:40 до девяти вечера").
+            # Existing anchors still constrain it.
             return None
-        return questions["anchor"]
+        if anchors:
+            # Several candidates: a time alone would not settle it.
+            return questions["anchor"]
+        return _anchor_ask(questions["anchor"], messages, russian)
 
     return _interval_ask(request, relation, anchors[0], actions, required_gap, questions)

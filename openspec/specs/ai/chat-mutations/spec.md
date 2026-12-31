@@ -424,10 +424,10 @@ Tests: backend/tests/test_ai_relative_add_guard.py::test_untimed_after_existing_
 Tests: backend/tests/test_ai_relative_add_guard.py::test_explicit_add_after_anchor_is_allowed, backend/tests/test_ai_relative_add_guard.py::test_multi_add_checks_relative_target_without_blocking_untimed_sibling, backend/tests/test_ai_views_chat.py::TestAutoPlacementIntegration::test_relative_add_does_not_block_independent_untimed_sibling
 
 #### Scenario: Relation to a clock time
-- **WHEN** the relation names a clock time rather than a block
+- **WHEN** the relation names a clock time rather than a block, also without a colon ("до 2100")
 - **THEN** the guard asks nothing
 
-Tests: backend/tests/test_ai_relative_add_guard.py::test_clock_reference_is_not_treated_as_a_block
+Tests: backend/tests/test_ai_relative_add_guard.py::test_clock_reference_is_not_treated_as_a_block, backend/tests/test_ai_relative_add_guard.py::test_interval_and_compact_clock_are_not_a_block
 
 #### Scenario: Unknown anchor
 - **WHEN** the relation names no single existing block and no clock time
@@ -470,6 +470,18 @@ Tests: backend/tests/test_ai_relative_add_guard.py::test_start_clause_about_the_
 - **THEN** the guard still asks
 
 Tests: backend/tests/test_ai_relative_add_guard.py::test_clock_answer_does_not_bypass_relative_constraints
+
+#### Scenario: End of an interval
+- **WHEN** "до" follows a start time ("с 15:40 до девяти вечера"), names no block, not even in another case form, every add is timed and one starts at the clock given
+- **THEN** the guard asks nothing; a block named after "до" is still checked, and "встреча с Петей до обеда" still asks
+
+Tests: backend/tests/test_ai_relative_add_guard.py::test_interval_and_compact_clock_are_not_a_block, backend/tests/test_ai_relative_add_guard.py::test_interval_that_ends_at_a_block_is_still_checked, backend/tests/test_ai_relative_add_guard.py::test_unknown_block_before_a_relation_still_asks, backend/tests/test_ai_relative_add_guard.py::test_interval_that_may_end_at_a_block_still_asks
+
+#### Scenario: Same question again
+- **WHEN** the reply names no block and the same "which block?" question would repeat
+- **THEN** the question adds that a block title or a time answers it
+
+Tests: backend/tests/test_ai_relative_add_guard.py::test_a_repeated_question_says_what_to_answer, backend/tests/test_ai_relative_add_guard.py::test_a_repeated_english_question_says_what_to_answer
 
 ### Requirement: Implicit add rewrite
 The system SHALL prefix "add " (or "добавь " for Cyrillic text) to the provider-bound copy of a latest turn that has no command verb, is not a question or short reply, does not answer an ask or follow an error, and is not a time or duration fragment following an assistant reply. Stored transcript, audit and replay checks keep the original text.
