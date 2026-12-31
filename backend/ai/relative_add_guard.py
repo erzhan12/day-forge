@@ -43,14 +43,17 @@ _COMPACT_CLOCK_REF_RE = re.compile(
     r"|и|на|с|со|в|для|чтобы|сегодня|завтра)\b)",
     re.IGNORECASE,
 )
+_HOUR_WORDS = (
+    r"часа|двух|тр[её]х|четыр[её]х|пяти|шести|семи|восьми|девяти|десяти"
+    r"|одиннадцати|двенадцати|полудня|полуночи"
+)
 # A start right before "до" makes it the end of an interval: "с 15:40 до …",
 # "с текущего времени до …". "встреча с Петей до обеда" is still a relation.
 _INTERVAL_START_RE = re.compile(
     r"\bс(?:о)?\s+(?:(?P<clock>\d{1,2}[:.-]\d{2}|(?:[01]\d|2[0-3])[0-5]\d)"
-    r"|\d{1,2}(?!\s*мин)"
+    r"|(?P<hour>\d{1,2})(?!\s*мин)"
     r"|(?:текущего|этого|данного|настоящего)\s+(?:времени|момента)|сейчас"
-    r"|часа|двух|тр[её]х|четыр[её]х|пяти|шести|семи|восьми|девяти|десяти"
-    r"|одиннадцати|двенадцати|полудня|полуночи|утра)"
+    rf"|{_HOUR_WORDS}|утра)"
     r"(?:\s+(?:час\w*|минут\w*|утра|дня|вечера|ночи)){0,2}\s*$",
     re.IGNORECASE,
 )
@@ -69,6 +72,11 @@ _START_CLAUSE_RE = re.compile(
     rf"\b(?:starts?|begins?|начина\w*)\s+(?:(?:at|в|с)\s+)?"
     rf"(?:{_CLOCK_COLON}|{_CLOCK_COMPACT})(?![\d:])",
     re.IGNORECASE,
+)
+_VOWEL_RE = re.compile(r"[аеёиоуыэюяьъaeiouy]")
+# "девяти часов вечера" is a time, not the block "Вечерняя прогулка".
+_SPOKEN_TIME_RE = re.compile(
+    rf"^\s*(?:{_HOUR_WORDS})\b(?:\s+(?:часов|часа|утра|дня|вечера|ночи)\b)*", re.IGNORECASE
 )
 _SEGMENT_SPLIT_RE = re.compile(r"[,;!?]|\.(?=\s|$)")
 
@@ -107,11 +115,19 @@ def _names_clock(tail: str) -> bool:
 
 
 def _shares_stem(left: str, right: str) -> bool:
-    """Same word in another case form: "встречи" and "Встреча"."""
-    common = next(
-        (i for i, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right))
-    )
-    return common >= max(3, min(len(left), len(right)) - 1)
+    """Probably one word in two case forms: "встречи" and "Встреча", "сна" and "Сон"."""
+    shorter = min(len(left), len(right))
+    common = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), shorter)
+    if common >= max(3, shorter - 1) or common >= max(4, shorter - 2):
+        return True
+    skeletons = {_VOWEL_RE.sub("", word) for word in (left, right)}
+    return shorter <= 5 and len(skeletons) == 1 and len(skeletons.pop()) >= 2
+
+
+def _may_name_block(tail: str, blocks: Sequence) -> bool:
+    named = re.findall(r"\w+", _SPOKEN_TIME_RE.sub("", tail).casefold())
+    titles = {word for block in blocks for word in re.findall(r"\w+", block.title.casefold())}
+    return any(_shares_stem(word, title) for word in named for title in titles)
 
 
 def _ends_interval(
@@ -120,23 +136,24 @@ def _ends_interval(
     """ "до" closes "с <start> до <end>", and every add can be trusted with it.
 
     Asks as before when the end may name a block in another case form, or when
-    no add starts at the clock the user gave.
+    no add starts at the time the user gave.
     """
     start = _INTERVAL_START_RE.search(request[: relation.start()])
     if relation.group(1).casefold() != "до" or start is None or not _all_adds_timed(actions):
         return False
-    tail_words = re.findall(r"\w+", request[relation.end() :].casefold())
-    title_words = [word for block in blocks for word in re.findall(r"\w+", block.title.casefold())]
-    if any(_shares_stem(left, right) for left in tail_words for right in title_words):
+    if _may_name_block(request[relation.end() :], blocks):
         return False
-    if start["clock"] is None:
-        return True
-    digits = re.sub(r"\D", "", start["clock"]).zfill(4)
-    return any(
-        action["start_time"][:5].replace(":", "") == digits
-        for action in actions
-        if action.get("type") == "add"
-    )
+    starts = {action["start_time"][:5] for action in actions if action.get("type") == "add"}
+    if start["clock"]:
+        digits = re.sub(r"\D", "", start["clock"]).zfill(4)
+        return f"{digits[:2]}:{digits[2:]}" in starts
+    if start["hour"]:
+        # "с 3" may mean 03:00 or 15:00.
+        return any(
+            value[3:] == "00" and int(value[:2]) % 12 == int(start["hour"]) % 12
+            for value in starts
+        )
+    return True
 
 
 def _questions(russian: bool, direction: str) -> dict[str, str]:

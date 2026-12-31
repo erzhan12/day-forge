@@ -848,6 +848,8 @@ def test_interval_and_compact_clock_are_not_a_block(request_text):
     ("добавь Вокал до 2460", _BUSY),
     ("добавь Вокал перед обедом", _BUSY),
     ("добавь Занято с 15 минутами запаса до ужина", _BUSY),
+    ("добавь Вокал до 2015 года", _BUSY),
+    ("добавь Занято с 15 до ужина", _add(start_time="22:00", end_time="23:00")),
     ("добавь Занято с 15:40 до ужина", _add(start_time="22:00", end_time="23:00")),
 ])
 def test_unknown_block_before_a_relation_still_asks(request_text, action):
@@ -867,12 +869,39 @@ def test_interval_that_ends_at_a_block_is_still_checked(title):
 
 @pytest.mark.parametrize("title,tail", [
     ("Встреча", "встречи"), ("Тренировка", "тренировки"), ("Работа", "работы"),
-    ("Созвон с командой", "созвона"),
+    ("Созвон с командой", "созвона"), ("Сон", "сна"), ("Рабочий стол", "рабочего стола"),
+    ("Конец дня", "конца дня"), ("Ночь", "начала ночи"),
 ])
 def test_interval_that_may_end_at_a_block_still_asks(title, tail):
     block = _block(title=title, start="18:00", end="19:00")
     request = [_user(f"добавь Занято с 15:40 до {tail}")]
     assert relative_add_guard_ask(request, [_BUSY], [block]) is not None
+
+
+@pytest.mark.parametrize("start", ["15 часов", "3", "3 часов дня"])
+def test_interval_from_a_bare_hour_checks_the_start(start):
+    request = [_user(f"добавь Занято с {start} до девяти вечера")]
+    evening = _block(title="Вечерняя прогулка", start="22:00", end="22:30")
+    fits = _add(start_time="15:00", end_time="21:00")
+    assert relative_add_guard_ask(request, [fits], [evening]) is None
+    wrong = _add(start_time="16:00", end_time="21:00")
+    assert relative_add_guard_ask(request, [wrong], [evening]) == _BEFORE_RU
+
+
+@pytest.mark.parametrize("title,end", [
+    ("Пить воду", "пяти"), ("Путь домой", "пяти вечера"), ("Семья", "семи"),
+    ("Вечерняя прогулка", "девяти часов вечера"),
+])
+def test_spoken_hour_is_not_a_similar_block_title(title, end):
+    block = _block(title=title, start="22:00", end="22:30")
+    request = [_user(f"добавь Занято с 15:40 до {end}")]
+    assert relative_add_guard_ask(request, [_BUSY], [block]) is None
+
+
+def test_confirmed_relations_accept_a_compact_clock():
+    messages = _confirmed_chat("add Vocal after 1000 and before 2100")
+    actions = [_add(start_time="11:00", end_time="11:30")]
+    assert relative_add_guard_ask(messages, actions, [_block()], confirmed=True) is None
 
 
 def test_a_repeated_question_says_what_to_answer():
