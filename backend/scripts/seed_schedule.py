@@ -27,14 +27,6 @@ def _replace_blocks_locked(schedule: Schedule, blocks: list[dict]) -> None:
         TimeBlock.objects.create(schedule=schedule, **block)
 
 
-def _replace_blocks(schedule: Schedule, blocks: list[dict]) -> None:
-    execute_schedule_maintenance(
-        schedule.user_id, schedule.pk,
-        lambda context: _replace_blocks_locked(context.schedule, blocks),
-        source=TimeBlockEvent.Source.MAINTENANCE,
-    )
-
-
 def _upsert_schedule(user: User, spec: dict) -> Schedule:
     def seed(_user):
         schedule, _ = Schedule.objects.get_or_create(
