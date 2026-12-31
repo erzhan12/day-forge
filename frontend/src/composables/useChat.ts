@@ -12,6 +12,7 @@ import { type ApiResult, requestJson } from "./useHttp"
 import { registerMutationUndo } from "./useMutationUndo"
 import { clearChatRequests, readChatRequest, removeChatRequest, storeChatRequest, type PendingChatRequest } from "../utils/chatRequestRecovery"
 import { extractErrorMessage } from "../utils/errorMessage"
+import { isAiFailureCode } from "../utils/aiFailure"
 import { useScheduleRevision, runScheduleMutation, type ScheduleRevisionState } from "./useScheduleRevision"
 
 export interface ChatMessage {
@@ -643,7 +644,7 @@ export function useChat(explicitRevision?: ScheduleRevisionState) {
       apiHealthy.value = false
     }
     const errMessage =
-      result.status === 503
+      result.status === 503 && !isAiFailureCode(result.code)
         ? "AI is unavailable — manual editing still works."
         : extractErrorMessage(result.errors, "AI chat failed")
     lastError.value = errMessage

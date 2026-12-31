@@ -106,7 +106,7 @@ try {
   console.log("→ 3. Error and Retry")
   const failing = await nextRequest(3)
   expect(failing.text).toBe("standup at 10:00")
-  await failing.reply({ errors: { detail: "The AI reply could not be read." } }, 502)
+  await failing.reply({ code: "ai_invalid_reply", errors: { detail: "The AI reply could not be read." } }, 503)
   await expect(page.getByTestId("chat-skip")).toBeVisible()
   await shot(page, "3-error")
   await page.getByTestId("chat-retry").click()

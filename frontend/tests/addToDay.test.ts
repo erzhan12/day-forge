@@ -89,7 +89,7 @@ beforeEach(() => {
         blocks: null, task_links: [], applied: false, ask: "When?",
         pending_intent: { ...INTENT, ask: "When?", source_task: source },
       }),
-      fail: () => finish({ ok: false, status: 502, errors: { detail: "Bad reply" }, data: { request_completed: true, request_id: body.request_id } }),
+      fail: () => finish({ ok: false, status: 503, code: "ai_invalid_reply", errors: { detail: "Bad reply" }, data: { request_completed: true, request_id: body.request_id } }),
       drop: () => finish({ ok: false, errors: { detail: "Network error." } }),
     })
   }))

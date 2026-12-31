@@ -204,6 +204,120 @@ def test_a_conflict_asks_and_the_answer_links_the_block(auth_client, day, provid
     assert [link["external_id"] for link in data["task_links"]] == [HABIT]
 
 
+def untimed(duration=None, category="personal"):
+    action = {"type": "add", "title": "Pay rent", "category": category}
+    return {**action, "duration_minutes": duration} if duration else action
+
+
+def no_slot_question(client, provider, day, action, hole_end="15:15", **extra):
+    """Leave one hole from 15:00 that is too short, with the gaps, for the add."""
+    block(day, "Meeting", "06:00", "15:00")
+    block(day, "Call", hole_end, "23:00")
+    provider.result = result([action])
+    response, _ = send(client, **extra)
+    data = response.json()
+    assert "shorter duration" in data["ask"], data
+    return data["pending_intent"]
+
+
+@pytest.mark.parametrize("from_button", [True, False])
+@pytest.mark.parametrize("model_duration", [None, 15, 25, 30])
+@pytest.mark.parametrize("category", ["personal", "health"])
+def test_no_slot_answer_may_name_another_duration(
+    auth_client, day, provider, from_button, model_duration, category
+):
+    extra = {"source_task": source()} if from_button else {}
+    ref = no_slot_question(auth_client, provider, day, untimed(model_duration), **extra)
+    saved = PendingIntent.objects.get().items[0]
+    assert saved["known_fields"]["duration_minutes"] == (model_duration or 25)
+    assert "duration_minutes" in saved["missing_fields"]
+    provider.result = result(
+        [add(start="15:00", end="15:15", category=category)], decision="continue"
+    )
+    answered, _ = send(auth_client, "at 15:00 for 15 minutes", ref=ref)
+    data = answered.json()
+    assert answered.status_code == 200 and data["pending_intent"] is None, data
+    created = TimeBlock.objects.get(title="Pay rent")
+    assert (created.category, str(created.end_time)) == ("personal", "15:15:00")
+    assert len(data["task_links"]) == from_button
+    # A changed category makes the model's own text unreliable.
+    assert data["explanation"] == (
+        "Model text." if category == "personal" else "Added Pay rent."
+    )
+
+
+def test_a_shorter_duration_alone_searches_again_and_keeps_one_question(
+    auth_client, day, provider
+):
+    ref = no_slot_question(
+        auth_client, provider, day, untimed(60), hole_end="15:40", source_task=source()
+    )
+    provider.result = result([untimed(45)], decision="continue")
+    second, _ = send(auth_client, "45 minutes", ref=ref)
+    data = second.json()
+    assert second.status_code == 200 and data["applied"] is False, data
+    items = PendingIntent.objects.get(state="open").items
+    assert [item["known_fields"]["duration_minutes"] for item in items] == [45]
+    assert "duration_minutes" in items[0]["missing_fields"]
+    provider.result = result([untimed(15)], decision="continue")
+    third, _ = send(auth_client, "15 minutes", ref=data["pending_intent"])
+    assert third.json()["applied"] is True, third.json()
+    created = TimeBlock.objects.get(title="Pay rent")
+    minutes = (created.end_time.hour * 60 + created.end_time.minute) - (
+        created.start_time.hour * 60 + created.start_time.minute
+    )
+    assert minutes == 15 and BlockTaskLink.objects.count() == 1
+
+
+def test_no_slot_answer_cannot_add_something_else(auth_client, day, provider):
+    ref = no_slot_question(auth_client, provider, day, untimed(30))
+    for actions in (
+        [add("Other", "15:00", "15:15")],
+        [add(), add(start="15:00", end="15:15")],
+    ):
+        provider.result = result(actions, decision="continue")
+        answered, _ = send(auth_client, "at 15:00", ref=ref)
+        assert answered.status_code == 409, answered.json()
+        assert answered.json()["code"] == "pending_intent_scope"
+    assert not TimeBlock.objects.filter(title__in=["Pay rent", "Other"]).exists()
+
+
+def test_a_conflict_answer_may_name_another_duration(auth_client, day, provider):
+    ref = open_question(auth_client, provider, day)["pending_intent"]
+    provider.result = result([add(start="16:00", end="16:15")], decision="continue")
+    answered, _ = send(auth_client, "at 16:00 for 15 minutes", ref=ref)
+    assert answered.json()["applied"] is True, answered.json()
+    created = TimeBlock.objects.get(title="Pay rent")
+    assert (str(created.start_time), str(created.end_time)) == ("16:00:00", "16:15:00")
+
+
+def test_the_saved_duration_alone_takes_the_next_free_slot(auth_client, day, provider):
+    ref = open_question(auth_client, provider, day)["pending_intent"]
+    provider.result = result([untimed(30)], decision="continue")
+    answered, _ = send(auth_client, "any free time", ref=ref)
+    assert answered.json()["applied"] is True, answered.json()
+    assert BlockTaskLink.objects.count() == 1
+
+
+@pytest.mark.parametrize("timed", [True, False])
+def test_equal_titles_are_matched_by_duration(auth_client, day, provider, timed):
+    block(day, "Meeting", "06:00", "15:00")
+    block(day, "Call", "15:50", "23:00")
+    provider.result = result([untimed(100), untimed(50)])
+    first, _ = send(auth_client, "two rents")
+    saved = PendingIntent.objects.get().items
+    assert [item["known_fields"]["duration_minutes"] for item in saved] == [100, 50]
+    provider.result = result(
+        [add(start="15:00", end="15:50") if timed else untimed(50)], decision="continue"
+    )
+    answered, _ = send(auth_client, "the short one", ref=first.json()["pending_intent"])
+    assert answered.status_code == 200, answered.json()
+    left = PendingIntent.objects.get(state="open").items
+    assert sorted(item["known_fields"]["duration_minutes"] for item in left) == (
+        [100] if timed else [50, 100]
+    )
+
+
 def open_question(client, provider, day):
     block(day, "Meeting", "14:00", "15:00")
     provider.result = result([add()])

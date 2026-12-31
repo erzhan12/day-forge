@@ -4,7 +4,7 @@ The bug this fixes: the LLM sometimes puts the user's own wording for a
 category ("рабочая", "Work") into the JSON `category` field instead of the
 slug (`work`) that `ai/schemas.py` requires. Before this module, that made
 the whole action fail schema validation, which for chat meant the whole
-turn raised ``AIParseError`` and surfaced a **502** with an internal
+turn raised ``AIParseError`` and surfaced a **502** (now 503) with an internal
 validation string (issue #209's repro). Resolution now runs BEFORE schema
 validation, so a label or the user's own wording (once it matches a known
 slug/label — see ``resolve_category``) is silently normalised instead of
@@ -198,13 +198,13 @@ def _normalize_update(
 
     # ``category`` was the ONLY change. Drop the whole action, but only when
     # it would otherwise be valid AND references a real block — a malformed
-    # action or an unknown ``task_id`` must still fail validation (502) as
+    # action or an unknown ``task_id`` must still fail validation (503) as
     # today, never turn into a silent 200 clarifying question.
     # ``| {value}`` lets the unresolved (still-original-wording) category
     # pass ``validate_action_shape``'s category check here, so the guard
     # below only fires — and drops the action — when every OTHER field is
     # already valid; a genuinely malformed action still fails schema
-    # validation (502) instead of silently becoming a category ask.
+    # validation (503) instead of silently becoming a category ask.
     allowed_categories = {slug for slug, _label in categories} | {value}
     guard_errors = validate_action_shape(action, allowed_categories)
     if not guard_errors and task_id in known_task_ids:

@@ -200,12 +200,12 @@ Tests: backend/tests/test_checks.py::TestLocmemCacheProductionError::test_errors
 Tests: backend/tests/test_checks.py::TestLocmemCacheProductionError::test_silent_when_ai_disabled
 
 ### Requirement: Provider error mapping
-The system SHALL map AI failures to HTTP statuses: missing `LLM_API_KEY` 503, provider timeout 504, provider or client-init error 502, parse error 502, invalid service input 400. A parse error SHALL return a fixed generic detail; other errors return their own message.
+The system SHALL map AI failures to HTTP statuses: missing `LLM_API_KEY`, provider timeout, provider or client-init error and parse error 503, invalid service input 400. A parse error SHALL return a fixed generic detail; other errors return their own message.
 Enforced: backend/ai/views.py::_AI_ERROR_STATUS, backend/ai/service.py::run_chat
 
 #### Scenario: Status per error class
 - **WHEN** the service raises unavailable, timeout, provider, invalid-input or parse errors
-- **THEN** the response status is 503, 504, 502, 400 or 502 respectively
+- **THEN** the response status is 503, 503, 503, 400 or 503 respectively, and the timeout, provider and parse errors carry their own `code`
 
 Tests: backend/tests/test_ai_views_chat.py::TestAuditEnvelope::test_failure_envelope_carries_error_class, backend/tests/test_ai_service_chat.py::TestInputGuards::test_missing_api_key_raises_unavailable, backend/tests/test_ai_service_chat.py::TestProviderErrors::test_timeout_maps_to_ai_timeout, backend/tests/test_ai_service_chat.py::TestProviderErrors::test_api_error_maps_to_provider, backend/tests/test_ai_service_chat.py::TestProviderErrors::test_unexpected_exception_maps_to_provider
 
@@ -502,3 +502,19 @@ Tests: backend/tests/test_ai_source_task.py::test_invalid_source_is_rejected_bef
 - **THEN** the response is 400
 
 Tests: backend/tests/test_ai_source_task.py::test_source_cannot_answer_a_question
+
+### Requirement: Redundant add duration
+The system SHALL drop `duration_minutes` from a chat add with both times when it equals the interval, before validating the action. A duration that disagrees with the interval MUST still fail validation. The audit row keeps the raw reply.
+Enforced: backend/ai/schemas.py::drop_redundant_duration, backend/ai/service.py::run_chat
+
+#### Scenario: Duration equals the interval
+- **WHEN** the reply adds 15:00-15:15 with a duration of 15
+- **THEN** the add is accepted without the duration
+
+Tests: backend/tests/test_ai_service_chat.py::TestChatUntimedAdd::test_a_duration_equal_to_the_interval_is_dropped
+
+#### Scenario: Duration disagrees
+- **WHEN** the reply adds 15:00-15:15 with a duration of 30
+- **THEN** the reply fails with a parse error
+
+Tests: backend/tests/test_ai_service_chat.py::TestChatUntimedAdd::test_a_duration_that_disagrees_with_the_interval_is_rejected

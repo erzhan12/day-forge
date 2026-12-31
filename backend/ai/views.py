@@ -104,10 +104,24 @@ def _safe_block_title(block) -> str:
 _AI_ERROR_STATUS = {
     AIUnavailableError: 503,
     AIInvalidInputError: 400,
-    AITimeoutError: 504,
-    AIProviderError: 502,
-    AIParseError: 502,
+    AITimeoutError: 503,
+    AIProviderError: 503,
+    AIParseError: 503,
 }
+# Never 502 or 504: Cloudflare replaces the body of those with its own page, and
+# the browser then cannot tell a finished failure from a lost one (#474). The
+# code tells these apart from an AI that is not configured.
+_AI_ERROR_CODES = {
+    AITimeoutError: "ai_timeout",
+    AIProviderError: "ai_provider_error",
+    AIParseError: "ai_invalid_reply",
+}
+
+
+def _ai_error_payload(exc: AIError, detail: str) -> dict:
+    code = next((c for cls, c in _AI_ERROR_CODES.items() if isinstance(exc, cls)), None)
+    return {"errors": {"detail": detail}, **({"code": code} if code else {})}
+
 
 _MAX_AI_RESPONSE_LOG_LEN = 10_000
 # Cap logged user commands so a request within the 100 KB body cap cannot
@@ -115,7 +129,7 @@ _MAX_AI_RESPONSE_LOG_LEN = 10_000
 # preserves evidence that the user *exceeded* the per-request cap.
 _MAX_COMMAND_LOG_LEN = 2_000
 
-# Feature 0084 (issue #209): a generic, user-facing 502 message for every
+# Feature 0084 (issue #209): a generic, user-facing message for every
 # ``AIParseError`` — the real validation string (which can echo raw
 # model-supplied text, e.g. an unresolved category label or an unknown JSON
 # key) goes only to the chat audit row's ``error_detail`` or the draft
@@ -856,7 +870,7 @@ async def ai_generate_draft(request, date):
             detail = AI_PARSE_ERROR_DETAIL
         else:
             detail = str(e)
-        return JsonResponse({"errors": {"detail": detail}}, status=status)
+        return JsonResponse(_ai_error_payload(e, detail), status=status)
 
     interaction = await _log_interaction(
         schedule,
@@ -1163,6 +1177,13 @@ async def ai_chat(request, date):
             # The answer that creates the block also links it.
             result.source_task = SourceTask.from_stored(intent_context.row.source_task)
             guard_messages = without_source_text(messages, intent_context.row.source_message)
+        if intent_context.reference.action == "continue" and result.ask is None:
+            kept = pending_intents.keep_saved_category(intent_context, result.parsed_actions)
+            if kept is not None:
+                # The model's text may name the category that was not used.
+                result.parsed_actions = [kept]
+                result.explanation = f"Added {kept['title']}."
+                result.server_explained = True
 
         def build_response(*, cancel):
             clean_result = (
@@ -1334,7 +1355,7 @@ async def ai_chat(request, date):
         # supplied text) is kept only in the audit row's ``error_detail``
         # (see ``_log_chat_failure``), never sent to the client.
         detail = AI_PARSE_ERROR_DETAIL if isinstance(e, AIParseError) else str(e)
-        return await terminal(JsonResponse({"errors": {"detail": detail}}, status=status))
+        return await terminal(JsonResponse(_ai_error_payload(e, detail), status=status))
     except Exception:
         # Not an AIError: store a terminal receipt (see unexpected_error_response)
         # instead of leaving a lease with no outcome that locks the client.

@@ -9,6 +9,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from ai.models import PendingIntent
+from ai.mutation_planner import DEFAULT_AUTO_DURATION_MINUTES
 from ai.schemas import MAX_ACTIONS_PER_COMMAND, MAX_TITLE_LEN, _is_hhmm
 
 FIELDS = {
@@ -28,6 +29,10 @@ TIME_FIELDS = {
     "placement_direction",
 }
 
+
+# A saved add that lists this in both known and missing fields has an open
+# duration: the value is the default, and the answer may name another one.
+DURATION = "duration_minutes"
 
 # Missing fields of a saved add that is complete except for a confirmation.
 CONFIRMATION_ONLY = {"confirmation", "duration_minutes"}
@@ -154,6 +159,22 @@ def canonical_action(action):
     }
 
 
+def _open_duration(item):
+    return (
+        item["type"] == "add"
+        and DURATION in item["known_fields"]
+        and DURATION in item["missing_fields"]
+    )
+
+
+def _locked_fields(item):
+    """Known values an answer must keep."""
+    known = item["known_fields"]
+    if not _open_duration(item):
+        return known
+    return {key: value for key, value in known.items() if key != DURATION}
+
+
 def validate_items(items, task_ids, categories):
     """Bound a proposal before storing it; it never grants new target ownership."""
     if not isinstance(items, list) or len(items) > MAX_ACTIONS_PER_COMMAND:
@@ -195,7 +216,7 @@ def validate_items(items, task_ids, categories):
             or not isinstance(missing, list)
             or not missing
             or any(not isinstance(key, str) or key not in allowed for key in missing)
-            or set(known) & set(missing)
+            or set(known) & set(missing) - ({DURATION} if kind == "add" else set())
         ):
             raise IntentScopeError("Invalid pending fields.")
         for key, value in known.items():
@@ -236,7 +257,14 @@ def validate_items(items, task_ids, categories):
 
 def matching_item(action, items):
     candidate = canonical_action(action)
-    for index, item in enumerate(items):
+    given = candidate["fields"].get(DURATION, _interval_minutes(candidate["fields"]))
+    # An open duration accepts any value, so among equal titles the saved add with
+    # the answered duration comes first.
+    ordered = sorted(
+        enumerate(items),
+        key=lambda pair: _open_duration(pair[1]) and pair[1]["known_fields"][DURATION] != given,
+    )
+    for index, item in ordered:
         if candidate["type"] != item["type"]:
             continue
         target = candidate["task_id"]
@@ -245,7 +273,7 @@ def matching_item(action, items):
         ):
             continue
         fields = candidate["fields"]
-        known = item["known_fields"]
+        known = _locked_fields(item)
         permitted = set(known) | set(item["missing_fields"])
         if "duration_minutes" in permitted and "start_time" in fields and "end_time" in fields:
             start = datetime.time.fromisoformat(fields["start_time"])
@@ -281,6 +309,13 @@ def matching_item(action, items):
         answered = answered_fields(action, item)
         if not set(item["missing_fields"]) & answered:
             continue
+        if (
+            _open_duration(item)
+            and DURATION in fields
+            and not {"start_time", "end_time"} & set(fields)
+        ):
+            # A duration alone asks to search for a free slot again.
+            return index
         if candidate["type"] == "add" and not set(item["missing_fields"]) <= answered:
             continue
         return index
@@ -295,6 +330,28 @@ def answered_fields(action, item):
     if candidate["task_id"] in item["target_ids"]:
         fields.add("task_id")
     return fields
+
+
+def keep_saved_category(context, actions):
+    """The one add of an answer, with the category of the saved add it names.
+
+    No question asks for a category, so a different one is model drift. Returns
+    ``None`` when there is nothing to correct; the scope check then judges the
+    actions as they are.
+    """
+    if len(actions) != 1 or actions[0].get("type") != "add":
+        return None
+    action = actions[0]
+    saved = {
+        item["known_fields"]["category"]
+        for item in context.row.items
+        if item["type"] == "add"
+        and "category" in item["known_fields"]
+        and item["known_fields"].get("title") == action.get("title")
+    }
+    if len(saved) != 1 or action.get("category") in saved:
+        return None
+    return {**action, "category": saved.pop()}
 
 
 def constrain_actions(context, actions):
@@ -321,7 +378,7 @@ def refine_question(item, originals, *, derived=False):
             continue
         if not set(item["target_ids"]) <= set(original["target_ids"]):
             continue
-        known = original["known_fields"]
+        known = _locked_fields(original)
         permitted = set(known) | set(original["missing_fields"])
         if derived and item["type"] == "add":
             # The rejected interval supplies a narrower, fixed duration.
@@ -336,7 +393,9 @@ def refine_question(item, originals, *, derived=False):
             continue
         originals.pop(index)
         allowed_missing = set(original["missing_fields"])
-        merged = {**known, **item["known_fields"]}
+        merged = {**original["known_fields"], **item["known_fields"]}
+        if _open_duration(original):
+            missing.add(DURATION)
         if derived and item["type"] == "add" and allowed_missing <= CONFIRMATION_ONLY:
             # YER-230: the planner rejected a fully timed add the user only had
             # to confirm. Its identity stays locked; its placement reopens, as
@@ -391,12 +450,20 @@ def unresolved_items(result, payload):
                     missing.add("duration_minutes")
         elif missing & TIME_FIELDS:
             missing |= TIME_FIELDS
+        known = {key: value for key, value in fields.items() if key not in missing}
+        # The "no free slot" question invites another duration, and the user of an
+        # "Add to day" button never named one (#474).
+        no_slot = outcome.get("reason_code") == "no_slot"
+        fresh_source = result.source_task is not None and result.intent_decision == "new"
+        if candidate["type"] == "add" and (no_slot or fresh_source):
+            known.setdefault(DURATION, DEFAULT_AUTO_DURATION_MINUTES)
+            missing.add(DURATION)
         items.append(
             {
                 "type": candidate["type"],
                 "task_id": candidate["task_id"],
                 "target_ids": [candidate["task_id"]] if candidate["task_id"] else [],
-                "known_fields": {key: value for key, value in fields.items() if key not in missing},
+                "known_fields": known,
                 "missing_fields": sorted(missing),
             }
         )
@@ -628,7 +695,9 @@ def finish(context, schedule, result, build_response, reload_context, probe=None
                 original = remaining.pop(index)
                 attempted.append(original)
                 unanswered = set(original["missing_fields"]) - answered_fields(action, original)
-                if unanswered:
+                # An add that only names another open duration was placed or
+                # rejected by the planner as a whole; the outcome covers it.
+                if unanswered and original["type"] != "add":
                     skipped = next(
                         (
                             set(outcome["skipped_fields"])

@@ -44,8 +44,8 @@ Tests: backend/tests/test_schedule_view_props.py::TestAutoDraftPending::test_fal
 Tests: backend/tests/test_schedule_view_props.py::TestAutoDraftPending::test_true_on_first_visit_with_template_and_key, backend/tests/test_schedule_view_props.py::TestAutoDraftPending::test_false_on_second_visit
 
 ### Requirement: AI error status mapping
-The system SHALL map AI service errors to HTTP statuses with an `errors.detail` body: unavailable 503, invalid input 400, timeout 504, provider error 502, parse error 502. An AI error subclass missing from the mapping MUST be logged and answered with 500.
-Enforced: backend/ai/views.py::_AI_ERROR_STATUS, backend/ai/views.py::ai_generate_draft, backend/ai/views.py::ai_chat
+The system SHALL map AI service errors to HTTP statuses with an `errors.detail` body: invalid input 400, unavailable, timeout, provider and parse errors 503, the last three with a `code` of `ai_timeout`, `ai_provider_error` or `ai_invalid_reply`. It MUST NOT use 502 or 504, whose body Cloudflare replaces. An unmapped subclass MUST be logged and answered with 500.
+Enforced: backend/ai/views.py::_AI_ERROR_STATUS, backend/ai/views.py::_ai_error_payload
 
 #### Scenario: Draft errors mapped
 - **WHEN** the draft service raises each mapped error class
@@ -58,6 +58,12 @@ Tests: backend/tests/test_ai_views_draft.py::TestProviderErrors::test_errors_map
 - **THEN** the response carries the mapped status
 
 Tests: backend/tests/test_ai_views_chat.py::TestAuditEnvelope::test_failure_envelope_carries_error_class
+
+#### Scenario: No status that Cloudflare replaces
+- **WHEN** the status mapping is read
+- **THEN** it contains neither 502 nor 504
+
+Tests: backend/tests/test_ai_views_chat.py::test_no_ai_error_uses_a_status_cloudflare_replaces
 
 ### Requirement: Provider client configuration
 The system SHALL call either an OpenAI-compatible provider (OpenRouter) via `openai.AsyncOpenAI` using `LLM_API_KEY` and `LLM_BASE_URL`, or Anthropic directly via `anthropic.AsyncAnthropic` using `ANTHROPIC_API_KEY`, chosen from resolved config, with one cached client per provider family per running event loop. Client construction failure MUST surface as `AIProviderError` without logging exception content that could leak secrets.

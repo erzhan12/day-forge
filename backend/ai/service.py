@@ -83,6 +83,7 @@ from ai.prompts import (
 )
 from ai.providers.base import JsonCompletionRequest
 from ai.schemas import (
+    drop_redundant_duration,
     validate_action_shape,
     validate_chat_response_envelope,
     validate_draft_response,
@@ -142,15 +143,15 @@ class AIInvalidInputError(AIError):
 
 
 class AITimeoutError(AIError):
-    """Provider timed out. View returns 504."""
+    """Provider timed out. View returns 503."""
 
 
 class AIProviderError(AIError):
-    """Auth, rate limit, network, or any other SDK exception. View returns 502."""
+    """Auth, rate limit, network, or any other SDK exception. View returns 503."""
 
 
 class AIParseError(AIError):
-    """Response was not valid JSON or did not match our schema. View returns 502.
+    """Response was not valid JSON or did not match our schema. View returns 503.
 
     ``raw_response_text`` carries whatever the provider returned so the view
     can log it to the ``AIInteraction`` row for post-mortem debugging.
@@ -636,7 +637,7 @@ async def run_chat(
 
     # Feature 0084 (issue #209): resolve category labels / the user's own
     # wording to slugs BEFORE per-action shape validation, so e.g. the
-    # Russian "рабочая" for "work" doesn't fail the whole turn with a 502.
+    # Russian "рабочая" for "work" doesn't fail the whole turn with a failed reply.
     # ``known_task_ids`` gates the category-only-update drop (see
     # ``category_resolution.normalize_action_categories``) to blocks that
     # actually exist on this schedule; ``raw_response_text`` above still
@@ -664,6 +665,7 @@ async def run_chat(
             and action["task_id"] is None
         ):
             action.pop("task_id")
+        drop_redundant_duration(action)
         # Feature 0067: chat allows an untimed add (both times omitted → backend
         # deterministic placement). The draft path uses ``validate_draft_response``
         # with the ``False`` default, so draft adds still require both times.

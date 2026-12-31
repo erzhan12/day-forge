@@ -364,18 +364,19 @@ class TestPreconditions:
 @pytest.mark.django_db
 class TestProviderErrors:
     @pytest.mark.parametrize(
-        ("exc", "status"),
+        ("exc", "code"),
         [
-            (AIUnavailableError("no key"), 503),
-            (AITimeoutError("slow"), 504),
-            (AIProviderError("bad"), 502),
-            (AIParseError("bad json", raw_response_text="<raw>"), 502),
+            (AIUnavailableError("no key"), None),
+            (AITimeoutError("slow"), "ai_timeout"),
+            (AIProviderError("bad"), "ai_provider_error"),
+            (AIParseError("bad json", raw_response_text="<raw>"), "ai_invalid_reply"),
         ],
     )
-    def test_errors_mapped(self, auth_client, user, template, monkeypatch, exc, status):
+    def test_errors_mapped(self, auth_client, user, template, monkeypatch, exc, code):
         _patch_run(monkeypatch, exc)
         resp = _post(auth_client)
-        assert resp.status_code == status
+        assert resp.status_code == 503
+        assert resp.json().get("code") == code
         # Failure is logged as a draft interaction.
         log = AIInteraction.objects.get()
         assert log.kind == AIInteraction.Kind.DRAFT
@@ -393,7 +394,7 @@ class TestProviderErrors:
             ),
         )
         resp = _post(auth_client)
-        assert resp.status_code == 502
+        assert resp.status_code == 503
         assert resp.json()["errors"]["detail"] == AI_PARSE_ERROR_DETAIL
         # The draft audit row is unchanged by feature 0084 — it still logs
         # ``raw_response_text`` (falling back to ``str(e)`` when absent).
@@ -499,7 +500,7 @@ class TestRateLimitDoesNotFireOnPreconditionFailure:
         assert self._draft_count(user.id) == 0
 
     def test_provider_failure_does_increment(self, auth_client, user, template, monkeypatch):
-        # 503 / 502 / 504 represent a real LLM call attempt — they
+        # 503 represents a real LLM call attempt — they
         # SHOULD increment the counter, otherwise a flapping provider
         # lets clients retry without limit.
         _patch_run(monkeypatch, AIUnavailableError("disabled"))

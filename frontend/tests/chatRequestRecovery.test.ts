@@ -110,15 +110,24 @@ describe("durable chat recovery", () => {
 
   it("treats a stored provider failure as final and mints a new ID for an explicit retry", async () => {
     const { chat } = setup()
-    fetchMock.mockImplementationOnce(() => new Response(JSON.stringify({ request_id: sent(fetchMock.mock.calls.length - 1).request_id, request_completed: true, errors: { detail: "Provider offline" } }), { status: 502 }))
+    fetchMock.mockImplementationOnce(() => new Response(JSON.stringify({ request_id: sent(fetchMock.mock.calls.length - 1).request_id, request_completed: true, code: "ai_provider_error", errors: { detail: "Provider offline" } }), { status: 503 }))
     await chat.submitTurn("Add Smoke", vi.fn())
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(chat.hasPendingRequest.value).toBe(false)
     expect(chat.messages.value[1].isError).toBe(true)
+    expect(chat.lastError.value).toBe("Provider offline")
     fetchMock.mockImplementationOnce(() => success())
     await chat.submitTurn("try again", vi.fn())
     expect(sent(1).request_id).not.toBe(sent().request_id)
     expect(sent(1).messages[1].is_error).toBe(true)
+  })
+
+  it("shows the fixed text when the AI is not configured", async () => {
+    const { chat } = setup()
+    fetchMock.mockImplementationOnce(() => new Response(JSON.stringify({ request_id: sent(fetchMock.mock.calls.length - 1).request_id, request_completed: true, errors: { detail: "Internal setup detail" } }), { status: 503 }))
+    await chat.submitTurn("Add Smoke", vi.fn())
+    expect(chat.hasPendingRequest.value).toBe(false)
+    expect(chat.lastError.value).toBe("AI is unavailable — manual editing still works.")
   })
 
   it("treats a stored unexpected-error 500 receipt as final, unlike a bare 500", async () => {
