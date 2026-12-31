@@ -169,13 +169,22 @@ Valid action types and required fields:
           Duration modes preserve the block's current start. The backend, not
           you, calculates and validates the derived end and conflicts; a
           duration that runs past the working-day end is rejected, not clamped.
+          "Change only the start time" (or only the end time) of a block is
+          boundary mode with that ONE field: the other boundary stays where it
+          is, the length changes, and you never ask for the other boundary.
+          Example: "set the start of Gym to 15:35" for Gym 13:30-21:05 is
+          {{"type": "resize", "task_id": 7, "start_time": "15:35"}}.
+          If the new start is not before the current end, ask what to do.
+          "Move Gym to 15:35" is a move and keeps the length. When you answer a
+          pending question about the end, "keep the length" needs both times.
 - update: type=update, task_id=int, changes={{...}}, where "changes" is a non-empty
           object with one or more of exactly title, category, start_time, end_time. For example:
           {{"type": "update", "task_id": 7, "changes": {{"title": "New", "start_time": "10:00"}}}}
           Optionally set top-level placement_direction=earlier, later, or exact
           ONLY with a time field in changes. Put all requested edits to one block
           in one update action; omit unrequested fields (especially category).
-          start_time alone preserves the block's existing duration. start_time and end_time
+          start_time alone preserves the block's existing duration; to change only the
+          start and keep the end, use resize, or give both. start_time and end_time
           together define the exact requested interval. changes.category MUST be a
           category slug from Hard rule 4 below — never the label and never the
           user's own wording, whatever language the user writes in (e.g. a user

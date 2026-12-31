@@ -354,6 +354,44 @@ def keep_saved_category(context, actions):
     return {**action, "category": saved.pop()}
 
 
+def keep_current_boundary(context, actions, blocks):
+    """Fill the one time a question asked for when the answer leaves it alone.
+
+    "Change only the start" answers "when should it end?": the action repeats the
+    saved start and names no end, so the block keeps its current end (#480). The
+    same holds for a missing start. Returns the action with both times, or
+    ``None``; the scope check still judges the result.
+    """
+    if len(actions) != 1:
+        return None
+    action = actions[0]
+    candidate = canonical_action(action)
+    block = next((block for block in blocks if block.id == candidate["task_id"]), None)
+    if candidate["type"] != "update" or block is None:
+        return None
+    current = {key: getattr(block, key).strftime("%H:%M") for key in ("start_time", "end_time")}
+    for item in context.row.items:
+        open_times = set(item["missing_fields"]) - {DURATION}
+        if (
+            item["type"] != "update"
+            or item["task_id"] != block.id
+            or len(open_times) != 1
+            or not open_times < set(current)
+        ):
+            continue
+        known = item["known_fields"]
+        # Nothing but the other boundary may be saved or answered.
+        if set(known) != set(current) - open_times or candidate["fields"] != known:
+            continue
+        times = {**current, **known}
+        if times == current or times["start_time"] >= times["end_time"]:
+            continue
+        if action["type"] == "update":
+            return {**action, "changes": times}
+        return {**action, **times}
+    return None
+
+
 def constrain_actions(context, actions):
     if context.reference.id is None or context.reference.action == "new":
         return True
