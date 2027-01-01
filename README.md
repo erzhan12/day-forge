@@ -14,7 +14,7 @@ The production image starts `day_forge.asgi:application` with uvicorn. The WSGI/
 
 - Python 3.14 (pinned in `.python-version`)
 - [`uv`](https://docs.astral.sh/uv/) for Python dependency management
-- Node.js 22 and npm for the frontend (the CI version)
+- Node.js 22.24.0 and npm for the frontend (the CI version; supported: 22.22.2+, 24.15.0+, or 26+)
 - (Optional) Docker + Docker Compose
 
 ## Quick Start (Local)
