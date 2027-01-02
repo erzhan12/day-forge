@@ -19,7 +19,7 @@ vi.mock("@inertiajs/vue3", () => ({
 }))
 
 // We need to test composable lifecycle hooks in a component context
-import { mount, config } from "@vue/test-utils"
+import { mount } from "@vue/test-utils"
 import { defineComponent, nextTick } from "vue"
 import { useUndo } from "../src/composables/useUndo"
 

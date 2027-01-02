@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { mount } from "@vue/test-utils"
 import { acceptedMutation } from "./helpers/mutation"
 import { makeCategories } from "./helpers/schedule"
-import type { TimeBlock } from "../src/types"
 
 const mockCreateBlock = vi.fn()
 vi.mock("../src/composables/useSchedule", () => ({

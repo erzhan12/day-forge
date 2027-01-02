@@ -3,7 +3,7 @@
 // tests would only catch a binary "matches" mistake, not a leaked
 // listener or an off-by-one breakpoint. See 0008_PLAN.md Phase 5.5.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { defineComponent, h, nextTick } from "vue"
 import { mount, VueWrapper } from "@vue/test-utils"
 import { clearLocalStorage } from "./helpers/storage"
