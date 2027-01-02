@@ -3,7 +3,7 @@
 // revoke/recreate, generation gating against stale responses, and dispose
 // clearing the raw token from memory.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = {
   promise: Promise<T>

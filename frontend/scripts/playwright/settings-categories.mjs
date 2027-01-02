@@ -7,7 +7,6 @@ import {
   BASE,
   login,
   preflight,
-  WAIT_FOR_SHORT_SETTLE_MS,
   WAIT_FOR_INERTIA_SETTLE_MS,
   PANEL_TIMEOUT_MS,
 } from "./test-utils.mjs"
