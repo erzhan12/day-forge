@@ -14,6 +14,10 @@ on:
       - '.github/workflows/secret-scan.yml'
       - '.github/workflows/dependency-audit.yml'
       - '.github/dependabot.yml'
+      # Docs-only pushes don't change the images: the Dockerfiles copy only
+      # backend/, frontend/ and mcp_server/, and no runtime or build step reads .md files.
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
     inputs:
       skip_prod_audit:
